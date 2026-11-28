@@ -18,10 +18,98 @@ namespace Grimoire.UI
 
         private readonly List<string> blacklisted = new List<string>();
 
+        private bool _layoutInitialized;
+
         public DropUi()
         {
             InitializeComponent();
             InitListView();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            ApplyResponsiveLayout(setInitialSize: !_layoutInitialized);
+            _layoutInitialized = true;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            AdjustColumnWidth();
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            ApplyResponsiveLayout(setInitialSize: false);
+        }
+
+        private int ScalePx(int px, float dpi) => Math.Max(1, (int)Math.Round(px * dpi));
+
+        private void ApplyResponsiveLayout(bool setInitialSize)
+        {
+            float dpi = CodexThemeEngine.GetDpiScale(this);
+            int padX = ScalePx(12, dpi);
+            int padY = ScalePx(10, dpi);
+            int gap = ScalePx(8, dpi);
+            int rowGap = ScalePx(6, dpi);
+            int btnPadX = ScalePx(22, dpi);
+
+            Font btnFont = darkButton1.Font ?? Font;
+            Font cbFont = cbRejectDrop.Font ?? Font;
+            Font lblFont = lblCount.Font ?? Font;
+
+            int MeasureTextW(string text, Font f) =>
+                TextRenderer.MeasureText(text, f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine).Width;
+
+            int textH = TextRenderer.MeasureText("Ag", btnFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine).Height;
+            int rowH = Math.Max(ScalePx(28, dpi), textH + ScalePx(10, dpi));
+
+            int col0W = Math.Max(ScalePx(136, dpi), Math.Max(MeasureTextW(darkButton1.Text, btnFont), MeasureTextW(darkButton2.Text, btnFont)) + btnPadX);
+            int cbW = MeasureTextW(cbRejectDrop.Text, cbFont) + ScalePx(30, dpi);
+            int takeAcW = MeasureTextW(btnTakeAcDrop.Text, btnFont) + btnPadX;
+            int col1MinW = Math.Max(ScalePx(165, dpi), Math.Max(cbW, takeAcW));
+            int col2W = Math.Max(
+                ScalePx(124, dpi),
+                Math.Max(
+                    MeasureTextW(btnTakedrop.Text, btnFont) + btnPadX,
+                    MeasureTextW("Drop count : 9999", lblFont) + ScalePx(10, dpi)));
+
+            pnlBottom.Padding = new Padding(padX, padY, padX, padY);
+            pnlBottom.Height = (rowH * 2) + rowGap + (padY * 2);
+
+            tblBottom.SuspendLayout();
+            tblBottom.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, col0W + gap);
+            tblBottom.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100f);
+            tblBottom.ColumnStyles[2] = new ColumnStyle(SizeType.Absolute, col2W + gap);
+
+            darkButton1.Margin = new Padding(0, 0, gap, rowGap / 2);
+            cbRejectDrop.Margin = new Padding(ScalePx(4, dpi), 0, gap, rowGap / 2);
+            btnTakedrop.Margin = new Padding(gap, 0, 0, rowGap / 2);
+            darkButton2.Margin = new Padding(0, rowGap - (rowGap / 2), gap, 0);
+            btnTakeAcDrop.Margin = new Padding(0, rowGap - (rowGap / 2), gap, 0);
+            lblCount.Margin = new Padding(gap, rowGap - (rowGap / 2), 0, 0);
+            tblBottom.ResumeLayout(true);
+
+            int minClientW = (padX * 2) + col0W + col1MinW + col2W + (gap * 3);
+            int minClientH = pnlBottom.Height + ScalePx(180, dpi);
+
+            Size nonClient = Size - ClientSize;
+            MinimumSize = new Size(minClientW + nonClient.Width, minClientH + nonClient.Height);
+
+            if (setInitialSize)
+            {
+                int desiredClientW = Math.Max(minClientW + ScalePx(20, dpi), ScalePx(520, dpi));
+                int desiredClientH = Math.Max(minClientH + ScalePx(80, dpi), ScalePx(360, dpi));
+                ClientSize = new Size(desiredClientW, desiredClientH);
+            }
+            else if (ClientSize.Width < minClientW || ClientSize.Height < minClientH)
+            {
+                ClientSize = new Size(Math.Max(ClientSize.Width, minClientW), Math.Max(ClientSize.Height, minClientH));
+            }
+
+            AdjustColumnWidth();
         }
 
         #region ListView Related
@@ -35,12 +123,12 @@ namespace Grimoire.UI
             listView.OwnerDraw = true;
             listView.HeaderStyle = ColumnHeaderStyle.Clickable;
 
-            // Column init
+            // Column init (widths are recalculated dynamically for active DPI)
             listView.Columns.Clear();
-            listView.Columns.Add("Name", 195);
-            listView.Columns.Add("Qty", 45, HorizontalAlignment.Center);
-            listView.Columns.Add("Category", 75, HorizontalAlignment.Center);
-            listView.Columns.Add("AC | Member", 85, HorizontalAlignment.Center);
+            listView.Columns.Add("Name", 200);
+            listView.Columns.Add("Qty", 50, HorizontalAlignment.Center);
+            listView.Columns.Add("Category", 85, HorizontalAlignment.Center);
+            listView.Columns.Add("AC | Member", 110, HorizontalAlignment.Center);
 
             // --- DRAW COLUMN HEADER ---
             listView.DrawColumnHeader += (s, e) =>
@@ -48,8 +136,20 @@ namespace Grimoire.UI
                 using (var brush = new SolidBrush(Color.FromArgb(35, 35, 45)))
                     e.Graphics.FillRectangle(brush, e.Bounds);
 
-                TextRenderer.DrawText(e.Graphics, e.Header.Text, e.Font, e.Bounds, Color.White,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                int pad = Math.Max(4, (int)Math.Round(6f * CodexThemeEngine.GetDpiScale(listView)));
+                Rectangle textRect = new Rectangle(e.Bounds.X + pad, e.Bounds.Y, Math.Max(0, e.Bounds.Width - pad * 2), e.Bounds.Height);
+                TextFormatFlags flags = e.ColumnIndex == 0
+                    ? (TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis)
+                    : (TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, e.Font, textRect, Color.White, flags);
+
+                using (var p = new Pen(Color.FromArgb(55, 55, 68)))
+                {
+                    e.Graphics.DrawLine(p, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                    if (e.ColumnIndex < listView.Columns.Count - 1)
+                        e.Graphics.DrawLine(p, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 4);
+                }
             };
 
             // --- DRAW ITEM ---
@@ -85,14 +185,18 @@ namespace Grimoire.UI
                     e.Graphics.FillRectangle(b, e.Bounds);
 
                 // Text Alignment
-                TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
+                int textPad = Math.Max(4, (int)Math.Round(6f * CodexThemeEngine.GetDpiScale(listView)));
+                Rectangle textRect = e.ColumnIndex == 0
+                    ? new Rectangle(e.Bounds.X + textPad, e.Bounds.Y, Math.Max(0, e.Bounds.Width - textPad * 2), e.Bounds.Height)
+                    : e.Bounds;
+                TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis;
                 if (e.ColumnIndex == 1 || e.ColumnIndex == 2 || e.ColumnIndex == 3)
                 {
-                    flags = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter;
+                    flags = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis;
                 }
 
                 TextRenderer.DrawText(e.Graphics, e.SubItem.Text, e.SubItem.Font,
-                    e.Bounds, foreColor, flags);
+                    textRect, foreColor, flags);
 
                 // Grid separators
                 using (var p = new Pen(Color.FromArgb(50, 50, 60)))
@@ -139,20 +243,53 @@ namespace Grimoire.UI
         private int lastColumn = -1;
         private bool descending = false;
 
+        private bool _adjustingColumns;
+
         private void AdjustColumnWidth()
         {
-            if (listView.Columns.Count < 4)
+            if (_adjustingColumns || listView == null || listView.IsDisposed || listView.Columns.Count < 4)
                 return;
 
-            int fixedColumnsWidth = listView.Columns[1].Width +
-                listView.Columns[2].Width +
-                listView.Columns[3].Width;
-
             int availableWidth = listView.ClientRectangle.Width;
-            int nameWidth = availableWidth - fixedColumnsWidth;
-            if (nameWidth < 50) nameWidth = 50;
+            if (availableWidth <= 0)
+                return;
 
-            listView.Columns[0].Width = nameWidth;
+            _adjustingColumns = true;
+            try
+            {
+                float dpi = CodexThemeEngine.GetDpiScale(listView);
+                Font f = listView.Font ?? Font;
+                int colPad = ScalePx(18, dpi);
+
+                int MeasureCol(params string[] samples)
+                {
+                    int max = 0;
+                    foreach (string s in samples)
+                    {
+                        int w = TextRenderer.MeasureText(s, f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine).Width;
+                        if (w > max) max = w;
+                    }
+                    return max + colPad;
+                }
+
+                int qtyW = Math.Max(ScalePx(48, dpi), MeasureCol("Qty", "9999"));
+                int catW = Math.Max(ScalePx(84, dpi), MeasureCol("Category", "Resource", "Weapon"));
+                int acW = Math.Max(ScalePx(104, dpi), MeasureCol("AC | Member", "No | Free", "AC | Free"));
+
+                int fixedColumnsWidth = qtyW + catW + acW;
+                int nameWidth = availableWidth - fixedColumnsWidth;
+                if (nameWidth < ScalePx(100, dpi))
+                    nameWidth = ScalePx(100, dpi);
+
+                listView.Columns[0].Width = nameWidth;
+                listView.Columns[1].Width = qtyW;
+                listView.Columns[2].Width = catW;
+                listView.Columns[3].Width = acW;
+            }
+            finally
+            {
+                _adjustingColumns = false;
+            }
         }
 
         private void EnableDoubleBuffer(ListView lv)
@@ -378,12 +515,20 @@ namespace Grimoire.UI
                 return;
             }
             lblCount.Text = $"Drop count : {listView.Items.Count}";
+            AdjustColumnWidth();
         }
 
         private void DropUi_FormClosing(object sender, FormClosingEventArgs e)
         {
-            e.Cancel = true;
-            Hide();
+            if (e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                if (Root.Instance != null && !Root.Instance.IsDisposed && Root.Instance.Visible && Root.Instance.WindowState != FormWindowState.Minimized)
+                {
+                    Root.Instance.Activate();
+                }
+                Hide();
+            }
         }
     }
 

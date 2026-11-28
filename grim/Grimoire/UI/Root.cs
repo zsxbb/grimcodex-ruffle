@@ -1337,9 +1337,7 @@ namespace Grimoire.UI
             this.skipCutscenesToolStripMenuItem,
             this.disableAnimationsToolStripMenuItem,
             this.walkspeedToolStripMenuItem,
-            this.enableOptionsToolStripMenuItem,
-            new System.Windows.Forms.ToolStripSeparator(),
-            this.uiSkinsMenuItem});
+            this.enableOptionsToolStripMenuItem});
             this.optionsToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.optionsToolStripMenuItem.Name = "optionsToolStripMenuItem";
             this.optionsToolStripMenuItem.Size = new System.Drawing.Size(61, 23);
@@ -1471,7 +1469,7 @@ namespace Grimoire.UI
             this.uiSkinsMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
             this.uiSkinsMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.uiSkinsMenuItem.Name = "uiSkinsMenuItem";
-            this.uiSkinsMenuItem.Size = new System.Drawing.Size(176, 22);
+            this.uiSkinsMenuItem.Size = new System.Drawing.Size(180, 22);
             this.uiSkinsMenuItem.Text = "UI Skins";
             this.uiSkinsMenuItem.Click += new System.EventHandler(this.uiSkinsMenuItem_Click);
             // 
@@ -1567,7 +1565,8 @@ namespace Grimoire.UI
                 this.loopEnrageMenuItem,
                 this.bypassMapMenuItem,
                 this.questPinnerMenuItem,
-                this.alchemistMenuItem
+                this.alchemistMenuItem,
+                this.uiSkinsMenuItem
             });
             // 
             // pluginsStrip
