@@ -3,7 +3,7 @@
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_sha256": "2C18C50991D7ED41D93B88C8C89F25D3AF8C3A6ED8D206BBD209779F48A2A26D",
+  "engine_sha256": "A7676069D4DE19954ED6B17F36BB455280C3BE9D332A9686D7F5DCE7E115C04D",
   "changelog": "GrimCodex Ruffle v1.1.0\n- Security Update\n- Performance Update\n- New UI Theme\n- Ruffle Setting: Render Customizer",
   "scripts": [
     {
