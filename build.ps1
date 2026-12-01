@@ -17,7 +17,7 @@ $ruffleDir = Join-Path $engineDir 'ruffle'
 $targetDir = Join-Path $engineDir 'target'
 $distDir = Join-Path $repoRoot 'dist'
 $distRuntime = Join-Path $distDir 'runtime'
-$grimRelease = Join-Path $repoRoot 'grim\bin\x86\Release'
+$grimRelease = Join-Path $repoRoot 'grim\bin\x64\Release'
 
 function Update-FileIfChanged {
     param([string]$Path, [string]$NewContent)
@@ -126,25 +126,25 @@ if (-not $SkipEngine) {
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join ([char]0x1f)
     $env:CARGO_TARGET_DIR = $targetDir
 
-    Write-Host "=== Building GrimCodex Ruffle Engine v$cleanVer (toolchain=$rustVersion, profile=$Profile) ==="
+    Write-Host "=== Building GrimCodex Ruffle Engine DLL v$cleanVer (toolchain=$rustVersion, profile=$Profile) ==="
     Push-Location $ruffleDir
     try {
-        & cargo "+$rustVersion" build --locked --package ruffle_desktop --profile $Profile
+        & cargo "+$rustVersion" build --locked --package ruffle_desktop --lib --profile $Profile
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     } finally {
         Pop-Location
     }
 }
 
-$builtEngine = Join-Path $targetDir "$Profile\ruffle_desktop.exe"
+$builtEngine = Join-Path $targetDir "$Profile\grimcodex_engine.dll"
 if (-not (Test-Path $builtEngine)) {
-    throw "Built engine binary not found at $builtEngine."
+    throw "Built engine DLL not found at $builtEngine."
 }
 
-# 2. Build GrimCodex Ruffle WinForms app (x86 .NET 4.7.2)
+# 2. Build GrimCodex Ruffle WinForms app (x64 .NET 4.7.2, single-process in-memory engine)
 if (-not $SkipApp) {
-    Write-Host "=== Building GrimCodex Ruffle.exe v$cleanVer ==="
-    & powershell -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'grim\build.ps1') -Configuration Release
+    Write-Host "=== Building GrimCodex Ruffle.exe (x64) v$cleanVer ==="
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'grim\build.ps1') -Configuration Release -Platform x64
     if ($LASTEXITCODE -ne 0) { throw "grim build failed ($LASTEXITCODE)" }
 }
 
@@ -152,10 +152,12 @@ if (-not $SkipApp) {
 Write-Host "=== Assembling unified app in $distDir ==="
 New-Item -ItemType Directory -Force $distDir, $distRuntime, (Join-Path $distDir 'Loader'), (Join-Path $distDir 'Resources') | Out-Null
 
-Copy-Item -Force $builtEngine (Join-Path $distRuntime 'grimcodex-engine.exe')
+Copy-Item -Force $builtEngine (Join-Path $distRuntime 'grimcodex_engine.dll')
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distRuntime 'grimcodex-engine.exe')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distRuntime 'ruffle-engine.exe')
 New-Item -ItemType Directory -Force (Join-Path $grimRelease 'runtime') | Out-Null
-Copy-Item -Force $builtEngine (Join-Path $grimRelease 'runtime\grimcodex-engine.exe')
+Copy-Item -Force $builtEngine (Join-Path $grimRelease 'runtime\grimcodex_engine.dll')
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $grimRelease 'runtime\grimcodex-engine.exe')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $grimRelease 'runtime\ruffle-engine.exe')
 
 $appFiles = @(
@@ -211,11 +213,11 @@ if ($PackageRelease) {
     $standaloneExe = Join-Path $outDir 'GrimCodex.Ruffle.exe'
     Copy-Item -Force (Join-Path $distDir 'GrimCodex Ruffle.exe') $standaloneExe
 
-    $engineExe = Join-Path $distRuntime 'grimcodex-engine.exe'
+    $engineDll = Join-Path $distRuntime 'grimcodex_engine.dll'
     $engineZip = Join-Path $outDir 'grimcodex-engine.zip'
-    Compress-Archive -Path $engineExe -DestinationPath $engineZip -CompressionLevel Optimal -Force
+    Compress-Archive -Path $engineDll -DestinationPath $engineZip -CompressionLevel Optimal -Force
 
-    $engineHash = (Get-FileHash -Algorithm SHA256 -Path $engineExe).Hash
+    $engineHash = (Get-FileHash -Algorithm SHA256 -Path $engineDll).Hash
     Set-Content -Path (Join-Path $outDir 'engine-sha256.txt') -Value $engineHash -NoNewline -Encoding ASCII
 
     Remove-Item -Recurse -Force $stageRoot

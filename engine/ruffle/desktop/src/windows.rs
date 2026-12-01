@@ -740,7 +740,7 @@ pub fn window_hwnd_u64(window: &winit::window::Window) -> Option<u64> {
 pub fn sync_embedded_size(window: &winit::window::Window, parent_hwnd: u64) -> Option<(u32, u32)> {
     use windows_sys::Win32::Foundation::{HWND, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClientRect, HWND_TOP, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+        GetClientRect, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
     };
 
     let child = hwnd_of(window)?;
@@ -784,7 +784,7 @@ pub fn sync_embedded_size(window: &winit::window::Window, parent_hwnd: u64) -> O
             0,
             width,
             height,
-            SWP_NOZORDER | SWP_NOACTIVATE,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
         );
         Some((width as u32, height as u32))
     }

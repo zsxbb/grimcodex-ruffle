@@ -131,7 +131,12 @@ jobs:
           $manifestPath = Join-Path $PWD "grim\CodexBank\manifest.json"
           $manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
           $manifest.app_version = $ver
-          $manifest.engine_sha256 = $engineHash
+          # Keep legacy exe engine fields empty so <= v1.1.1 updaters cleanly upgrade to the v1.1.2+ x64 exe,
+          # which then auto-downloads grimcodex_engine.dll and cleans up grimcodex-engine.exe.
+          $manifest.engine_download_url = ""
+          $manifest.engine_sha256 = ""
+          $manifest | Add-Member -NotePropertyName engine_dll_download_url -NotePropertyValue "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip" -Force
+          $manifest | Add-Member -NotePropertyName engine_dll_sha256 -NotePropertyValue $engineHash -Force
           if ([string]::IsNullOrWhiteSpace($manifest.changelog) -or $manifest.changelog -notmatch [regex]::Escape("v$ver")) {
             $manifest.changelog = "GrimCodex Ruffle v$ver"
           }

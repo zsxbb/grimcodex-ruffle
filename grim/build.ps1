@@ -1,5 +1,6 @@
 param(
     [string]$Configuration = "Release",
+    [string]$Platform = "x64",
     [string]$Solution = "Project Grimlite.sln"
 )
 
@@ -28,7 +29,7 @@ function Find-MSBuild {
     return $null
 }
 
-Write-Host "Building solution: $Solution (Configuration=$Configuration)"
+Write-Host "Building solution: $Solution (Configuration=$Configuration, Platform=$Platform)"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $slnPath = Join-Path $scriptDir $Solution
@@ -40,13 +41,13 @@ if (-not (Test-Path $slnPath)) {
 $msbuild = Find-MSBuild
 if ($msbuild) {
     Write-Host "Using MSBuild: $msbuild"
-    & "$msbuild" "$slnPath" /t:Rebuild /p:Configuration=$Configuration /p:Platform=x86
+    & "$msbuild" "$slnPath" /t:Rebuild /p:Configuration=$Configuration /p:Platform=$Platform
     exit $LASTEXITCODE
 }
 
 Write-Host "MSBuild not found on PATH or common locations. Falling back to 'dotnet build' (may not work for older .NET Framework projects)."
 if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-    dotnet build "$slnPath" -c $Configuration -p:Platform=x86
+    dotnet build "$slnPath" -c $Configuration -p:Platform=$Platform
     exit $LASTEXITCODE
 }
 

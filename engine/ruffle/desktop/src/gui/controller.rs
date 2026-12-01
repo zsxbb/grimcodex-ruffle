@@ -546,7 +546,7 @@ impl GuiController {
                 },
                 |x, y| (x / render_scale, y / render_scale + counter_top),
             );
-            if crate::grimcodex::show_fps() {
+            if !self.gui.is_low_resource() && crate::grimcodex::show_fps() {
                 counter_shapes = fps_counter(ui.ctx(), counter_top);
             }
         });
@@ -596,25 +596,29 @@ impl GuiController {
         // for as long as the movie's target can't have changed (a resize, a new movie), so
         // that asking for it doesn't wait for the picture being recorded (see
         // `ruffle_render_wgpu::render_thread`).
-        let movie = player.as_deref_mut().and_then(|player| {
-            use ruffle_render_wgpu::render_thread;
-            let fresh = |player: &mut Player| {
-                render_thread::with_wgpu_backend(
-                    player.renderer_mut(),
-                    |renderer: &mut WgpuRenderBackend<MovieView>| renderer.target().bind_group(),
-                )
-            };
-            let Some(state) = render_thread::target_state::<MovieView>(player.renderer()) else {
-                return fresh(player);
-            };
-            if self.movie_binds.as_ref().is_none_or(|(known, _)| *known != state) {
-                let binds = fresh(player)?;
-                // (Reading it counted as a change of state itself.)
-                let state = render_thread::target_state::<MovieView>(player.renderer())?;
-                self.movie_binds = Some((state, binds));
-            }
-            self.movie_binds.as_ref().map(|(_, binds)| binds.clone())
-        });
+        let movie = if self.gui.is_low_resource() {
+            None
+        } else {
+            player.as_deref_mut().and_then(|player| {
+                use ruffle_render_wgpu::render_thread;
+                let fresh = |player: &mut Player| {
+                    render_thread::with_wgpu_backend(
+                        player.renderer_mut(),
+                        |renderer: &mut WgpuRenderBackend<MovieView>| renderer.target().bind_group(),
+                    )
+                };
+                let Some(state) = render_thread::target_state::<MovieView>(player.renderer()) else {
+                    return fresh(player);
+                };
+                if self.movie_binds.as_ref().is_none_or(|(known, _)| *known != state) {
+                    let binds = fresh(player)?;
+                    // (Reading it counted as a change of state itself.)
+                    let state = render_thread::target_state::<MovieView>(player.renderer())?;
+                    self.movie_binds = Some((state, binds));
+                }
+                self.movie_binds.as_ref().map(|(_, binds)| binds.clone())
+            })
+        };
         let frame = GuiFrame {
             primitives: clipped_primitives,
             textures_delta: full_output.textures_delta,
@@ -705,6 +709,10 @@ impl GuiController {
 
     pub fn take_join_autocomplete_consumed_nav_key(&mut self) -> bool {
         self.gui.take_join_autocomplete_consumed_nav_key()
+    }
+
+    pub fn set_low_resource(&mut self, enabled: bool) {
+        self.gui.set_low_resource(enabled);
     }
 
     /// AQW build: see `RuffleGui::ask_graphics_restart`.

@@ -52,6 +52,8 @@ pub struct RuffleGui {
     prompts: Vec<Prompt>,
     /// AQW build: floating `/join` map autocomplete above the chatbox.
     join_autocomplete: JoinAutocomplete,
+    /// AQW build: Low Resource Mode (Flash GPU rendering suspended while bots & network stay live).
+    low_resource: bool,
     dialogs: Dialogs,
     menu_bar: MenuBar,
 
@@ -73,6 +75,7 @@ impl RuffleGui {
             context_menu: None,
             prompts: Vec::new(),
             join_autocomplete: JoinAutocomplete::new(),
+            low_resource: false,
             dialogs: Dialogs::new(
                 preferences.clone(),
                 default_launch_options.clone(),
@@ -104,6 +107,11 @@ impl RuffleGui {
     ) -> bool {
         let mut movie_mutated = false;
         let locale = self.preferences.language();
+
+        if self.low_resource {
+            draw_low_resource_overlay(egui_ctx);
+            return false;
+        }
 
         self.menu_bar
             .consume_shortcuts(egui_ctx, &mut self.dialogs, player.as_deref_mut());
@@ -257,6 +265,14 @@ impl RuffleGui {
         self.join_autocomplete.take_consumed_nav_key()
     }
 
+    pub fn set_low_resource(&mut self, enabled: bool) {
+        self.low_resource = enabled;
+    }
+
+    pub fn is_low_resource(&self) -> bool {
+        self.low_resource
+    }
+
     /// Notifies the GUI that the player has been destroyed.
     fn on_player_destroyed(&mut self) {
         self.dialogs.close_dialogs_with_notifiers();
@@ -282,4 +298,48 @@ impl RuffleGui {
         };
         player.set_volume(vol);
     }
+}
+
+fn draw_low_resource_overlay(egui_ctx: &egui::Context) {
+    let screen = egui_ctx.content_rect();
+    let painter = egui_ctx.layer_painter(LayerId::new(
+        Order::Foreground,
+        Id::new("grimcodex_super_lag_killer"),
+    ));
+    painter.rect_filled(screen, CornerRadius::ZERO, Color32::from_rgb(16, 18, 24));
+
+    let center = screen.center();
+    let card_w = 340.0_f32.min((screen.width() - 24.0).max(180.0));
+    let card_h = 78.0_f32;
+    let card = Rect::from_center_size(center, vec2(card_w, card_h));
+
+    painter.rect_filled(card, CornerRadius::same(8), Color32::from_rgb(24, 27, 36));
+    painter.rect_stroke(
+        card,
+        CornerRadius::same(8),
+        Stroke::new(1.0, Color32::from_rgb(54, 61, 78)),
+        StrokeKind::Inside,
+    );
+
+    let title = painter.layout_no_wrap(
+        "Super Lag Killer".to_string(),
+        FontId::proportional(15.0),
+        Color32::from_rgb(96, 165, 250),
+    );
+    let sub = painter.layout_no_wrap(
+        "Chill! your ingame still running with CODEX.".to_string(),
+        FontId::proportional(12.0),
+        Color32::from_rgb(225, 229, 238),
+    );
+
+    painter.galley(
+        pos2(center.x - title.size().x * 0.5, card.top() + 17.0),
+        title,
+        Color32::from_rgb(96, 165, 250),
+    );
+    painter.galley(
+        pos2(center.x - sub.size().x * 0.5, card.top() + 44.0),
+        sub,
+        Color32::from_rgb(225, 229, 238),
+    );
 }

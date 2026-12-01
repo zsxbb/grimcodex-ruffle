@@ -4,10 +4,8 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.IO.Pipes;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -22,122 +20,101 @@ namespace Grimoire.Tools.FlashBridge
     public sealed class RuffleFlashBridge : IFlashBridge
     {
         private const int CallTimeoutMs = 5000;
-        private const int PipeConnectTimeoutMs = 15000;
+        private const string EngineDllName = "grimcodex_engine.dll";
 
         private Panel _embedHost;
         private Control _hostContainer;
-        private Process _process;
-        private IntPtr _jobHandle = IntPtr.Zero;
+        private IntPtr _dllModule = IntPtr.Zero;
+        private IntPtr _engineHandle = IntPtr.Zero;
         private IntPtr _childHwnd = IntPtr.Zero;
 
-        private NamedPipeServerStream _c2rPipe;
-        private NamedPipeServerStream _r2cPipe;
-        private StreamWriter _writer;
-        private readonly object _writeLock = new object();
+        private readonly object _handleLock = new object();
+        private readonly BlockingCollection<ExtCallItem> _extCallQueue = new BlockingCollection<ExtCallItem>();
 
-        private long _nextCallId;
-        private readonly ConcurrentDictionary<long, TaskCompletionSource<JToken>> _pendingCalls =
-            new ConcurrentDictionary<long, TaskCompletionSource<JToken>>();
-        private readonly BlockingCollection<JObject> _extCallQueue = new BlockingCollection<JObject>();
+        // Keep callback delegates rooted for the entire lifetime of the engine handle.
+        private ReadyCallbackDelegate _readyDelegate;
+        private ExtCallCallbackDelegate _extCallDelegate;
 
         private CancellationTokenSource _cts;
-        private volatile bool _connected;
         private volatile bool _ready;
         private volatile bool _disposed;
         private string _pendingQuality;
+        private bool _pendingLowResource;
 
         public string EngineName => "ruffle";
-        public bool IsReady => !_disposed && _connected && _ready && _process != null && !_process.HasExited;
+        public bool IsReady => !_disposed && _ready && _engineHandle != IntPtr.Zero;
 
         public event Func<string, object[], string> ExternalCallReceived;
 
-        #region Win32 Interop (Job Object + HWND Focus/Resize)
+        private sealed class ExtCallItem
+        {
+            public string Name;
+            public string ArgsJson;
+        }
 
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+        #region Native Interop (In-Process grimcodex_engine.dll)
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void ReadyCallbackDelegate(UIntPtr userData, ulong hwnd);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr ExtCallCallbackDelegate(UIntPtr userData, IntPtr namePtr, IntPtr argsJsonPtr, byte needsReturn);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibraryW(string lpFileName);
 
         [DllImport("user32.dll")]
         private static extern IntPtr SetFocus(IntPtr hWnd);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string lpName);
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr grim_engine_start(
+            ulong parentHwnd,
+            IntPtr swfPath,
+            IntPtr baseUrl,
+            IntPtr spoofUrl,
+            uint width,
+            uint height,
+            ReadyCallbackDelegate onReady,
+            ExtCallCallbackDelegate onExtCall,
+            UIntPtr userData);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetInformationJobObject(IntPtr hJob, int infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr grim_engine_call(
+            IntPtr handle,
+            IntPtr name,
+            IntPtr argsJson,
+            uint timeoutMs);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_call_fire_and_forget(
+            IntPtr handle,
+            IntPtr name,
+            IntPtr argsJson);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool CloseHandle(IntPtr hObject);
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_resize(
+            IntPtr handle,
+            uint width,
+            uint height);
 
-        private const int JobObjectExtendedLimitInformation = 9;
-        private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_set_quality(
+            IntPtr handle,
+            IntPtr quality);
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
-        {
-            public long PerProcessUserTimeLimit;
-            public long PerJobUserTimeLimit;
-            public uint LimitFlags;
-            public UIntPtr MinimumWorkingSetSize;
-            public UIntPtr MaximumWorkingSetSize;
-            public uint ActiveProcessLimit;
-            public UIntPtr Affinity;
-            public uint PriorityClass;
-            public uint SchedulingClass;
-        }
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_set_low_resource(
+            IntPtr handle,
+            byte enabled);
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct IO_COUNTERS
-        {
-            public ulong ReadOperationCount;
-            public ulong WriteOperationCount;
-            public ulong OtherOperationCount;
-            public ulong ReadTransferCount;
-            public ulong WriteTransferCount;
-            public ulong OtherTransferCount;
-        }
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void grim_engine_shutdown(IntPtr handle);
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        {
-            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
-            public IO_COUNTERS IoInfo;
-            public UIntPtr ProcessMemoryLimit;
-            public UIntPtr JobMemoryLimit;
-            public UIntPtr PeakProcessMemoryUsed;
-            public UIntPtr PeakJobMemoryUsed;
-        }
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr grim_engine_alloc_string(byte[] bytes, UIntPtr len);
 
-        private void AttachToKillOnCloseJob(Process proc)
-        {
-            try
-            {
-                _jobHandle = CreateJobObject(IntPtr.Zero, null);
-                if (_jobHandle == IntPtr.Zero)
-                    return;
-
-                var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-
-                int len = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
-                IntPtr ptr = Marshal.AllocHGlobal(len);
-                try
-                {
-                    Marshal.StructureToPtr(info, ptr, false);
-                    if (SetInformationJobObject(_jobHandle, JobObjectExtendedLimitInformation, ptr, (uint)len))
-                    {
-                        AssignProcessToJobObject(_jobHandle, proc.Handle);
-                    }
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(ptr);
-                }
-            }
-            catch { }
-        }
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void grim_engine_free_string(IntPtr ptr);
 
         #endregion
 
@@ -148,11 +125,19 @@ namespace Grimoire.Tools.FlashBridge
             if (string.IsNullOrEmpty(swfPath) || !File.Exists(swfPath))
                 throw new FileNotFoundException("SWF file not found.", swfPath);
 
-            string exePath = ResolveRuffleEngineExecutable();
-            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
+            string dllPath = ResolveRuffleEngineLibrary();
+            if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
             {
                 throw new FileNotFoundException(
-                    "Ruffle engine not found. Place 'runtime\\ruffle-engine.exe' next to GrimCodex Ruffle.exe or set 'rufflePath' in ClientConfig.cfg.");
+                    "Ruffle engine DLL not found. Place 'runtime\\grimcodex_engine.dll' next to GrimCodex Ruffle.exe or set 'rufflePath' in ClientConfig.cfg.");
+            }
+
+            // Preload from explicit path so P/Invoke binds to runtime\grimcodex_engine.dll directly.
+            _dllModule = LoadLibraryW(dllPath);
+            if (_dllModule == IntPtr.Zero)
+            {
+                int err = Marshal.GetLastWin32Error();
+                throw new DllNotFoundException($"Failed to load '{dllPath}' (Win32 error {err}). Ensure GrimCodex Ruffle is running as 64-bit (x64).");
             }
 
             _hostContainer = hostContainer;
@@ -180,29 +165,9 @@ namespace Grimoire.Tools.FlashBridge
             hostContainer.Controls.Clear();
             hostContainer.Controls.Add(_embedHost);
 
-            // Force handle creation so we have a valid parent HWND
             IntPtr parentHwnd = _embedHost.Handle;
             int width = Math.Max(1, _embedHost.ClientSize.Width);
             int height = Math.Max(1, _embedHost.ClientSize.Height);
-
-            string pipeBase = $"grim-ruffle-{Process.GetCurrentProcess().Id}-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
-            _c2rPipe = new NamedPipeServerStream(
-                pipeBase + "-c2r",
-                PipeDirection.Out,
-                1,
-                PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous,
-                65536,
-                65536);
-
-            _r2cPipe = new NamedPipeServerStream(
-                pipeBase + "-r2c",
-                PipeDirection.In,
-                1,
-                PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous,
-                65536,
-                65536);
 
             string fullSwfPath = Path.GetFullPath(swfPath);
             string spoofUrl = ClientConfig.GetValue(ClientConfig.C_SPOOF_URL);
@@ -212,196 +177,119 @@ namespace Grimoire.Tools.FlashBridge
             string workingDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? Environment.CurrentDirectory;
             string baseUri = new Uri(workingDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar).AbsoluteUri;
 
-            string args =
-                $"--swf \"{fullSwfPath}\" " +
-                $"--base \"{baseUri}\" " +
-                $"--spoof-url \"{spoofUrl}\" " +
-                $"--parent-hwnd {parentHwnd.ToInt64()} " +
-                $"--ipc-pipe \"\\\\.\\pipe\\{pipeBase}\" " +
-                $"--width {width} " +
-                $"--height {height}";
+            _readyDelegate = OnEngineReady;
+            _extCallDelegate = OnEngineExternalCall;
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = exePath,
-                Arguments = args,
-                WorkingDirectory = workingDir,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-
-            _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            _process.OutputDataReceived += (s, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                    LogDebug($"[Ruffle] {e.Data}");
-            };
-            _process.ErrorDataReceived += (s, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                    LogDebug($"[Ruffle:err] {e.Data}");
-            };
-            _process.Exited += (s, e) =>
-            {
-                _connected = false;
-                _ready = false;
-                CancelAllPendingCalls();
-                LogDebug($"[Ruffle] Engine process exited (code={GetExitCodeSafe()}).");
-            };
-
-            LogDebug($"[Ruffle] Starting: {exePath}");
-            _process.Start();
-            AttachToKillOnCloseJob(_process);
-            _process.BeginOutputReadLine();
-            _process.BeginErrorReadLine();
-
-            Task.Run(() => ConnectAndPumpAsync(_cts.Token));
             Task.Run(() => ExternalCallWorkerLoop(_cts.Token));
-        }
 
-        private string GetExitCodeSafe()
-        {
-            try { return _process?.ExitCode.ToString() ?? "?"; }
-            catch { return "?"; }
-        }
-
-        private async Task ConnectAndPumpAsync(CancellationToken ct)
-        {
+            IntPtr swfPtr = AllocUtf8(fullSwfPath);
+            IntPtr basePtr = AllocUtf8(baseUri);
+            IntPtr spoofPtr = AllocUtf8(spoofUrl);
             try
             {
-                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                LogDebug($"[Ruffle] Starting in-process engine: {dllPath}");
+                IntPtr handle = grim_engine_start(
+                    (ulong)parentHwnd.ToInt64(),
+                    swfPtr,
+                    basePtr,
+                    spoofPtr,
+                    (uint)width,
+                    (uint)height,
+                    _readyDelegate,
+                    _extCallDelegate,
+                    UIntPtr.Zero);
+
+                if (handle == IntPtr.Zero)
                 {
-                    connectCts.CancelAfter(PipeConnectTimeoutMs);
-                    await Task.WhenAll(
-                        _c2rPipe.WaitForConnectionAsync(connectCts.Token),
-                        _r2cPipe.WaitForConnectionAsync(connectCts.Token)
-                    ).ConfigureAwait(false);
+                    throw new InvalidOperationException("grim_engine_start failed to initialize the in-process Ruffle engine.");
                 }
 
-                lock (_writeLock)
+                lock (_handleLock)
                 {
-                    _writer = new StreamWriter(_c2rPipe, new UTF8Encoding(false))
-                    {
-                        AutoFlush = true,
-                        NewLine = "\n"
-                    };
+                    _engineHandle = handle;
                 }
-
-                _connected = true;
-                LogDebug("[Ruffle] IPC Named Pipes connected.");
-
-                using (var reader = new StreamReader(_r2cPipe, Encoding.UTF8))
-                {
-                    while (!ct.IsCancellationRequested && _r2cPipe.IsConnected)
-                    {
-                        string line = await reader.ReadLineAsync().ConfigureAwait(false);
-                        if (line == null)
-                            break;
-                        if (line.Length == 0)
-                            continue;
-
-                        HandleIncomingMessage(line);
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception ex)
-            {
-                if (!_disposed)
-                    LogDebug($"[Ruffle] IPC pipe error: {ex.Message}");
             }
             finally
             {
-                _connected = false;
-                _ready = false;
-                CancelAllPendingCalls();
+                FreeUtf8(swfPtr);
+                FreeUtf8(basePtr);
+                FreeUtf8(spoofPtr);
             }
         }
 
-        private void HandleIncomingMessage(string line)
+        private void OnEngineReady(UIntPtr userData, ulong hwndVal)
         {
-            JObject msg;
-            try
-            {
-                msg = JObject.Parse(line);
-            }
-            catch (Exception ex)
-            {
-                LogDebug($"[Ruffle] Invalid IPC JSON: {ex.Message}");
+            if (_disposed)
                 return;
-            }
 
-            string type = msg["type"]?.Value<string>();
-            switch (type)
+            if (hwndVal != 0)
+                _childHwnd = new IntPtr(unchecked((long)hwndVal));
+
+            _ready = true;
+            LogDebug($"[Ruffle] In-process engine ready (hwnd=0x{hwndVal:X}).");
+            SyncCurrentSizeAndQuality();
+        }
+
+        private IntPtr OnEngineExternalCall(UIntPtr userData, IntPtr namePtr, IntPtr argsJsonPtr, byte needsReturn)
+        {
+            if (_disposed)
+                return IntPtr.Zero;
+
+            string name = ReadUtf8(namePtr);
+            if (string.IsNullOrEmpty(name))
+                return IntPtr.Zero;
+
+            string argsJson = ReadUtf8(argsJsonPtr) ?? "[]";
+
+            if (needsReturn != 0)
             {
-                case "ready":
-                    long hwndVal = msg["hwnd"]?.Value<long>() ?? 0;
-                    if (hwndVal != 0)
-                        _childHwnd = new IntPtr(hwndVal);
-                    _ready = true;
-                    LogDebug($"[Ruffle] Engine ready (hwnd=0x{hwndVal:X}).");
-                    SyncCurrentSizeAndQuality();
-                    break;
-
-                case "result":
-                    long id = msg["id"]?.Value<long>() ?? 0;
-                    if (_pendingCalls.TryRemove(id, out var tcs))
+                try
+                {
+                    JArray rawArgs = JArray.Parse(argsJson);
+                    object[] args = BuildExternalCallArgs(rawArgs);
+                    string result = InvokeExternalCallHandler(name, args, marshalToUi: false);
+                    if (result != null)
                     {
-                        bool ok = msg["ok"]?.Value<bool>() ?? true;
-                        if (ok)
-                            tcs.TrySetResult(msg["value"]);
-                        else
-                            tcs.TrySetResult(JValue.CreateNull());
+                        byte[] bytes = Encoding.UTF8.GetBytes(result);
+                        return grim_engine_alloc_string(bytes, (UIntPtr)bytes.Length);
                     }
-                    break;
-
-                case "ext_call":
-                    if (!_extCallQueue.IsAddingCompleted)
-                    {
-                        try { _extCallQueue.Add(msg); }
-                        catch { }
-                    }
-                    break;
+                }
+                catch (Exception ex)
+                {
+                    LogDebug($"[Ruffle] Sync ExternalCall '{name}' error: {ex.Message}");
+                }
+                return IntPtr.Zero;
             }
+
+            if (!_extCallQueue.IsAddingCompleted)
+            {
+                try
+                {
+                    _extCallQueue.Add(new ExtCallItem { Name = name, ArgsJson = argsJson });
+                }
+                catch { }
+            }
+
+            return IntPtr.Zero;
         }
 
         private void ExternalCallWorkerLoop(CancellationToken ct)
         {
             try
             {
-                foreach (JObject msg in _extCallQueue.GetConsumingEnumerable(ct))
+                foreach (ExtCallItem item in _extCallQueue.GetConsumingEnumerable(ct))
                 {
-                    long id = msg["id"]?.Value<long>() ?? 0;
-                    string name = msg["name"]?.Value<string>();
-                    bool needsReturn = msg["needs_return"]?.Value<bool>() ?? false;
-                    JArray rawArgs = msg["args"] as JArray;
-
-                    if (string.IsNullOrEmpty(name))
+                    try
                     {
-                        if (needsReturn)
-                            SendJson(new JObject { ["id"] = id, ["type"] = "ext_result", ["value"] = JValue.CreateNull() });
-                        continue;
+                        JArray rawArgs = string.IsNullOrEmpty(item.ArgsJson)
+                            ? new JArray()
+                            : JArray.Parse(item.ArgsJson);
+                        object[] args = BuildExternalCallArgs(rawArgs);
+                        InvokeExternalCallHandler(item.Name, args, marshalToUi: true);
                     }
-
-                    object[] args = BuildExternalCallArgs(rawArgs);
-
-                    if (needsReturn)
+                    catch (Exception ex)
                     {
-                        string result = InvokeExternalCallHandler(name, args, marshalToUi: false);
-                        SendJson(new JObject
-                        {
-                            ["id"] = id,
-                            ["type"] = "ext_result",
-                            ["value"] = result != null ? (JToken)new JValue(result) : JValue.CreateNull()
-                        });
-                    }
-                    else
-                    {
-                        InvokeExternalCallHandler(name, args, marshalToUi: true);
+                        LogDebug($"[Ruffle] ExternalCall '{item.Name}' parse error: {ex.Message}");
                     }
                 }
             }
@@ -459,6 +347,8 @@ namespace Grimoire.Tools.FlashBridge
 
                 if (!string.IsNullOrEmpty(_pendingQuality))
                     SetQuality(_pendingQuality);
+                if (_pendingLowResource)
+                    SetLowResourceMode(true);
             }
             catch { }
         }
@@ -490,74 +380,64 @@ namespace Grimoire.Tools.FlashBridge
 
         public string CallFunction(string functionName, params object[] args)
         {
-            if (!IsReady || string.IsNullOrEmpty(functionName))
+            IntPtr handle = GetLiveHandle();
+            if (!IsReady || handle == IntPtr.Zero || string.IsNullOrEmpty(functionName))
                 return string.Empty;
 
-            long id = Interlocked.Increment(ref _nextCallId);
-            var tcs = new TaskCompletionSource<JToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _pendingCalls[id] = tcs;
-
+            IntPtr namePtr = IntPtr.Zero;
+            IntPtr argsPtr = IntPtr.Zero;
+            IntPtr resPtr = IntPtr.Zero;
             try
             {
-                var argArray = new JArray();
-                if (args != null)
-                {
-                    foreach (object arg in args)
-                        argArray.Add(arg == null ? JValue.CreateNull() : JToken.FromObject(arg));
-                }
+                string argsJson = SerializeArgsJson(args);
+                namePtr = AllocUtf8(functionName);
+                argsPtr = AllocUtf8(argsJson);
 
-                var req = new JObject
-                {
-                    ["id"] = id,
-                    ["type"] = "call",
-                    ["name"] = functionName,
-                    ["args"] = argArray
-                };
-
-                if (!SendJson(req))
-                {
-                    _pendingCalls.TryRemove(id, out _);
+                resPtr = grim_engine_call(handle, namePtr, argsPtr, CallTimeoutMs);
+                if (resPtr == IntPtr.Zero)
                     return string.Empty;
-                }
 
-                if (tcs.Task.Wait(CallTimeoutMs))
-                {
-                    return JsonTokenToFlashXml(tcs.Task.Result);
-                }
+                string jsonStr = ReadUtf8(resPtr);
+                if (string.IsNullOrEmpty(jsonStr))
+                    return "<null/>";
 
-                _pendingCalls.TryRemove(id, out _);
-                return string.Empty;
+                JToken token = JToken.Parse(jsonStr);
+                return JsonTokenToFlashXml(token);
             }
             catch
             {
-                _pendingCalls.TryRemove(id, out _);
                 return string.Empty;
+            }
+            finally
+            {
+                if (resPtr != IntPtr.Zero)
+                    grim_engine_free_string(resPtr);
+                FreeUtf8(namePtr);
+                FreeUtf8(argsPtr);
             }
         }
 
         public void CallFunctionFireAndForget(string functionName, params object[] args)
         {
-            if (!IsReady || string.IsNullOrEmpty(functionName))
+            IntPtr handle = GetLiveHandle();
+            if (!IsReady || handle == IntPtr.Zero || string.IsNullOrEmpty(functionName))
                 return;
 
+            IntPtr namePtr = IntPtr.Zero;
+            IntPtr argsPtr = IntPtr.Zero;
             try
             {
-                var argArray = new JArray();
-                if (args != null)
-                {
-                    foreach (object arg in args)
-                        argArray.Add(arg == null ? JValue.CreateNull() : JToken.FromObject(arg));
-                }
-
-                SendJson(new JObject
-                {
-                    ["type"] = "call",
-                    ["no_reply"] = true,
-                    ["name"] = functionName,
-                    ["args"] = argArray
-                });
+                string argsJson = SerializeArgsJson(args);
+                namePtr = AllocUtf8(functionName);
+                argsPtr = AllocUtf8(argsJson);
+                grim_engine_call_fire_and_forget(handle, namePtr, argsPtr);
             }
             catch { }
+            finally
+            {
+                FreeUtf8(namePtr);
+                FreeUtf8(argsPtr);
+            }
         }
 
         public void SetQuality(string quality)
@@ -566,14 +446,35 @@ namespace Grimoire.Tools.FlashBridge
                 return;
 
             _pendingQuality = quality;
-            if (!_connected)
+            IntPtr handle = GetLiveHandle();
+            if (handle == IntPtr.Zero)
                 return;
 
-            SendJson(new JObject
+            IntPtr qPtr = IntPtr.Zero;
+            try
             {
-                ["type"] = "set_quality",
-                ["quality"] = quality.ToLowerInvariant()
-            });
+                qPtr = AllocUtf8(quality.ToLowerInvariant());
+                grim_engine_set_quality(handle, qPtr);
+            }
+            catch { }
+            finally
+            {
+                FreeUtf8(qPtr);
+            }
+        }
+
+        public void SetLowResourceMode(bool enabled)
+        {
+            _pendingLowResource = enabled;
+            IntPtr handle = GetLiveHandle();
+            if (handle == IntPtr.Zero)
+                return;
+
+            try
+            {
+                grim_engine_set_low_resource(handle, (byte)(enabled ? 1 : 0));
+            }
+            catch { }
         }
 
         public void Resize(int width, int height)
@@ -581,52 +482,68 @@ namespace Grimoire.Tools.FlashBridge
             if (width <= 0 || height <= 0)
                 return;
 
-            // Let DPI-aware ruffle-engine settle its render/present threads and resize the child HWND
-            // using the parent's physical client rect (avoids HiDPI mismatch and swapchain races).
-            if (_connected)
+            IntPtr handle = GetLiveHandle();
+            if (handle != IntPtr.Zero)
             {
-                SendJson(new JObject
+                try
                 {
-                    ["type"] = "resize",
-                    ["width"] = width,
-                    ["height"] = height
-                });
-            }
-            else if (_childHwnd != IntPtr.Zero)
-            {
-                MoveWindow(_childHwnd, 0, 0, width, height, true);
-            }
-        }
-
-        private bool SendJson(JObject obj)
-        {
-            if (_disposed || !_connected)
-                return false;
-
-            try
-            {
-                string line = obj.ToString(Formatting.None);
-                lock (_writeLock)
-                {
-                    if (_writer == null || _c2rPipe == null || !_c2rPipe.IsConnected)
-                        return false;
-                    _writer.WriteLine(line);
-                    return true;
+                    grim_engine_resize(handle, (uint)width, (uint)height);
                 }
-            }
-            catch
-            {
-                return false;
+                catch { }
             }
         }
 
-        private void CancelAllPendingCalls()
+        private IntPtr GetLiveHandle()
         {
-            foreach (var kvp in _pendingCalls)
+            if (_disposed)
+                return IntPtr.Zero;
+            lock (_handleLock)
             {
-                if (_pendingCalls.TryRemove(kvp.Key, out var tcs))
-                    tcs.TrySetResult(JValue.CreateNull());
+                return _engineHandle;
             }
+        }
+
+        private static string SerializeArgsJson(object[] args)
+        {
+            if (args == null || args.Length == 0)
+                return "[]";
+
+            var argArray = new JArray();
+            foreach (object arg in args)
+                argArray.Add(arg == null ? JValue.CreateNull() : JToken.FromObject(arg));
+            return argArray.ToString(Formatting.None);
+        }
+
+        private static IntPtr AllocUtf8(string text)
+        {
+            if (text == null)
+                return IntPtr.Zero;
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            IntPtr ptr = Marshal.AllocHGlobal(bytes.Length + 1);
+            if (bytes.Length > 0)
+                Marshal.Copy(bytes, 0, ptr, bytes.Length);
+            Marshal.WriteByte(ptr, bytes.Length, 0);
+            return ptr;
+        }
+
+        private static void FreeUtf8(IntPtr ptr)
+        {
+            if (ptr != IntPtr.Zero)
+                Marshal.FreeHGlobal(ptr);
+        }
+
+        private static string ReadUtf8(IntPtr ptr)
+        {
+            if (ptr == IntPtr.Zero)
+                return null;
+            int len = 0;
+            while (Marshal.ReadByte(ptr, len) != 0)
+                len++;
+            if (len == 0)
+                return string.Empty;
+            byte[] bytes = new byte[len];
+            Marshal.Copy(ptr, bytes, 0, len);
+            return Encoding.UTF8.GetString(bytes);
         }
 
         private static object[] BuildExternalCallArgs(JArray rawArgs)
@@ -722,7 +639,7 @@ namespace Grimoire.Tools.FlashBridge
             }
         }
 
-        private static string ResolveRuffleEngineExecutable()
+        internal static string ResolveRuffleEngineLibrary()
         {
             string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? Environment.CurrentDirectory;
 
@@ -730,17 +647,16 @@ namespace Grimoire.Tools.FlashBridge
             if (!string.IsNullOrWhiteSpace(configured))
             {
                 string resolved = Path.IsPathRooted(configured) ? configured : Path.GetFullPath(Path.Combine(exeDir, configured));
-                if (File.Exists(resolved))
+                if (File.Exists(resolved) && resolved.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     return resolved;
             }
 
             string[] candidates =
             {
-                Path.Combine(exeDir, "runtime", "grimcodex-engine.exe"),
-                Path.Combine(exeDir, "grimcodex-engine.exe"),
-                Path.Combine(exeDir, "runtime", "ruffle-engine.exe"),
-                Path.GetFullPath(Path.Combine(exeDir, "..", "..", "..", "..", "engine", "target", "release", "ruffle_desktop.exe")),
-                Path.GetFullPath(Path.Combine(exeDir, "..", "..", "..", "..", "engine", "target", "dist", "ruffle_desktop.exe"))
+                Path.Combine(exeDir, "runtime", EngineDllName),
+                Path.Combine(exeDir, EngineDllName),
+                Path.GetFullPath(Path.Combine(exeDir, "..", "..", "..", "..", "engine", "target", "release", EngineDllName)),
+                Path.GetFullPath(Path.Combine(exeDir, "..", "..", "..", "..", "engine", "target", "dist", EngineDllName))
             };
 
             return candidates.FirstOrDefault(File.Exists);
@@ -761,57 +677,33 @@ namespace Grimoire.Tools.FlashBridge
             if (_disposed)
                 return;
             _disposed = true;
+            _ready = false;
 
-            try { SendJson(new JObject { ["type"] = "shutdown" }); } catch { }
-            try { _cts?.Cancel(); } catch { }
             try { _extCallQueue.CompleteAdding(); } catch { }
-            CancelAllPendingCalls();
+            try { _cts?.Cancel(); } catch { }
 
-            lock (_writeLock)
+            IntPtr handle;
+            lock (_handleLock)
             {
-                try { _writer?.Dispose(); } catch { }
-                _writer = null;
+                handle = _engineHandle;
+                _engineHandle = IntPtr.Zero;
             }
 
-            try { _c2rPipe?.Dispose(); } catch { }
-            try { _r2cPipe?.Dispose(); } catch { }
-
-            try
+            if (handle != IntPtr.Zero)
             {
-                if (_process != null)
-                {
-                    if (!_process.HasExited)
-                    {
-                        if (!_process.WaitForExit(1000))
-                            _process.Kill();
-                    }
-                    _process.Dispose();
-                    _process = null;
-                }
+                try { grim_engine_shutdown(handle); }
+                catch { }
             }
-            catch { }
-
-            if (_jobHandle != IntPtr.Zero)
-            {
-                CloseHandle(_jobHandle);
-                _jobHandle = IntPtr.Zero;
-            }
-
-            try
-            {
-                if (_embedHost != null)
-                {
-                    _embedHost.SizeChanged -= EmbedHost_SizeChanged;
-                    if (_hostContainer != null && !_hostContainer.IsDisposed && _hostContainer.Controls.Contains(_embedHost))
-                        _hostContainer.Controls.Remove(_embedHost);
-                    _embedHost.Dispose();
-                    _embedHost = null;
-                }
-            }
-            catch { }
 
             try { _cts?.Dispose(); } catch { }
+            try { _extCallQueue.Dispose(); } catch { }
+
+            if (_embedHost != null)
+            {
+                try { _embedHost.SizeChanged -= EmbedHost_SizeChanged; } catch { }
+                try { _embedHost.Dispose(); } catch { }
+                _embedHost = null;
+            }
         }
     }
 }
-

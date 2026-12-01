@@ -1,4 +1,5 @@
 mod fetch;
+mod http_cache;
 mod mods;
 
 use crate::backends::navigator::fetch::{Response, ResponseBody};
@@ -237,10 +238,37 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                     return Ok(response);
                 }
 
+                let is_cacheable_get = request.method() == NavigationMethod::Get
+                    && http_cache::is_cacheable_url(&processed_url);
+                let mut stale_cache: Option<(Vec<u8>, http_cache::CachedMeta)> = None;
+                if is_cacheable_get {
+                    match http_cache::lookup(&processed_url) {
+                        http_cache::CacheLookup::Fresh(bytes) => {
+                            let response: Box<dyn SuccessResponse> = Box::new(Response {
+                                url: processed_url.to_string(),
+                                response_body: ResponseBody::File(Ok(bytes)),
+                                text_encoding: None,
+                                status: 200,
+                                redirected: false,
+                            });
+                            return Ok(response);
+                        }
+                        http_cache::CacheLookup::Stale { bytes, meta } => {
+                            stale_cache = Some((bytes, meta));
+                        }
+                        http_cache::CacheLookup::Miss => {}
+                    }
+                }
+
                 let client = client.ok_or_else(|| ErrorResponse {
                     url: processed_url.to_string(),
                     error: Error::FetchError("Network unavailable".to_string()),
                 })?;
+
+                let stale_etag = stale_cache.as_ref().and_then(|(_, m)| m.etag.clone());
+                let stale_lm = stale_cache
+                    .as_ref()
+                    .and_then(|(_, m)| m.last_modified.clone());
 
                 let build_request = || {
                     let mut request_builder = match request.method() {
@@ -250,6 +278,12 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                     let (body_data, mime) = request.body().clone().unwrap_or_default();
                     for (name, val) in request.headers().iter() {
                         request_builder = request_builder.header(name, val);
+                    }
+                    if let Some(ref etag) = stale_etag {
+                        request_builder = request_builder.header(header::IF_NONE_MATCH, etag);
+                    }
+                    if let Some(ref lm) = stale_lm {
+                        request_builder = request_builder.header(header::IF_MODIFIED_SINCE, lm);
                     }
                     request_builder.header("Content-Type", &mime).body(body_data)
                 };
@@ -292,6 +326,20 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                     }
                 })?;
 
+                if response.status() == reqwest::StatusCode::NOT_MODIFIED
+                    && let Some((bytes, meta)) = stale_cache
+                {
+                    http_cache::refresh_meta(&processed_url, &meta, response.headers());
+                    let cached_resp: Box<dyn SuccessResponse> = Box::new(Response {
+                        url: processed_url.to_string(),
+                        response_body: ResponseBody::File(Ok(bytes)),
+                        text_encoding: None,
+                        status: 200,
+                        redirected: false,
+                    });
+                    return Ok(cached_resp);
+                }
+
                 let url = response.url().to_string();
                 let text_encoding = response
                     .headers()
@@ -308,6 +356,26 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                         response.content_length().unwrap_or_default(),
                     );
                     return Err(ErrorResponse { url, error });
+                }
+
+                if is_cacheable_get {
+                    let resp_headers = response.headers().clone();
+                    let body_bytes = spawn_tokio(response.bytes())
+                        .await
+                        .map_err(|e| ErrorResponse {
+                            url: url.clone(),
+                            error: Error::FetchError(e.to_string()),
+                        })?
+                        .to_vec();
+                    http_cache::store_async(&processed_url, &resp_headers, body_bytes.clone());
+                    let cached_resp: Box<dyn SuccessResponse> = Box::new(Response {
+                        url,
+                        response_body: ResponseBody::File(Ok(body_bytes)),
+                        text_encoding,
+                        status,
+                        redirected,
+                    });
+                    return Ok(cached_resp);
                 }
 
                 let response: Box<dyn SuccessResponse> = Box::new(Response {

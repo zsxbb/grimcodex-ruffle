@@ -71,6 +71,7 @@ namespace Grimoire.UI
         public ToolStripMenuItem provokeToolStripMenuItem1;
         public ToolStripMenuItem enemyMagnetToolStripMenuItem;
         public ToolStripMenuItem lagKillerToolStripMenuItem;
+        public ToolStripMenuItem lowResourceModeToolStripMenuItem;
         public ToolStripMenuItem hidePlayersToolStripMenuItem;
         public ToolStripMenuItem skipCutscenesToolStripMenuItem;
         public ToolStripMenuItem disableAnimationsToolStripMenuItem;
@@ -109,7 +110,7 @@ namespace Grimoire.UI
         //public AxShockwaveFlash Client => flashPlayer;
 
         [DllImport("kernel32.dll", EntryPoint = "SetProcessWorkingSetSize")]
-        private static extern int SetProcessWorkingSetSize(IntPtr process, int minimumWorkingSetSize, int maximumWorkingSetSize);
+        private static extern int SetProcessWorkingSetSize(IntPtr process, IntPtr minimumWorkingSetSize, IntPtr maximumWorkingSetSize);
 
         private string title = $"GrimCodex Ruffle v{CodexBankManager.CURRENT_APP_VERSION}";
 
@@ -293,7 +294,7 @@ namespace Grimoire.UI
                         GC.WaitForPendingFinalizers();
                         if (Environment.OSVersion.Platform == PlatformID.Win32NT)
                         {
-                            SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, -1, -1);
+                            SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, new IntPtr(-1), new IntPtr(-1));
                         }
                     }
                     catch { }
@@ -561,6 +562,11 @@ namespace Grimoire.UI
             }
             catch { }
 
+            if (!AppUpdateDialog.EnsureEngineDllInstalled(this))
+            {
+                return;
+            }
+
             Flash.SwfLoadProgress -= OnLoadProgress;
             Flash.SwfLoadProgress += OnLoadProgress;
 
@@ -789,6 +795,7 @@ namespace Grimoire.UI
             this.provokeToolStripMenuItem1 = new System.Windows.Forms.ToolStripMenuItem();
             this.enemyMagnetToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.lagKillerToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.lowResourceModeToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.hidePlayersToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.skipCutscenesToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.disableAnimationsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -1333,6 +1340,7 @@ namespace Grimoire.UI
             this.provokeToolStripMenuItem1,
             this.enemyMagnetToolStripMenuItem,
             this.lagKillerToolStripMenuItem,
+            this.lowResourceModeToolStripMenuItem,
             this.hidePlayersToolStripMenuItem,
             this.skipCutscenesToolStripMenuItem,
             this.disableAnimationsToolStripMenuItem,
@@ -1390,6 +1398,18 @@ namespace Grimoire.UI
             this.lagKillerToolStripMenuItem.Size = new System.Drawing.Size(176, 22);
             this.lagKillerToolStripMenuItem.Text = "Lag Killer";
             this.lagKillerToolStripMenuItem.Click += new System.EventHandler(this.lagKillerToolStripMenuItem_Click);
+            // 
+            // lowResourceModeToolStripMenuItem
+            // 
+            this.lowResourceModeToolStripMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
+            this.lowResourceModeToolStripMenuItem.CheckOnClick = true;
+            this.lowResourceModeToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
+            this.lowResourceModeToolStripMenuItem.ImageScaling = System.Windows.Forms.ToolStripItemImageScaling.None;
+            this.lowResourceModeToolStripMenuItem.Margin = new System.Windows.Forms.Padding(0, 1, 0, 0);
+            this.lowResourceModeToolStripMenuItem.Name = "lowResourceModeToolStripMenuItem";
+            this.lowResourceModeToolStripMenuItem.Size = new System.Drawing.Size(176, 22);
+            this.lowResourceModeToolStripMenuItem.Text = "Super Lag Killer";
+            this.lowResourceModeToolStripMenuItem.Click += new System.EventHandler(this.lowResourceModeToolStripMenuItem_Click);
             // 
             // hidePlayersToolStripMenuItem
             // 
@@ -1767,6 +1787,11 @@ namespace Grimoire.UI
             botManager.chkLag.Checked = check;
         }
 
+        private void lowResourceModeToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            FlashBridge?.SetLowResourceMode(lowResourceModeToolStripMenuItem.Checked);
+        }
+
         private void hidePlayersToolStripMenuItem_Click(object sender, EventArgs e)
         {
             bool check = hidePlayersToolStripMenuItem.Checked;
@@ -1814,7 +1839,7 @@ namespace Grimoire.UI
         }
 
         [DllImportAttribute("user32.dll")]
-        public static extern int SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
+        public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
         [DllImportAttribute("user32.dll")]
         public static extern bool ReleaseCapture();
 
@@ -1826,7 +1851,7 @@ namespace Grimoire.UI
             if (e.Button == MouseButtons.Left)
             {
                 ReleaseCapture();
-                SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
+                SendMessage(Handle, WM_NCLBUTTONDOWN, new IntPtr(HT_CAPTION), IntPtr.Zero);
                 //Message.Create(Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
             }
         }

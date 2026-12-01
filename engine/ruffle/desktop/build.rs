@@ -43,11 +43,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if target.contains("windows") {
         if target.contains("msvc") {
-            println!("cargo:rustc-link-arg=/STACK:4000000");
+            println!("cargo:rustc-link-arg-bin=ruffle_desktop=/STACK:4000000");
         } else {
-            println!("cargo:rustc-link-arg=-Xlinker");
-            println!("cargo:rustc-link-arg=--stack");
-            println!("cargo:rustc-link-arg=4000000");
+            println!("cargo:rustc-link-arg-bin=ruffle_desktop=-Xlinker");
+            println!("cargo:rustc-link-arg-bin=ruffle_desktop=--stack");
+            println!("cargo:rustc-link-arg-bin=ruffle_desktop=4000000");
         }
     }
 

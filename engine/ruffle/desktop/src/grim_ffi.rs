@@ -1,0 +1,419 @@
+//! In-process C FFI entrypoints for `grimcodex_engine.dll`.
+//!
+//! Allows the x64 WinForms host (`GrimCodex Ruffle.exe`) to run the Ruffle engine directly inside
+//! the same process with zero Named Pipe IPC and zero child `.exe` process.
+
+use crate::app::App;
+use crate::cli::Opt;
+use crate::custom_event::RuffleEvent;
+use crate::grim_ipc::{
+    CallReply, ExtCallCallback, GrimIpcBridge, GrimIpcCommand, ReadyCallback,
+    external_value_to_json, json_to_external_value,
+};
+use crate::preferences::GlobalPreferences;
+use clap::Parser;
+use ruffle_render::quality::StageQuality;
+use std::ffi::{CStr, CString, OsString, c_char};
+use std::sync::{Mutex, OnceLock, mpsc};
+use std::thread::JoinHandle;
+use std::time::Duration;
+use winit::event_loop::EventLoopProxy;
+
+static LOG_GUARDS: OnceLock<Mutex<Vec<tracing_appender::non_blocking::WorkerGuard>>> =
+    OnceLock::new();
+
+pub struct GrimEngineHandle {
+    proxy: EventLoopProxy<RuffleEvent>,
+    thread: Option<JoinHandle<()>>,
+}
+
+unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: Caller guarantees `ptr` points to a valid NUL-terminated UTF-8 string for the call.
+    unsafe { CStr::from_ptr(ptr) }.to_str().ok()
+}
+
+fn parse_args_json(args_json: *const c_char) -> Vec<ruffle_core::external::Value> {
+    let Some(raw) = (unsafe { cstr_to_str(args_json) }) else {
+        return Vec::new();
+    };
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(serde_json::Value::Array(arr)) => arr.iter().map(json_to_external_value).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn init_in_process_logging(preferences: &GlobalPreferences) {
+    let guards = LOG_GUARDS.get_or_init(|| Mutex::new(Vec::new()));
+    let logs_path = &preferences.cli.cache_directory.join("log");
+    crate::grimcodex::set_log_folder(logs_path.clone());
+    let log_path = preferences.log_filename_pattern().create_path(logs_path);
+    if let Some(parent) = log_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = crate::migrate_logs(preferences, logs_path);
+
+    let Ok(file) = std::fs::File::create(&log_path) else {
+        return;
+    };
+    let (non_blocking_file, file_guard) = tracing_appender::non_blocking(file);
+
+    let verbose_log = crate::grimcodex::exe_flag("verbose-log");
+    let default_filter = if verbose_log {
+        "warn,ruffle=info,grimcodex_engine=info,avm_trace=info"
+    } else {
+        "warn,ruffle_desktop=info,grimcodex_engine=info,ruffle_aqw_perf=info,ruffle_core=warn,ruffle_core::avm2=off,ruffle_core::stub=off,avm_trace=off"
+    };
+    let env_filter = tracing_subscriber::EnvFilter::builder()
+        .parse_lossy(std::env::var("RUST_LOG").as_deref().unwrap_or(default_filter));
+
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let subscriber = tracing_subscriber::registry()
+        .with(env_filter)
+        .with(
+            tracing_subscriber::fmt::Layer::new()
+                .with_writer(non_blocking_file)
+                .with_ansi(false),
+        );
+
+    if subscriber.try_init().is_ok() {
+        if let Ok(mut list) = guards.lock() {
+            list.push(file_guard);
+        }
+        tracing::info!(
+            "GrimCodex Ruffle {} (in-process engine, Ruffle {})",
+            crate::grimcodex::VERSION,
+            crate::RUFFLE_VERSION
+        );
+    }
+}
+
+/// Starts the Ruffle engine on a dedicated 4 MB-stack thread inside the host process and embeds
+/// its borderless child window into `parent_hwnd`.
+///
+/// Returns an opaque handle to pass to the other `grim_engine_*` functions, or null on failure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_start(
+    parent_hwnd: u64,
+    swf_path: *const c_char,
+    base_url: *const c_char,
+    spoof_url: *const c_char,
+    width: u32,
+    height: u32,
+    on_ready: Option<ReadyCallback>,
+    on_ext_call: Option<ExtCallCallback>,
+    user_data: usize,
+) -> *mut GrimEngineHandle {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(swf) = (unsafe { cstr_to_str(swf_path) }).map(str::to_owned) else {
+            return std::ptr::null_mut();
+        };
+        let base = unsafe { cstr_to_str(base_url) }.map(str::to_owned);
+        let spoof = unsafe { cstr_to_str(spoof_url) }.map(str::to_owned);
+
+        let mut raw_args: Vec<OsString> = vec![
+            OsString::from("grimcodex_engine"),
+            OsString::from("--swf"),
+            OsString::from(swf),
+            OsString::from("--parent-hwnd"),
+            OsString::from(parent_hwnd.to_string()),
+            OsString::from("--width"),
+            OsString::from(width.max(1).to_string()),
+            OsString::from("--height"),
+            OsString::from(height.max(1).to_string()),
+        ];
+        if let Some(b) = base
+            && !b.is_empty()
+        {
+            raw_args.push(OsString::from("--base"));
+            raw_args.push(OsString::from(b));
+        }
+        if let Some(s) = spoof
+            && !s.is_empty()
+        {
+            raw_args.push(OsString::from("--spoof-url"));
+            raw_args.push(OsString::from(s));
+        }
+
+        // Apply AQW global flags before spawning the engine thread (no crash-handler override
+        // because the host .NET CLR owns process SEH).
+        ruffle_core::set_show_all_apis(true);
+        #[cfg(windows)]
+        crate::windows::aqw_tune_process();
+
+        let expanded_args = crate::grimcodex_args_from_vec(raw_args);
+        let Ok(opt) = Opt::try_parse_from(expanded_args) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(preferences) = GlobalPreferences::load(opt) else {
+            return std::ptr::null_mut();
+        };
+
+        init_in_process_logging(&preferences);
+
+        let bridge = GrimIpcBridge::in_process(user_data, on_ready, on_ext_call);
+        let (proxy_tx, proxy_rx) = mpsc::sync_channel::<Result<EventLoopProxy<RuffleEvent>, String>>(1);
+
+        let thread_res = std::thread::Builder::new()
+            .name("grimcodex-engine".to_string())
+            .stack_size(4 * 1024 * 1024)
+            .spawn(move || {
+                match App::new_in_process(preferences, bridge) {
+                    Ok((mut app, event_loop)) => {
+                        let proxy = event_loop.create_proxy();
+                        let _ = proxy_tx.send(Ok(proxy));
+                        if let Err(err) = event_loop.run_app(&mut app) {
+                            tracing::error!("In-process Ruffle event loop exited with error: {err}");
+                        }
+                    }
+                    Err(err) => {
+                        let msg = format!("{err:#}");
+                        tracing::error!("Failed to initialize in-process Ruffle App: {msg}");
+                        let _ = proxy_tx.send(Err(msg));
+                    }
+                }
+            });
+
+        let Ok(thread) = thread_res else {
+            return std::ptr::null_mut();
+        };
+
+        match proxy_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(proxy)) => Box::into_raw(Box::new(GrimEngineHandle {
+                proxy,
+                thread: Some(thread),
+            })),
+            _ => std::ptr::null_mut(),
+        }
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// Synchronously invokes a Flash ExternalInterface callback on the Ruffle engine thread and
+/// returns a newly-allocated UTF-8 JSON string (free via `grim_engine_free_string`), or null on error/timeout.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_call(
+    handle: *mut GrimEngineHandle,
+    name: *const c_char,
+    args_json: *const c_char,
+    timeout_ms: u32,
+) -> *mut c_char {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: Host guarantees `handle` is live until `grim_engine_shutdown`.
+        let handle = unsafe { &*handle };
+        let Some(name_str) = (unsafe { cstr_to_str(name) }) else {
+            return std::ptr::null_mut();
+        };
+        let args = parse_args_json(args_json);
+        let (tx, rx) = mpsc::channel();
+
+        if handle
+            .proxy
+            .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Call {
+                reply: Some(CallReply::Channel(tx)),
+                name: name_str.to_owned(),
+                args,
+            }))
+            .is_err()
+        {
+            return std::ptr::null_mut();
+        }
+
+        let wait = Duration::from_millis(u64::from(timeout_ms.max(100)));
+        match rx.recv_timeout(wait) {
+            Ok((ok, value)) => {
+                let json = if ok {
+                    external_value_to_json(&value)
+                } else {
+                    serde_json::Value::Null
+                };
+                let serialized = serde_json::to_string(&json).unwrap_or_else(|_| "null".into());
+                CString::new(serialized)
+                    .map(CString::into_raw)
+                    .unwrap_or(std::ptr::null_mut())
+            }
+            Err(_) => std::ptr::null_mut(),
+        }
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// Fire-and-forget Flash callback invocation (returns immediately without waiting for a result).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_call_fire_and_forget(
+    handle: *mut GrimEngineHandle,
+    name: *const c_char,
+    args_json: *const c_char,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*handle };
+        let Some(name_str) = (unsafe { cstr_to_str(name) }) else {
+            return 0;
+        };
+        let args = parse_args_json(args_json);
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Call {
+                    reply: None,
+                    name: name_str.to_owned(),
+                    args,
+                }))
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Requests an asynchronous swapchain + child HWND resize to match the host panel.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_resize(
+    handle: *mut GrimEngineHandle,
+    width: u32,
+    height: u32,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() || width == 0 || height == 0 {
+            return 0;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Resize { width, height }))
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Sets Flash stage rendering quality (`low`, `medium`, `high`, `best`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_set_quality(
+    handle: *mut GrimEngineHandle,
+    quality: *const c_char,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*handle };
+        let Some(q) = (unsafe { cstr_to_str(quality) }) else {
+            return 0;
+        };
+        let stage_q = match q.to_ascii_lowercase().as_str() {
+            "low" => StageQuality::Low,
+            "medium" => StageQuality::Medium,
+            "high" => StageQuality::High,
+            "best" => StageQuality::Best,
+            _ => StageQuality::High,
+        };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetQuality {
+                    quality: stage_q,
+                }))
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Enables or disables Low Resource Mode (suspends Flash GPU rendering while keeping bots,
+/// scripts, ActionScript timers, and network sockets active).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_set_low_resource(
+    handle: *mut GrimEngineHandle,
+    enabled: u8,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetLowResource {
+                    enabled: enabled != 0,
+                }))
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Cleanly shuts down the engine thread and frees the handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_shutdown(handle: *mut GrimEngineHandle) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return;
+        }
+        // SAFETY: Host transfers ownership back to Rust on shutdown.
+        let mut boxed = unsafe { Box::from_raw(handle) };
+        let _ = boxed
+            .proxy
+            .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Shutdown));
+        if let Some(thread) = boxed.thread.take() {
+            // Join cleanly (best-effort wait on a helper if shutdown ever stalls).
+            let (done_tx, done_rx) = mpsc::channel();
+            let _ = std::thread::spawn(move || {
+                let _ = thread.join();
+                let _ = done_tx.send(());
+            });
+            let _ = done_rx.recv_timeout(Duration::from_secs(3));
+        }
+    }));
+}
+
+/// Allocates a NUL-terminated UTF-8 CString owned by Rust so C# callbacks can safely return strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_alloc_string(bytes: *const u8, len: usize) -> *mut c_char {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if bytes.is_null() {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: Caller passes valid UTF-8 byte slice of length `len`.
+        let slice = unsafe { std::slice::from_raw_parts(bytes, len) };
+        let sanitized: Vec<u8> = slice.iter().copied().filter(|&b| b != 0).collect();
+        CString::new(sanitized)
+            .map(CString::into_raw)
+            .unwrap_or(std::ptr::null_mut())
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// Frees a C string previously returned by `grim_engine_call` or `grim_engine_alloc_string`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_free_string(ptr: *mut c_char) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if !ptr.is_null() {
+            // SAFETY: `ptr` was created via `CString::into_raw`.
+            unsafe {
+                let _ = CString::from_raw(ptr);
+            }
+        }
+    }));
+}
+

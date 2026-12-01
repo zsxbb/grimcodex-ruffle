@@ -112,8 +112,11 @@ struct MainWindow {
     /// The monitor's refresh interval, and when it was last looked up.
     refresh_interval: Duration,
     refresh_checked: Option<Instant>,
-    /// Grim integration: Named Pipe IPC bridge when launched by Grimoire.
+    /// Grim integration: Named Pipe IPC / in-process FFI bridge when hosted by Grimoire.
     grim_ipc: Option<crate::grim_ipc::GrimIpcBridge>,
+    /// AQW build: Super Lag Killer suspends Flash GPU rendering while keeping bots & network live.
+    low_resource: bool,
+    low_resource_frames_drawn: u8,
 }
 
 /// Logs frame cost and pacing every few seconds (target `ruffle_aqw_perf`), for comparing builds.
@@ -793,6 +796,20 @@ fn timer_parts(before: &[u64; ruffle_render_wgpu::perf_counters::timers::LEN]) -
 impl MainWindow {
     pub fn window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         if matches!(event, WindowEvent::RedrawRequested) {
+            if self.low_resource {
+                if !self.minimized && !self.occluded {
+                    // Always honor genuine RedrawRequested (initial enable, resize, WM_PAINT after
+                    // menu closes) without running player.render(). `check_redraw` stops requesting
+                    // new frames once both swapchain buffers have been painted (0% GPU while idle).
+                    self.gui.render(None);
+                    self.low_resource_frames_drawn = self.low_resource_frames_drawn.saturating_add(1);
+                    self.last_redraw = Instant::now();
+                    if self.low_resource_frames_drawn < 2 {
+                        self.gui.window().request_redraw();
+                    }
+                }
+                return;
+            }
             // Don't render when nobody can see the result: while minimized, the
             // surface also keeps the size it had before, as `GuiController::resize`
             // refuses to reconfigure it to a zero size.
@@ -1030,6 +1047,7 @@ impl MainWindow {
             WindowEvent::Resized(size) => {
                 // The movie view must be re-rendered at the new size.
                 self.frame_since_render = true;
+                self.low_resource_frames_drawn = 0;
                 // How minimizing shows up on Windows; winit still has no
                 // `WindowEvent::Minimize`. (`Window::is_minimized` does exist by
                 // now, but it has to be polled, and it wouldn't tell us anything
@@ -1743,7 +1761,7 @@ impl MainWindow {
     fn pace_interpolation(&mut self) {
         self.next_draw_time = None;
         self.uncapped = false;
-        if self.minimized || self.occluded {
+        if self.minimized || self.occluded || self.low_resource {
             // (A step on trial cannot be judged while nothing is shown: it stands.)
             self.limit_trial = None;
             return;
@@ -2067,6 +2085,12 @@ impl MainWindow {
         if self.minimized || self.occluded {
             return;
         }
+        if self.low_resource {
+            if self.low_resource_frames_drawn < 2 {
+                self.gui.window().request_redraw();
+            }
+            return;
+        }
         let player = self.player.get();
         let player_needs_render = player
             .map(|p| {
@@ -2094,6 +2118,7 @@ pub struct App {
     event_loop_proxy: EventLoopProxy<RuffleEvent>,
     preferences: GlobalPreferences,
     font_database: fontdb::Database,
+    in_process_bridge: Option<crate::grim_ipc::GrimIpcBridge>,
 }
 
 /// Enters the tokio runtime context.
@@ -2106,7 +2131,30 @@ macro_rules! enter_runtime {
 
 impl App {
     pub fn new(preferences: GlobalPreferences) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
-        let event_loop = EventLoop::with_user_event().build()?;
+        Self::new_internal(preferences, None, false)
+    }
+
+    pub fn new_in_process(
+        preferences: GlobalPreferences,
+        bridge: crate::grim_ipc::GrimIpcBridge,
+    ) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
+        Self::new_internal(preferences, Some(bridge), true)
+    }
+
+    fn new_internal(
+        preferences: GlobalPreferences,
+        in_process_bridge: Option<crate::grim_ipc::GrimIpcBridge>,
+        any_thread: bool,
+    ) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
+        let mut builder = EventLoop::with_user_event();
+        #[cfg(windows)]
+        if any_thread {
+            use winit::platform::windows::EventLoopBuilderExtWindows;
+            builder.with_any_thread(true);
+        }
+        #[cfg(not(windows))]
+        let _ = any_thread;
+        let event_loop = builder.build()?;
         // AQW build: Ruffle never reads raw `DeviceEvent`s, but winit registers for raw input
         // while focused, so a 1000 Hz mouse woke the loop (and ran a player tick) ~1000x/s.
         event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
@@ -2130,6 +2178,7 @@ impl App {
                 event_loop_proxy,
                 font_database,
                 preferences,
+                in_process_bridge,
             },
             event_loop,
         ))
@@ -2212,14 +2261,19 @@ impl ApplicationHandler<RuffleEvent> for App {
             let window = Arc::new(window);
             let font_database = self.font_database.clone();
 
-            let grim_ipc = preferences.cli.ipc_pipe.as_deref().and_then(|pipe_base| {
-                match crate::grim_ipc::GrimIpcBridge::connect(pipe_base, event_loop_proxy.clone()) {
-                    Ok(bridge) => Some(bridge),
-                    Err(err) => {
-                        tracing::error!("Failed to connect Grim IPC bridge: {err}");
-                        None
+            let grim_ipc = self.in_process_bridge.clone().or_else(|| {
+                preferences.cli.ipc_pipe.as_deref().and_then(|pipe_base| {
+                    match crate::grim_ipc::GrimIpcBridge::connect(
+                        pipe_base,
+                        event_loop_proxy.clone(),
+                    ) {
+                        Ok(bridge) => Some(bridge),
+                        Err(err) => {
+                            tracing::error!("Failed to connect Grim IPC bridge: {err}");
+                            None
+                        }
                     }
-                }
+                })
             });
 
             let mut gui = GuiController::new(
@@ -2327,6 +2381,8 @@ impl ApplicationHandler<RuffleEvent> for App {
                 refresh_interval: Duration::from_secs_f64(1.0 / 60.0),
                 refresh_checked: None,
                 grim_ipc,
+                low_resource: false,
+                low_resource_frames_drawn: 0,
             });
         }
     }
@@ -2444,16 +2500,24 @@ impl ApplicationHandler<RuffleEvent> for App {
             }
 
             (Some(main_window), RuffleEvent::GrimIpc(cmd)) => {
-                use crate::grim_ipc::GrimIpcCommand;
+                use crate::grim_ipc::{CallReply, GrimIpcCommand};
                 match cmd {
-                    GrimIpcCommand::Call { id, name, args } => {
+                    GrimIpcCommand::Call { reply, name, args } => {
                         let (ok, value) = if let Some(mut player) = main_window.player.get() {
                             (true, player.call_internal_interface(&name, args))
                         } else {
                             (false, ruffle_core::external::Value::Null)
                         };
-                        if let (Some(id), Some(ipc)) = (id, &main_window.grim_ipc) {
-                            ipc.send_call_result(id, ok, &value);
+                        match reply {
+                            Some(CallReply::Channel(tx)) => {
+                                let _ = tx.send((ok, value));
+                            }
+                            Some(CallReply::Pipe(id)) => {
+                                if let Some(ipc) = &main_window.grim_ipc {
+                                    ipc.send_call_result(id, ok, &value);
+                                }
+                            }
+                            None => {}
                         }
                     }
                     GrimIpcCommand::Resize { width, height } => {
@@ -2481,6 +2545,7 @@ impl ApplicationHandler<RuffleEvent> for App {
                         if let Some((phys_w, phys_h)) = resized_size {
                             let size = PhysicalSize::new(phys_w, phys_h);
                             main_window.frame_since_render = true;
+                            main_window.low_resource_frames_drawn = 0;
                             main_window.gui.resize(size);
                             let viewport_scale_factor = main_window.gui.window().scale_factor();
                             if let Some(mut player) = main_window.player.get() {
@@ -2498,6 +2563,28 @@ impl ApplicationHandler<RuffleEvent> for App {
                         if let Some(mut player) = main_window.player.get() {
                             player.set_quality(quality);
                         }
+                    }
+                    GrimIpcCommand::SetLowResource { enabled } => {
+                        // Drain any in-flight movie render/present jobs before switching so the
+                        // last game frame cannot overwrite the Super Lag Killer screen.
+                        if let Some(mut player) = main_window.player.get() {
+                            ruffle_render_wgpu::render_thread::settle::<crate::gui::MovieView>(
+                                player.renderer_mut(),
+                            );
+                        }
+                        main_window.gui.settle_present();
+
+                        main_window.low_resource = enabled;
+                        main_window.low_resource_frames_drawn = 0;
+                        main_window.gui.set_low_resource(enabled);
+                        if !enabled {
+                            main_window.frame_since_render = true;
+                        }
+                        main_window.gui.window().request_redraw();
+                        tracing::info!(
+                            "Super Lag Killer {}",
+                            if enabled { "enabled (Flash GPU render suspended)" } else { "disabled (render resumed)" }
+                        );
                     }
                     GrimIpcCommand::Shutdown => {
                         event_loop.exit();

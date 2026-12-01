@@ -19,6 +19,7 @@ namespace Grimoire.Tools.FlashBridge
         string CallFunction(string functionName, params object[] args);
         void CallFunctionFireAndForget(string functionName, params object[] args);
         void SetQuality(string quality);
+        void SetLowResourceMode(bool enabled);
         void Resize(int width, int height);
     }
 }

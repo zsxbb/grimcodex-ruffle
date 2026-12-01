@@ -3,6 +3,7 @@ use ruffle_core::context::UpdateContext;
 use ruffle_core::external::{ExternalInterfaceProvider, Value as ExternalValue};
 use ruffle_render::quality::StageQuality;
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::{CStr, CString, c_char};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -11,9 +12,22 @@ use std::time::Duration;
 use url::Url;
 use winit::event_loop::EventLoopProxy;
 
+pub type ReadyCallback = unsafe extern "C" fn(user_data: usize, hwnd: u64);
+pub type ExtCallCallback = unsafe extern "C" fn(
+    user_data: usize,
+    name: *const c_char,
+    args_json: *const c_char,
+    needs_return: u8,
+) -> *mut c_char;
+
+pub enum CallReply {
+    Pipe(i64),
+    Channel(mpsc::Sender<(bool, ExternalValue)>),
+}
+
 pub enum GrimIpcCommand {
     Call {
-        id: Option<i64>,
+        reply: Option<CallReply>,
         name: String,
         args: Vec<ExternalValue>,
     },
@@ -24,18 +38,32 @@ pub enum GrimIpcCommand {
     SetQuality {
         quality: StageQuality,
     },
+    SetLowResource {
+        enabled: bool,
+    },
     Shutdown,
 }
 
-struct GrimIpcInner {
+struct PipeTransport {
     writer: Mutex<BufWriter<File>>,
     next_ext_id: AtomicI64,
     pending_ext: Mutex<HashMap<i64, mpsc::Sender<ExternalValue>>>,
 }
 
+struct InProcessTransport {
+    user_data: usize,
+    on_ready: Option<ReadyCallback>,
+    on_ext_call: Option<ExtCallCallback>,
+}
+
+enum Transport {
+    Pipe(Arc<PipeTransport>),
+    InProcess(Arc<InProcessTransport>),
+}
+
 #[derive(Clone)]
 pub struct GrimIpcBridge {
-    inner: Arc<GrimIpcInner>,
+    transport: Arc<Transport>,
 }
 
 impl std::fmt::Debug for GrimIpcBridge {
@@ -45,6 +73,20 @@ impl std::fmt::Debug for GrimIpcBridge {
 }
 
 impl GrimIpcBridge {
+    pub fn in_process(
+        user_data: usize,
+        on_ready: Option<ReadyCallback>,
+        on_ext_call: Option<ExtCallCallback>,
+    ) -> Self {
+        Self {
+            transport: Arc::new(Transport::InProcess(Arc::new(InProcessTransport {
+                user_data,
+                on_ready,
+                on_ext_call,
+            }))),
+        }
+    }
+
     pub fn connect(pipe_base: &str, event_loop: EventLoopProxy<RuffleEvent>) -> anyhow::Result<Self> {
         let c2r_path = format!("{pipe_base}-c2r");
         let r2c_path = format!("{pipe_base}-r2c");
@@ -52,7 +94,7 @@ impl GrimIpcBridge {
         let read_file = open_pipe_with_retry(&c2r_path, false)?;
         let write_file = open_pipe_with_retry(&r2c_path, true)?;
 
-        let inner = Arc::new(GrimIpcInner {
+        let inner = Arc::new(PipeTransport {
             writer: Mutex::new(BufWriter::new(write_file)),
             next_ext_id: AtomicI64::new(1),
             pending_ext: Mutex::new(HashMap::new()),
@@ -66,72 +108,128 @@ impl GrimIpcBridge {
             })?;
 
         tracing::info!("Connected to Grim IPC pipes: {pipe_base}");
-        Ok(Self { inner })
+        Ok(Self {
+            transport: Arc::new(Transport::Pipe(inner)),
+        })
     }
 
     pub fn send_ready(&self, hwnd: u64) {
-        let msg = serde_json::json!({
-            "type": "ready",
-            "hwnd": hwnd,
-        });
-        self.write_json(&msg);
+        match self.transport.as_ref() {
+            Transport::Pipe(pipe) => {
+                let msg = serde_json::json!({
+                    "type": "ready",
+                    "hwnd": hwnd,
+                });
+                Self::write_json_pipe(pipe, &msg);
+            }
+            Transport::InProcess(cb) => {
+                if let Some(on_ready) = cb.on_ready {
+                    // SAFETY: Callback pointer and user_data remain pinned for the lifetime of the host bridge.
+                    unsafe { on_ready(cb.user_data, hwnd) };
+                }
+            }
+        }
     }
 
     pub fn send_call_result(&self, id: i64, ok: bool, value: &ExternalValue) {
-        let msg = serde_json::json!({
-            "id": id,
-            "type": "result",
-            "ok": ok,
-            "value": external_value_to_json(value),
-        });
-        self.write_json(&msg);
+        if let Transport::Pipe(pipe) = self.transport.as_ref() {
+            let msg = serde_json::json!({
+                "id": id,
+                "type": "result",
+                "ok": ok,
+                "value": external_value_to_json(value),
+            });
+            Self::write_json_pipe(pipe, &msg);
+        }
     }
 
     pub fn call_host(&self, name: &str, args: &[ExternalValue]) -> ExternalValue {
         let needs_return = matches!(name, "modifyServers");
-        let id = self.inner.next_ext_id.fetch_add(1, Ordering::Relaxed);
         let json_args: Vec<serde_json::Value> = args.iter().map(external_value_to_json).collect();
 
-        let rx = if needs_return {
-            let (tx, rx) = mpsc::channel();
-            if let Ok(mut map) = self.inner.pending_ext.lock() {
-                map.insert(id, tx);
-            }
-            Some(rx)
-        } else {
-            None
-        };
-
-        let msg = serde_json::json!({
-            "id": id,
-            "type": "ext_call",
-            "name": name,
-            "args": json_args,
-            "needs_return": needs_return,
-        });
-        self.write_json(&msg);
-
-        if let Some(rx) = rx {
-            match rx.recv_timeout(Duration::from_secs(10)) {
-                Ok(val) => val,
-                Err(_) => {
-                    if let Ok(mut map) = self.inner.pending_ext.lock() {
-                        map.remove(&id);
-                    }
-                    tracing::warn!("Grim IPC timed out waiting for ext_result on '{name}' (id={id})");
+        match self.transport.as_ref() {
+            Transport::InProcess(cb) => {
+                let Some(on_ext_call) = cb.on_ext_call else {
+                    return ExternalValue::Null;
+                };
+                let Ok(name_c) = CString::new(name) else {
+                    return ExternalValue::Null;
+                };
+                let args_json = serde_json::to_string(&json_args).unwrap_or_else(|_| "[]".into());
+                let Ok(args_c) = CString::new(args_json) else {
+                    return ExternalValue::Null;
+                };
+                // SAFETY: Callback pointer and user_data remain valid while the engine is alive.
+                // If `needs_return` is non-zero and host returns a non-null pointer, it was allocated
+                // via `grim_engine_alloc_string` (CString::into_raw) so Rust reclaims it cleanly.
+                let ret_ptr = unsafe {
+                    on_ext_call(
+                        cb.user_data,
+                        name_c.as_ptr(),
+                        args_c.as_ptr(),
+                        u8::from(needs_return),
+                    )
+                };
+                if ret_ptr.is_null() {
+                    return ExternalValue::Null;
+                }
+                let result_str = unsafe {
+                    let s = CStr::from_ptr(ret_ptr).to_string_lossy().into_owned();
+                    let _ = CString::from_raw(ret_ptr);
+                    s
+                };
+                if needs_return {
+                    ExternalValue::String(result_str)
+                } else {
                     ExternalValue::Null
                 }
             }
-        } else {
-            ExternalValue::Null
+            Transport::Pipe(pipe) => {
+                let id = pipe.next_ext_id.fetch_add(1, Ordering::Relaxed);
+                let rx = if needs_return {
+                    let (tx, rx) = mpsc::channel();
+                    if let Ok(mut map) = pipe.pending_ext.lock() {
+                        map.insert(id, tx);
+                    }
+                    Some(rx)
+                } else {
+                    None
+                };
+
+                let msg = serde_json::json!({
+                    "id": id,
+                    "type": "ext_call",
+                    "name": name,
+                    "args": json_args,
+                    "needs_return": needs_return,
+                });
+                Self::write_json_pipe(pipe, &msg);
+
+                if let Some(rx) = rx {
+                    match rx.recv_timeout(Duration::from_secs(10)) {
+                        Ok(val) => val,
+                        Err(_) => {
+                            if let Ok(mut map) = pipe.pending_ext.lock() {
+                                map.remove(&id);
+                            }
+                            tracing::warn!(
+                                "Grim IPC timed out waiting for ext_result on '{name}' (id={id})"
+                            );
+                            ExternalValue::Null
+                        }
+                    }
+                } else {
+                    ExternalValue::Null
+                }
+            }
         }
     }
 
-    fn write_json(&self, value: &serde_json::Value) {
+    fn write_json_pipe(pipe: &PipeTransport, value: &serde_json::Value) {
         let Ok(serialized) = serde_json::to_string(value) else {
             return;
         };
-        if let Ok(mut writer) = self.inner.writer.lock() {
+        if let Ok(mut writer) = pipe.writer.lock() {
             let _ = writer.write_all(serialized.as_bytes());
             let _ = writer.write_all(b"\n");
             let _ = writer.flush();
@@ -161,7 +259,7 @@ fn open_pipe_with_retry(path: &str, write: bool) -> anyhow::Result<File> {
     ))
 }
 
-fn reader_loop(file: File, inner: Arc<GrimIpcInner>, event_loop: EventLoopProxy<RuffleEvent>) {
+fn reader_loop(file: File, inner: Arc<PipeTransport>, event_loop: EventLoopProxy<RuffleEvent>) {
     let mut reader = BufReader::new(file);
     let mut line = String::new();
 
@@ -191,7 +289,7 @@ fn reader_loop(file: File, inner: Arc<GrimIpcInner>, event_loop: EventLoopProxy<
 
 fn handle_host_message(
     line: &str,
-    inner: &Arc<GrimIpcInner>,
+    inner: &Arc<PipeTransport>,
     event_loop: &EventLoopProxy<RuffleEvent>,
 ) {
     let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -209,10 +307,12 @@ fn handle_host_message(
                 .get("no_reply")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            let id = if no_reply {
+            let reply = if no_reply {
                 None
             } else {
-                Some(msg.get("id").and_then(|v| v.as_i64()).unwrap_or(0))
+                Some(CallReply::Pipe(
+                    msg.get("id").and_then(|v| v.as_i64()).unwrap_or(0),
+                ))
             };
             let Some(name) = msg.get("name").and_then(|v| v.as_str()).map(str::to_owned) else {
                 return;
@@ -223,7 +323,7 @@ fn handle_host_message(
                 .map(|arr| arr.iter().map(json_to_external_value).collect())
                 .unwrap_or_default();
             let _ = event_loop.send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Call {
-                id,
+                reply,
                 name,
                 args,
             }));
@@ -266,6 +366,15 @@ fn handle_host_message(
                     quality,
                 }));
             }
+        }
+        "set_low_resource" => {
+            let enabled = msg
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let _ = event_loop.send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetLowResource {
+                enabled,
+            }));
         }
         "shutdown" => {
             let _ = event_loop.send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Shutdown));

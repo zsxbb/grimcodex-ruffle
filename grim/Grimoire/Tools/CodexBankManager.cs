@@ -75,10 +75,16 @@ namespace Grimoire.Tools
         public string AppReleaseUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest";
 
         [JsonProperty("engine_download_url")]
-        public string EngineDownloadUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip";
+        public string EngineDownloadUrl { get; set; } = "";
 
         [JsonProperty("engine_sha256")]
         public string EngineSha256 { get; set; } = "";
+
+        [JsonProperty("engine_dll_download_url")]
+        public string EngineDllDownloadUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip";
+
+        [JsonProperty("engine_dll_sha256")]
+        public string EngineDllSha256 { get; set; } = "";
 
         [JsonProperty("changelog")]
         public string Changelog { get; set; } = "";
@@ -102,22 +108,22 @@ namespace Grimoire.Tools
 
         public const string MANIFEST_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/manifest.json";
         public const string RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/";
-        public const string CURRENT_APP_VERSION = "1.1.1";
+        public const string CURRENT_APP_VERSION = "1.1.2";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
-        public string LocalEnginePath => Path.Combine(Application.StartupPath, "runtime", "grimcodex-engine.exe");
+        public string LocalEnginePath => Path.Combine(Application.StartupPath, "runtime", "grimcodex_engine.dll");
 
         public bool NeedsEngineUpdate(CodexManifest manifest)
         {
-            if (manifest == null || string.IsNullOrWhiteSpace(manifest.EngineDownloadUrl))
+            if (manifest == null || string.IsNullOrWhiteSpace(manifest.EngineDllDownloadUrl))
                 return false;
 
             if (!File.Exists(LocalEnginePath))
                 return true;
 
-            if (!string.IsNullOrWhiteSpace(manifest.EngineSha256))
-                return !VerifyHash(LocalEnginePath, manifest.EngineSha256.Trim());
+            if (!string.IsNullOrWhiteSpace(manifest.EngineDllSha256))
+                return !VerifyHash(LocalEnginePath, manifest.EngineDllSha256.Trim());
 
             return false;
         }
@@ -296,11 +302,13 @@ namespace Grimoire.Tools
                         ":retry_engine\r\n" +
                         "set /a ecount+=1\r\n" +
                         "if %ecount% gtr 20 goto launch\r\n" +
-                        "move /Y \"runtime\\grimcodex-engine.exe.new\" \"runtime\\grimcodex-engine.exe\" >nul 2>&1\r\n" +
-                        "if exist \"runtime\\grimcodex-engine.exe.new\" (\r\n" +
+                        "move /Y \"runtime\\grimcodex_engine.dll.new\" \"runtime\\grimcodex_engine.dll\" >nul 2>&1\r\n" +
+                        "if exist \"runtime\\grimcodex_engine.dll.new\" (\r\n" +
                         "    ping 127.0.0.1 -n 2 > nul\r\n" +
                         "    goto retry_engine\r\n" +
-                        ")\r\n";
+                        ")\r\n" +
+                        "del /F /Q \"runtime\\grimcodex-engine.exe\" >nul 2>&1\r\n" +
+                        "del /F /Q \"runtime\\ruffle-engine.exe\" >nul 2>&1\r\n";
                 }
 
                 string batPath = Path.Combine(currentExeDir, "update_apply.bat");
