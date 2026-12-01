@@ -1,9 +1,9 @@
 {
-  "app_version":  "1.1.1",
+  "app_version": "1.1.1",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_sha256": "A7676069D4DE19954ED6B17F36BB455280C3BE9D332A9686D7F5DCE7E115C04D",
+  "engine_sha256": "6D61A819D77D5715A0BCCD70D3E0D314F2197324880F197D8179F09EAD1F5EDB",
   "changelog": "GrimCodex Ruffle v1.1.1\n- Chatbox /join Tab Autocomplete (map_names & slug search)\n- DropList DPI Layout Fix & UI Skins Menu Update",
   "scripts": [
     {
