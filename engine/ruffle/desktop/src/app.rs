@@ -1211,6 +1211,41 @@ impl MainWindow {
                     return;
                 }
 
+                // AQW build: intercept Tab / Up / Down / Esc for `/join` chat autocomplete.
+                match event.state {
+                    ElementState::Pressed => {
+                        match self
+                            .gui
+                            .handle_join_autocomplete_key(&event.logical_key, self.player.get())
+                        {
+                            crate::gui::join_autocomplete::KeyAction::TextUpdated => {
+                                self.frame_since_render = true;
+                                self.gui.window().request_redraw();
+                                return;
+                            }
+                            crate::gui::join_autocomplete::KeyAction::UiChanged => {
+                                self.gui.window().request_redraw();
+                                return;
+                            }
+                            crate::gui::join_autocomplete::KeyAction::NotHandled => {}
+                        }
+                    }
+                    ElementState::Released => {
+                        if matches!(
+                            event.logical_key,
+                            Key::Named(
+                                NamedKey::Tab
+                                    | NamedKey::ArrowUp
+                                    | NamedKey::ArrowDown
+                                    | NamedKey::Escape
+                            )
+                        ) && self.gui.take_join_autocomplete_consumed_nav_key()
+                        {
+                            return;
+                        }
+                    }
+                }
+
                 // Handle escaping from fullscreen.
                 if let KeyEvent {
                     state: ElementState::Pressed,
@@ -1238,6 +1273,7 @@ impl MainWindow {
                                     .handle_event(PlayerEvent::TextInput { codepoint });
                             }
                         }
+                        self.gui.sync_join_autocomplete(self.player.get());
                     }
                     ElementState::Released => {
                         self.player.handle_event(PlayerEvent::KeyUp { key });

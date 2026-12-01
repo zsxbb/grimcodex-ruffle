@@ -531,8 +531,10 @@ impl GuiController {
         let show_menu = self.window.fullscreen().is_none() && !self.no_gui;
         let mut counter_shapes = 0;
         let counter_top = self.height_offset();
+        let render_scale = crate::grimcodex::render_scale();
+        let mut movie_mutated_by_gui = false;
         let mut full_output = self.egui_winit.egui_ctx().run_ui(raw_input, |ui| {
-            self.gui.update(
+            movie_mutated_by_gui = self.gui.update(
                 self.egui_winit.egui_ctx(),
                 ui,
                 show_menu,
@@ -542,6 +544,7 @@ impl GuiController {
                 } else {
                     0.0
                 },
+                |x, y| (x / render_scale, y / render_scale + counter_top),
             );
             if crate::grimcodex::show_fps() {
                 counter_shapes = fps_counter(ui.ctx(), counter_top);
@@ -584,7 +587,7 @@ impl GuiController {
         // its own. This happens after updating the GUI, so that the changes made in this pass
         // are visible.
         if let Some(player) = player.as_deref_mut()
-            && player.debug_ui().has_open_windows()
+            && (player.debug_ui().has_open_windows() || movie_mutated_by_gui)
         {
             player.render();
         }
@@ -681,6 +684,29 @@ impl GuiController {
         self.gui.is_context_menu_visible()
     }
 
+    pub fn sync_join_autocomplete(&mut self, player: Option<MutexGuard<Player>>) {
+        if let Some(mut player) = player {
+            self.gui.sync_join_autocomplete(&mut player);
+        }
+    }
+
+    pub fn handle_join_autocomplete_key(
+        &mut self,
+        logical_key: &Key,
+        player: Option<MutexGuard<Player>>,
+    ) -> super::join_autocomplete::KeyAction {
+        if let Some(mut player) = player {
+            self.gui
+                .handle_join_autocomplete_key(logical_key, &mut player)
+        } else {
+            super::join_autocomplete::KeyAction::NotHandled
+        }
+    }
+
+    pub fn take_join_autocomplete_consumed_nav_key(&mut self) -> bool {
+        self.gui.take_join_autocomplete_consumed_nav_key()
+    }
+
     /// AQW build: see `RuffleGui::ask_graphics_restart`.
     pub fn ask_graphics_restart(&mut self, choice: Option<crate::grimcodex::Graphics>) {
         self.gui.ask_graphics_restart(choice);
@@ -701,7 +727,9 @@ impl GuiController {
 
     /// AQW build: whether GUI-only repaints are useful: egui shows something, or is about to.
     pub fn wants_redraws(&self) -> bool {
-        self.ui_visible || self.gui.is_context_menu_visible()
+        self.ui_visible
+            || self.gui.is_context_menu_visible()
+            || self.gui.is_join_autocomplete_visible()
     }
 
     pub fn needs_render(&self) -> bool {

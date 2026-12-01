@@ -4102,6 +4102,73 @@ fn aqw_log_press<'gc>(context: &mut UpdateContext<'gc>) {
     }
 }
 
+/// AQW build: snapshot of the currently focused editable TextField for `/join` autocomplete.
+#[derive(Debug, Clone)]
+pub struct FocusedEditTextState {
+    pub text: String,
+    /// Movie pixel bounds `(x_min, y_min, x_max, y_max)` in stage viewport coordinates.
+    pub movie_rect: (f64, f64, f64, f64),
+}
+
+impl Player {
+    /// AQW build: returns the text and movie-space bounds of the focused editable `EditText`.
+    pub fn focused_edit_text_state(&mut self) -> Option<FocusedEditTextState> {
+        self.mutate_with_update_context(|context| {
+            let text_field = context.focus_tracker.get_as_edit_text()?;
+            if !text_field.is_editable() || text_field.is_password() {
+                return None;
+            }
+            let text = text_field.text().to_string();
+            let bounds = text_field.world_bounds(crate::display_object::BoundsMode::Engine);
+            let view_matrix = context.stage.view_matrix();
+            let p_min = view_matrix * Point::new(bounds.x_min, bounds.y_min);
+            let p_max = view_matrix * Point::new(bounds.x_max, bounds.y_max);
+            Some(FocusedEditTextState {
+                text,
+                movie_rect: (
+                    p_min.x.to_pixels(),
+                    p_min.y.to_pixels(),
+                    p_max.x.to_pixels(),
+                    p_max.y.to_pixels(),
+                ),
+            })
+        })
+    }
+
+    /// AQW build: replaces the focused editable `EditText` contents and places the caret at the end.
+    pub fn set_focused_edit_text(&mut self, new_text: &str) -> bool {
+        let updated = self.mutate_with_update_context(|context| {
+            let Some(text_field) = context.focus_tracker.get_as_edit_text() else {
+                return false;
+            };
+            if !text_field.is_editable() || text_field.is_password() {
+                return false;
+            }
+            let old_len = text_field.text_length();
+            let new_wstr = crate::string::WString::from_utf8(new_text);
+            let new_len = new_wstr.len();
+            text_field.replace_text(0, old_len, &new_wstr, context);
+            text_field.set_selection(Some(crate::display_object::TextSelection::for_position(
+                new_len,
+            )));
+            if let Some(target) = text_field.object2() {
+                let change_evt = crate::avm2::EventObject::bare_event(
+                    context,
+                    "change",
+                    true,  /* bubbles */
+                    false, /* cancelable */
+                );
+                crate::avm2::Avm2::dispatch_event(context, change_evt, target.into());
+            }
+            true
+        });
+        if updated {
+            self.needs_render = true;
+        }
+        updated
+    }
+}
+
 /// AQW build (diagnostic): an object with its ancestors, as class and name.
 fn aqw_chain(object: Option<InteractiveObject<'_>>) -> String {
     use crate::avm2::object::TObject;

@@ -1,6 +1,7 @@
 pub(crate) mod context_menu;
 mod controller;
 pub mod dialogs;
+pub(crate) mod join_autocomplete;
 mod locale;
 mod menu_bar;
 mod grimcodex_menu;
@@ -24,6 +25,7 @@ pub use theme::ThemePreference;
 
 use crate::custom_event::RuffleEvent;
 use crate::gui::context_menu::ContextMenu;
+use crate::gui::join_autocomplete::{JoinAutocomplete, KeyAction as JoinAutocompleteKeyAction};
 use crate::gui::prompt::{Action, Prompt};
 use crate::player::LaunchOptions;
 use crate::preferences::GlobalPreferences;
@@ -48,6 +50,8 @@ pub struct RuffleGui {
     context_menu: Option<ContextMenu>,
     /// AQW build: GrimCodex's questions in the game window (see `prompt`), the first one shown.
     prompts: Vec<Prompt>,
+    /// AQW build: floating `/join` map autocomplete above the chatbox.
+    join_autocomplete: JoinAutocomplete,
     dialogs: Dialogs,
     menu_bar: MenuBar,
 
@@ -68,6 +72,7 @@ impl RuffleGui {
 
             context_menu: None,
             prompts: Vec::new(),
+            join_autocomplete: JoinAutocomplete::new(),
             dialogs: Dialogs::new(
                 preferences.clone(),
                 default_launch_options.clone(),
@@ -87,6 +92,7 @@ impl RuffleGui {
     }
 
     /// Renders all of the main Ruffle UI, including the main menu and context menus.
+    /// Returns `true` if a UI interaction (like clicking `/join` autocomplete) mutated movie state.
     fn update(
         &mut self,
         egui_ctx: &egui::Context,
@@ -94,7 +100,9 @@ impl RuffleGui {
         show_menu: bool,
         mut player: Option<&mut Player>,
         menu_height_offset: f64,
-    ) {
+        movie_to_window: impl Fn(f64, f64) -> (f64, f64),
+    ) -> bool {
+        let mut movie_mutated = false;
         let locale = self.preferences.language();
 
         self.menu_bar
@@ -142,6 +150,14 @@ impl RuffleGui {
             {
                 self.close_context_menu(player);
             }
+
+            if self.context_menu.is_none()
+                && self
+                    .join_autocomplete
+                    .show(egui_ctx, player, movie_to_window)
+            {
+                movie_mutated = true;
+            }
         };
 
         if let Some(prompt) = self.prompts.first()
@@ -170,6 +186,8 @@ impl RuffleGui {
                 None => {}
             }
         }
+
+        movie_mutated
     }
 
     /// AQW build: asks in the game window before restarting with `choice`. A Windows message
@@ -217,6 +235,26 @@ impl RuffleGui {
 
     pub fn is_context_menu_visible(&self) -> bool {
         self.context_menu.is_some()
+    }
+
+    pub fn is_join_autocomplete_visible(&self) -> bool {
+        self.join_autocomplete.is_visible()
+    }
+
+    pub fn sync_join_autocomplete(&mut self, player: &mut Player) {
+        self.join_autocomplete.sync_from_player(player);
+    }
+
+    pub fn handle_join_autocomplete_key(
+        &mut self,
+        logical_key: &winit::keyboard::Key,
+        player: &mut Player,
+    ) -> JoinAutocompleteKeyAction {
+        self.join_autocomplete.handle_key_pressed(logical_key, player)
+    }
+
+    pub fn take_join_autocomplete_consumed_nav_key(&mut self) -> bool {
+        self.join_autocomplete.take_consumed_nav_key()
     }
 
     /// Notifies the GUI that the player has been destroyed.
