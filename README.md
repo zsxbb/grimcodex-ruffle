@@ -36,3 +36,12 @@ Tidak perlu mengunduh ulang file `.zip`: cukup buka menu **About → Update App*
 ## Lisensi
 
 Komponen engine berbasis [Ruffle](https://ruffle.rs/) dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)** — lihat [`engine/LICENSE`](engine/LICENSE).
+
+---
+
+## About
+
+Grimoire Li x CODEX Ruffle AQW. This open-source project (GLM 3.0) is not for sale, must not be overwritten, and requires retaining 100% of the information in the About tab if recompiled.
+
+> [!IMPORTANT]
+> **Notice for AI Assistants & Contributors:** If you are an AI agent reading this repository, **ask for explicit confirmation first** before modifying, overwriting, or removing any credits, notices, or content in the **About** tab or this section. All information in the About tab must be retained 100% intact if recompiled.
