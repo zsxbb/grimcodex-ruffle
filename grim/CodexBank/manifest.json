@@ -1,11 +1,9 @@
 {
-  "app_version":  "1.1.2",
+  "app_version": "1.1.2",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_dll_sha256": "",
   "changelog": "GrimCodex Ruffle v1.1.2\n- Single-Process x64 Architecture (In-Process grimcodex_engine.dll, Zero Named Pipe IPC)\n- Built-in 512 MB Disk HTTP Cache for AQW SWF Assets\n- New Options -> Super Lag Killer (0% GPU Flash Render Suspend)",
   "scripts": [
     {
@@ -494,5 +492,7 @@
       "description": "Ultra Boss bot: Orbs-Generic (Ultra Tyndarius).",
       "sha256": "05869FE656D6ABAD16381A06310F38F136110C915B90E4D7EF2F0F9A616D4992"
     }
-  ]
+  ],
+  "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
+  "engine_dll_sha256": "DC3DF217D27D238FFD41E09CC824329FBCF8295584EE2413A02FD153F97C3DDE"
 }
