@@ -242,7 +242,14 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                     && http_cache::is_cacheable_url(&processed_url);
                 let mut stale_cache: Option<(Vec<u8>, http_cache::CachedMeta)> = None;
                 if is_cacheable_get {
-                    match http_cache::lookup(&processed_url) {
+                    let lookup_url = processed_url.clone();
+                    let lookup_res = spawn_tokio(async move {
+                        tokio::task::spawn_blocking(move || http_cache::lookup(&lookup_url))
+                            .await
+                            .unwrap_or(http_cache::CacheLookup::Miss)
+                    })
+                    .await;
+                    match lookup_res {
                         http_cache::CacheLookup::Fresh(bytes) => {
                             let response: Box<dyn SuccessResponse> = Box::new(Response {
                                 url: processed_url.to_string(),
@@ -329,7 +336,7 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                 if response.status() == reqwest::StatusCode::NOT_MODIFIED
                     && let Some((bytes, meta)) = stale_cache
                 {
-                    http_cache::refresh_meta(&processed_url, &meta, response.headers());
+                    http_cache::refresh_meta_async(&processed_url, &meta, response.headers());
                     let cached_resp: Box<dyn SuccessResponse> = Box::new(Response {
                         url: processed_url.to_string(),
                         response_body: ResponseBody::File(Ok(bytes)),

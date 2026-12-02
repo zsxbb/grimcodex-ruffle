@@ -5,6 +5,7 @@ using Grimoire.Tools.FlashBridge;
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Grimoire.Botting;
@@ -2137,8 +2138,18 @@ namespace Grimoire.UI
             return listSkill;
         }
 
+        private CancellationTokenSource _autoAttackCts;
+
         private async void chkAutoAttack_CheckedChanged(object sender, EventArgs e)
         {
+            if (!chkAutoAttack.Checked)
+            {
+                _autoAttackCts?.Cancel();
+                if (cbAutoAttackMode != null)
+                    cbAutoAttackMode.Enabled = true;
+                return;
+            }
+
             if (!Player.IsLoggedIn || chkStartBot.Checked)
             {
                 chkAutoAttack.Checked = false;
@@ -2147,106 +2158,141 @@ namespace Grimoire.UI
 
             bool usePotion = cbAutoAttackMode != null && cbAutoAttackMode.SelectedIndex == 1;
             if (cbAutoAttackMode != null)
-                cbAutoAttackMode.Enabled = !chkAutoAttack.Checked;
+                cbAutoAttackMode.Enabled = false;
 
-            List<Skill> listSkill = getSkillPreset();
-            if (listSkill.Count <= 0)
+            _autoAttackCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _autoAttackCts = cts;
+            CancellationToken ct = cts.Token;
+
+            try
             {
-                listSkill = new List<Skill> {
-                    new Skill {Type = Skill.SkillType.Normal, Index = "1"},
-                    new Skill {Type = Skill.SkillType.Normal, Index = "2"},
-                    new Skill {Type = Skill.SkillType.Normal, Index = "3"},
-                    new Skill {Type = Skill.SkillType.Normal, Index = "4"}
-                };
-                if (usePotion)
+                await Task.Run(async () =>
                 {
-                    listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
-                }
-            }
-            else if (usePotion && !listSkill.Any(s => s.Index == "5"))
-            {
-                listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
-            }
-            int i = 0;
-			BotData.BotState = BotData.State.Combat;
-
-            string lastCell = "";
-            string lastPad = "Spawn";
-            bool wasDead = false;
-
-            while (chkAutoAttack.Checked && Player.IsLoggedIn)
-            {
-                if (!Player.IsAlive)
-                {
-                    wasDead = true;
-                    await Task.Delay(1000);
-                    continue;
-                }
-
-                if (wasDead)
-                {
-                    if (!string.IsNullOrEmpty(lastCell) && lastCell != "null")
+                    List<Skill> listSkill = getSkillPreset();
+                    if (listSkill.Count <= 0)
                     {
-                        LogForm.Instance.AppendDebug($"[AutoAttack] Respawning back to cell: {lastCell}, pad: {lastPad}\r\n");
-                        Player.MoveToCell(lastCell, lastPad);
-                        await Task.Delay(1000);
+                        listSkill = new List<Skill> {
+                            new Skill {Type = Skill.SkillType.Normal, Index = "1"},
+                            new Skill {Type = Skill.SkillType.Normal, Index = "2"},
+                            new Skill {Type = Skill.SkillType.Normal, Index = "3"},
+                            new Skill {Type = Skill.SkillType.Normal, Index = "4"}
+                        };
+                        if (usePotion)
+                        {
+                            listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
+                        }
                     }
-                    wasDead = false;
-                }
-
-                if (Player.IsAlive)
-                {
-                    string currentCell = Player.Cell;
-                    string currentPad = Player.Pad;
-                    if (!string.IsNullOrEmpty(currentCell) && currentCell != "null")
+                    else if (usePotion && !listSkill.Any(s => s.Index == "5"))
                     {
-                        lastCell = currentCell;
-                        lastPad = !string.IsNullOrEmpty(currentPad) && currentPad != "null" ? currentPad : "Spawn";
+                        listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
                     }
-                }
-
-                if (BotData.BotState == BotData.State.Combat)
-                {
-                    await Task.Delay(150);
-                    if (!Player.HasTarget) 
-						Player.AttackMonster("*");
-                    if (!Player.HasTarget) 
-						continue;
-                    bool comboUsed = await SpecialClassCombo();
-                    if (!comboUsed && listSkill.Count > 0)
-                    {
-                        if (listSkill[i].waitCd)
-                            await Task.Delay(Player.SkillAvailable(listSkill[i].Index));
-                        if (listSkill[i].Type != Skill.SkillType.Label && Player.HasTarget)
-                            listSkill[i].ExecuteSkill();
-                        i++;
-                        if (i >= listSkill.Count) i = 0;
-                    }
-                }
-                else
-                {
-                    await Task.Delay(5000);
+                    int i = 0;
                     BotData.BotState = BotData.State.Combat;
-                }
+
+                    string lastCell = "";
+                    string lastPad = "Spawn";
+                    bool wasDead = false;
+                    int lastCellCheckTick = 0;
+
+                    while (!ct.IsCancellationRequested && Player.IsLoggedIn)
+                    {
+                        if (!Player.IsAlive)
+                        {
+                            wasDead = true;
+                            await Task.Delay(1000, ct).ConfigureAwait(false);
+                            continue;
+                        }
+
+                        if (wasDead)
+                        {
+                            if (!string.IsNullOrEmpty(lastCell) && lastCell != "null")
+                            {
+                                LogForm.Instance.AppendDebug($"[AutoAttack] Respawning back to cell: {lastCell}, pad: {lastPad}\r\n");
+                                Player.MoveToCell(lastCell, lastPad);
+                                await Task.Delay(1000, ct).ConfigureAwait(false);
+                            }
+                            wasDead = false;
+                            lastCellCheckTick = 0;
+                        }
+
+                        int nowTick = Environment.TickCount;
+                        if (lastCellCheckTick == 0 || unchecked(nowTick - lastCellCheckTick) >= 1000)
+                        {
+                            lastCellCheckTick = nowTick;
+                            string currentCell = Player.Cell;
+                            string currentPad = Player.Pad;
+                            if (!string.IsNullOrEmpty(currentCell) && currentCell != "null")
+                            {
+                                lastCell = currentCell;
+                                lastPad = !string.IsNullOrEmpty(currentPad) && currentPad != "null" ? currentPad : "Spawn";
+                            }
+                        }
+
+                        if (BotData.BotState == BotData.State.Combat)
+                        {
+                            await Task.Delay(150, ct).ConfigureAwait(false);
+                            bool hasTarget = Player.HasTarget;
+                            if (!hasTarget)
+                            {
+                                Player.AttackMonster("*");
+                                hasTarget = Player.HasTarget;
+                            }
+                            if (!hasTarget)
+                                continue;
+                            bool comboUsed = await SpecialClassCombo(ct).ConfigureAwait(false);
+                            if (!comboUsed && listSkill.Count > 0)
+                            {
+                                if (listSkill[i].waitCd)
+                                {
+                                    int cd = Player.SkillAvailable(listSkill[i].Index);
+                                    if (cd > 0)
+                                        await Task.Delay(cd, ct).ConfigureAwait(false);
+                                }
+                                if (listSkill[i].Type != Skill.SkillType.Label && Player.HasTarget)
+                                    listSkill[i].ExecuteSkill();
+                                i++;
+                                if (i >= listSkill.Count) i = 0;
+                            }
+                        }
+                        else
+                        {
+                            await Task.Delay(5000, ct).ConfigureAwait(false);
+                            BotData.BotState = BotData.State.Combat;
+                        }
+                    }
+                }, ct);
             }
-            chkAutoAttack.Checked = false;
-            if (cbAutoAttackMode != null)
-                cbAutoAttackMode.Enabled = true;
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                if (ReferenceEquals(_autoAttackCts, cts))
+                {
+                    _autoAttackCts = null;
+                    if (!IsDisposed)
+                    {
+                        if (chkAutoAttack.Checked)
+                            chkAutoAttack.Checked = false;
+                        if (cbAutoAttackMode != null)
+                            cbAutoAttackMode.Enabled = true;
+                    }
+                }
+                cts.Dispose();
+            }
         }
         static string playerClass;
-        private async Task<bool> SpecialClassCombo()
+        private async Task<bool> SpecialClassCombo(CancellationToken ct = default)
         {
-            if (!Player.IsLoggedIn)
-                return false;
-
             playerClass = Player.EquippedClass?.ToLower() ?? "";
             if (playerClass.Contains("chrono shadow"))
             {
                 if (Player.GetAuras(true, "Rounds Empty") == 1 || Player.Mana < 15)
                 {
-                    await useSkill("4");
-                    await useSkill("1");
-                    await Task.Delay(200);
+                    await useSkill("4", ct).ConfigureAwait(false);
+                    await useSkill("1", ct).ConfigureAwait(false);
+                    await Task.Delay(200, ct).ConfigureAwait(false);
                     return true;
                 }
             }
@@ -2257,7 +2303,7 @@ namespace Grimoire.UI
                     Player.GetAuras(true, "XXI - The World") == 0 && 
                     Player.GetAuras(true, "0 - The Fool") == 0 )
                 {
-                    await useSkill("1");
+                    await useSkill("1", ct).ConfigureAwait(false);
                     return true;
                 }
             }
@@ -2267,19 +2313,21 @@ namespace Grimoire.UI
                     Player.GetAuras(true, "Corporeal Ascension") == 0 ||
                     Player.GetAuras(true, "Arcane Sigil") == 0)
                 {
-                    await useSkill("4");
-                    await Task.Delay(200);
+                    await useSkill("4", ct).ConfigureAwait(false);
+                    await Task.Delay(200, ct).ConfigureAwait(false);
                     return true;
                 }
             }
             return false;
         }
 
-        private async Task useSkill(string skillIndex)
+        private async Task useSkill(string skillIndex, CancellationToken ct = default)
         {
             //await Task.Delay(150);
-            await Task.Delay(Player.SkillAvailable(skillIndex));
-            if (playerClass.Contains("CHRONO SHADOW"))
+            int cd = Player.SkillAvailable(skillIndex);
+            if (cd > 0)
+                await Task.Delay(cd, ct).ConfigureAwait(false);
+            if (playerClass.Contains("chrono shadow"))
                 Player.ForceUseSkill(skillIndex);
             else Player.UseSkill(skillIndex);
         }

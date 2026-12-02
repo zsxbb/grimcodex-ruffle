@@ -24,6 +24,7 @@ namespace Grimoire.Tools.FlashBridge
 
         private Panel _embedHost;
         private Control _hostContainer;
+        private int _uiThreadId;
         private IntPtr _dllModule = IntPtr.Zero;
         private IntPtr _engineHandle = IntPtr.Zero;
         private IntPtr _childHwnd = IntPtr.Zero;
@@ -65,6 +66,55 @@ namespace Grimoire.Tools.FlashBridge
 
         [DllImport("user32.dll")]
         private static extern IntPtr SetFocus(IntPtr hWnd);
+
+        private const uint QS_SENDMESSAGE = 0x0040;
+        private const uint PM_NOREMOVE = 0x0000;
+        private const uint PM_QS_SENDMESSAGE = QS_SENDMESSAGE << 16;
+        private const uint WAIT_OBJECT_0 = 0x00000000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeMsg
+        {
+            public IntPtr hwnd;
+            public uint message;
+            public IntPtr wParam;
+            public IntPtr lParam;
+            public uint time;
+            public int ptX;
+            public int ptY;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern uint MsgWaitForMultipleObjects(
+            uint nCount,
+            IntPtr[] pHandles,
+            bool bWaitAll,
+            uint dwMilliseconds,
+            uint dwWakeMask);
+
+        [DllImport("user32.dll")]
+        private static extern bool PeekMessage(
+            out NativeMsg lpMsg,
+            IntPtr hWnd,
+            uint wMsgFilterMin,
+            uint wMsgFilterMax,
+            uint wRemoveMsg);
+
+        private sealed class PendingUiCall
+        {
+            public readonly ManualResetEvent Done = new ManualResetEvent(false);
+            public volatile bool HasResult;
+            public string JsonResult;
+            private int _refCount = 2;
+
+            public void Release()
+            {
+                if (Interlocked.Decrement(ref _refCount) == 0)
+                {
+                    Done.Dispose();
+                }
+            }
+        }
 
         [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr grim_engine_start(
@@ -141,6 +191,7 @@ namespace Grimoire.Tools.FlashBridge
             }
 
             _hostContainer = hostContainer;
+            _uiThreadId = Thread.CurrentThread.ManagedThreadId;
             _cts = new CancellationTokenSource();
 
             _embedHost = new Panel
@@ -384,21 +435,16 @@ namespace Grimoire.Tools.FlashBridge
             if (!IsReady || handle == IntPtr.Zero || string.IsNullOrEmpty(functionName))
                 return string.Empty;
 
-            IntPtr namePtr = IntPtr.Zero;
-            IntPtr argsPtr = IntPtr.Zero;
-            IntPtr resPtr = IntPtr.Zero;
             try
             {
                 string argsJson = SerializeArgsJson(args);
-                namePtr = AllocUtf8(functionName);
-                argsPtr = AllocUtf8(argsJson);
+                string jsonStr = (_uiThreadId != 0 && Thread.CurrentThread.ManagedThreadId == _uiThreadId)
+                    ? InvokeEngineCallFromUiThread(handle, functionName, argsJson)
+                    : InvokeEngineCallDirect(handle, functionName, argsJson);
 
-                resPtr = grim_engine_call(handle, namePtr, argsPtr, CallTimeoutMs);
-                if (resPtr == IntPtr.Zero)
+                if (jsonStr == null)
                     return string.Empty;
-
-                string jsonStr = ReadUtf8(resPtr);
-                if (string.IsNullOrEmpty(jsonStr))
+                if (jsonStr.Length == 0)
                     return "<null/>";
 
                 JToken token = JToken.Parse(jsonStr);
@@ -408,12 +454,97 @@ namespace Grimoire.Tools.FlashBridge
             {
                 return string.Empty;
             }
+        }
+
+        private string InvokeEngineCallDirect(IntPtr handle, string functionName, string argsJson)
+        {
+            IntPtr namePtr = IntPtr.Zero;
+            IntPtr argsPtr = IntPtr.Zero;
+            IntPtr resPtr = IntPtr.Zero;
+            try
+            {
+                namePtr = AllocUtf8(functionName);
+                argsPtr = AllocUtf8(argsJson);
+
+                resPtr = grim_engine_call(handle, namePtr, argsPtr, CallTimeoutMs);
+                if (resPtr == IntPtr.Zero)
+                    return null;
+
+                return ReadUtf8(resPtr) ?? string.Empty;
+            }
             finally
             {
                 if (resPtr != IntPtr.Zero)
                     grim_engine_free_string(resPtr);
                 FreeUtf8(namePtr);
                 FreeUtf8(argsPtr);
+            }
+        }
+
+        /// <summary>
+        /// Runs <see cref="grim_engine_call"/> on a worker thread while the WinForms UI thread waits
+        /// with <c>QS_SENDMESSAGE</c> pumping. Because the embedded Ruffle HWND is a cross-thread
+        /// <c>WS_CHILD</c> of the WinForms panel, blocking the UI thread directly would deadlock
+        /// whenever the engine thread sends a synchronous Win32 message (focus/cursor/activation)
+        /// to its parent HWND.
+        /// </summary>
+        private string InvokeEngineCallFromUiThread(IntPtr handle, string functionName, string argsJson)
+        {
+            var pending = new PendingUiCall();
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    pending.JsonResult = InvokeEngineCallDirect(handle, functionName, argsJson);
+                    pending.HasResult = true;
+                }
+                catch
+                {
+                    pending.JsonResult = null;
+                }
+                finally
+                {
+                    try { pending.Done.Set(); } catch { }
+                    pending.Release();
+                }
+            });
+
+            bool addedRef = false;
+            try
+            {
+                pending.Done.SafeWaitHandle.DangerousAddRef(ref addedRef);
+                IntPtr[] waitHandles = new[] { pending.Done.SafeWaitHandle.DangerousGetHandle() };
+                int startTick = Environment.TickCount;
+
+                while (true)
+                {
+                    int elapsed = unchecked(Environment.TickCount - startTick);
+                    int remaining = CallTimeoutMs - elapsed;
+                    if (remaining <= 0)
+                        break;
+
+                    uint waitRes = MsgWaitForMultipleObjects(
+                        1, waitHandles, false, (uint)remaining, QS_SENDMESSAGE);
+                    if (waitRes == WAIT_OBJECT_0)
+                        break;
+
+                    if (waitRes == WAIT_OBJECT_0 + 1)
+                    {
+                        NativeMsg msg;
+                        PeekMessage(out msg, IntPtr.Zero, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+                        continue;
+                    }
+
+                    break;
+                }
+
+                return pending.HasResult ? pending.JsonResult : null;
+            }
+            finally
+            {
+                if (addedRef)
+                    pending.Done.SafeWaitHandle.DangerousRelease();
+                pending.Release();
             }
         }
 

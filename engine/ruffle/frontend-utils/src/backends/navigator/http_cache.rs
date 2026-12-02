@@ -2,26 +2,30 @@
 //!
 //! - Runs strictly AFTER local SWF overrides (`mods::resolve_swf_override`) so modded assets win.
 //! - Disabled automatically if `no-http-cache` (or `no-http-cache.txt`) exists next to the exe.
-//! - Stores validated entries under `%LOCALAPPDATA%\ruffle\swf-cache` with a 512 MB cap and
-//!   conditional `ETag` / `If-Modified-Since` revalidation (`304 Not Modified`).
+//! - Stores validated entries under `%LOCALAPPDATA%\ruffle\swf-cache` with a 256 MB cap (prunes
+//!   oldest entries down to 200 MB as soon as the tracked size exceeds the cap or on periodic
+//!   64-write consistency checks) and conditional `ETag` / `If-Modified-Since` revalidation
+//!   (`304 Not Modified`).
+//! - Uses a single bounded background I/O worker thread for all writes, metadata refreshes, and
+//!   pruning so asset bursts never spawn extra OS threads or block the Ruffle event loop.
 
 use reqwest::header::{self, HeaderMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
-const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
-const PRUNE_TARGET_BYTES: u64 = 400 * 1024 * 1024;
+const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+const PRUNE_TARGET_BYTES: u64 = 200 * 1024 * 1024;
+const PRUNE_CHECK_INTERVAL_WRITES: u32 = 64;
 const MAX_SINGLE_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_QUEUED_WRITES: usize = 64;
 const DEFAULT_ASSET_TTL_SECS: u64 = 7 * 24 * 3600;
 const CORE_SWF_TTL_SECS: u64 = 10 * 60;
 const MIN_TTL_SECS: u64 = 3600;
 const MAX_TTL_SECS: u64 = 14 * 24 * 3600;
-
-static WRITES_SINCE_PRUNE: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone)]
 pub struct CachedMeta {
@@ -38,6 +42,18 @@ pub enum CacheLookup {
     Stale { bytes: Vec<u8>, meta: CachedMeta },
     /// Not in cache.
     Miss,
+}
+
+enum CacheJob {
+    Store {
+        key: String,
+        meta: CachedMeta,
+        bytes: Vec<u8>,
+    },
+    RefreshMeta {
+        key: String,
+        meta: CachedMeta,
+    },
 }
 
 fn cache_disabled() -> bool {
@@ -80,13 +96,72 @@ fn cache_dir() -> Option<&'static Path> {
         if fs::create_dir_all(&base).is_err() {
             return None;
         }
-        let prune_dir = base.clone();
-        let _ = std::thread::Builder::new()
-            .name("swf-cache-prune".into())
-            .spawn(move || prune_if_oversized(&prune_dir));
         Some(base)
     })
     .as_deref()
+}
+
+fn writer_tx() -> Option<&'static SyncSender<CacheJob>> {
+    let dir = cache_dir()?;
+    static TX: OnceLock<Option<SyncSender<CacheJob>>> = OnceLock::new();
+    TX.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<CacheJob>(MAX_QUEUED_WRITES);
+        let worker_dir = dir.to_path_buf();
+        let spawned = std::thread::Builder::new()
+            .name("swf-cache-io".into())
+            .spawn(move || {
+                let mut tracked_bytes = scan_and_prune_if_oversized(&worker_dir);
+                let mut writes_since_check: u32 = 0;
+
+                while let Ok(job) = rx.recv() {
+                    match job {
+                        CacheJob::Store { key, meta, bytes } => {
+                            let (bin_path, meta_path) = entry_paths(&worker_dir, &key);
+                            let old_len = fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
+                            let new_len = bytes.len() as u64;
+                            let tmp_bin = worker_dir.join(format!("{key}.bin.tmp"));
+                            let tmp_meta = worker_dir.join(format!("{key}.meta.tmp"));
+
+                            if fs::write(&tmp_bin, &bytes).is_ok()
+                                && fs::write(&tmp_meta, serialize_meta(&meta)).is_ok()
+                            {
+                                let _ = fs::rename(&tmp_bin, &bin_path);
+                                let _ = fs::rename(&tmp_meta, &meta_path);
+                                tracked_bytes = tracked_bytes
+                                    .saturating_sub(old_len)
+                                    .saturating_add(new_len);
+                                writes_since_check = writes_since_check.saturating_add(1);
+                            } else {
+                                let _ = fs::remove_file(&tmp_bin);
+                                let _ = fs::remove_file(&tmp_meta);
+                            }
+
+                            if tracked_bytes > MAX_CACHE_BYTES
+                                || (writes_since_check >= PRUNE_CHECK_INTERVAL_WRITES
+                                    && tracked_bytes > PRUNE_TARGET_BYTES)
+                            {
+                                tracked_bytes = scan_and_prune_if_oversized(&worker_dir);
+                                writes_since_check = 0;
+                            } else if writes_since_check >= PRUNE_CHECK_INTERVAL_WRITES {
+                                writes_since_check = 0;
+                            }
+                        }
+                        CacheJob::RefreshMeta { key, meta } => {
+                            let (_, meta_path) = entry_paths(&worker_dir, &key);
+                            let tmp_meta = worker_dir.join(format!("{key}.meta.tmp"));
+                            if fs::write(&tmp_meta, serialize_meta(&meta)).is_ok() {
+                                let _ = fs::rename(&tmp_meta, &meta_path);
+                            } else {
+                                let _ = fs::remove_file(&tmp_meta);
+                            }
+                        }
+                    }
+                }
+            });
+
+        if spawned.is_ok() { Some(tx) } else { None }
+    })
+    .as_ref()
 }
 
 pub fn is_cacheable_url(url: &Url) -> bool {
@@ -246,8 +321,8 @@ fn compute_ttl(url: &Url, headers: &HeaderMap) -> Option<u64> {
     }
 }
 
-pub fn refresh_meta(url: &Url, prev: &CachedMeta, headers: &HeaderMap) {
-    let Some(dir) = cache_dir() else {
+pub fn refresh_meta_async(url: &Url, prev: &CachedMeta, headers: &HeaderMap) {
+    let Some(tx) = writer_tx() else {
         return;
     };
     let Some(ttl) = compute_ttl(url, headers) else {
@@ -266,15 +341,14 @@ pub fn refresh_meta(url: &Url, prev: &CachedMeta, headers: &HeaderMap) {
     updated.expires_unix = now_unix().saturating_add(ttl);
 
     let key = url_key(url.as_str());
-    let (_, meta_path) = entry_paths(dir, &key);
-    let _ = fs::write(&meta_path, serialize_meta(&updated));
+    let _ = tx.try_send(CacheJob::RefreshMeta { key, meta: updated });
 }
 
 pub fn store_async(url: &Url, headers: &HeaderMap, bytes: Vec<u8>) {
     if bytes.is_empty() || bytes.len() > MAX_SINGLE_ENTRY_BYTES || !is_cacheable_url(url) {
         return;
     }
-    let Some(dir) = cache_dir() else {
+    let Some(tx) = writer_tx() else {
         return;
     };
     let Some(ttl) = compute_ttl(url, headers) else {
@@ -295,33 +369,12 @@ pub fn store_async(url: &Url, headers: &HeaderMap, bytes: Vec<u8>) {
     };
 
     let key = url_key(&meta.url);
-    let dir = dir.to_path_buf();
-    let should_prune = WRITES_SINCE_PRUNE.fetch_add(1, Ordering::Relaxed) % 256 == 255;
-
-    let _ = std::thread::Builder::new()
-        .name("swf-cache-write".into())
-        .spawn(move || {
-            let (bin_path, meta_path) = entry_paths(&dir, &key);
-            let tmp_bin = dir.join(format!("{key}.bin.tmp"));
-            let tmp_meta = dir.join(format!("{key}.meta.tmp"));
-            if fs::write(&tmp_bin, &bytes).is_ok()
-                && fs::write(&tmp_meta, serialize_meta(&meta)).is_ok()
-            {
-                let _ = fs::rename(&tmp_bin, &bin_path);
-                let _ = fs::rename(&tmp_meta, &meta_path);
-            } else {
-                let _ = fs::remove_file(&tmp_bin);
-                let _ = fs::remove_file(&tmp_meta);
-            }
-            if should_prune {
-                prune_if_oversized(&dir);
-            }
-        });
+    let _ = tx.try_send(CacheJob::Store { key, meta, bytes });
 }
 
-fn prune_if_oversized(dir: &Path) {
+fn scan_and_prune_if_oversized(dir: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return 0;
     };
     let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
     let mut total: u64 = 0;
@@ -340,7 +393,7 @@ fn prune_if_oversized(dir: &Path) {
     }
 
     if total <= MAX_CACHE_BYTES {
-        return;
+        return total;
     }
 
     // Oldest first.
@@ -355,5 +408,7 @@ fn prune_if_oversized(dir: &Path) {
         let _ = fs::remove_file(&meta_path);
         total = total.saturating_sub(len);
     }
+
+    total
 }
 

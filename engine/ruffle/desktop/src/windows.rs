@@ -58,21 +58,20 @@ impl Drop for Console {
     }
 }
 
-/// AQW build (GrimCodex): runs at high priority and opts out of Windows 11's "EcoQoS" power
-/// throttling, which otherwise lowers the clock speed of a process Windows considers in the
-/// background (e.g. while another window has focus) and caused frame drops. The old .NET
-/// launcher did this from outside; doing it here keeps the launcher trivial.
+/// AQW build (GrimCodex): opts out of Windows 11's "EcoQoS" power throttling, which otherwise
+/// lowers the clock speed of a process Windows considers in the background (e.g. while another
+/// window has focus) and caused frame drops. Keeps normal process priority so the in-process
+/// engine + .NET host do not starve other applications.
 pub(super) fn aqw_tune_process() {
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, HIGH_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
-        ProcessPowerThrottling, SetPriorityClass, SetProcessInformation,
+        ProcessPowerThrottling, SetProcessInformation,
     };
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing; the struct
     // pointer and size describe a valid PROCESS_POWER_THROTTLING_STATE. Failures are ignored.
     unsafe {
         let process = GetCurrentProcess();
-        SetPriorityClass(process, HIGH_PRIORITY_CLASS);
         let state = PROCESS_POWER_THROTTLING_STATE {
             Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
