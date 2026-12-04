@@ -81,6 +81,8 @@ namespace Grimoire.UI
         private ToolStripMenuItem pvptoolStripMenuItem1;
         private Panel gameContainer;
         private SuperLagKillerOverlay _superLagKillerOverlay;
+        private volatile bool _isWindowMinimized;
+        private volatile bool _isLowResourceActive;
 
         public static Root Instance
         {
@@ -194,6 +196,18 @@ namespace Grimoire.UI
             LayoutToolbarControls();
         }
 
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            _isWindowMinimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            _isWindowMinimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
+        }
+
         public void LayoutToolbarControls()
         {
             if (splitContainer1 == null || pnlMenuControls == null || chkStartBot == null)
@@ -294,12 +308,16 @@ namespace Grimoire.UI
             }));
             //auraClearer();
 
-            // Periodic memory optimizer to clear Flash ActiveX leaks
+            // Periodic memory trim: only runs while minimized (or hidden to tray) or Super Lag Killer is active
+            // so active gameplay never hits 3-minute working-set micro-stutters.
             Task.Run(async () =>
             {
-                while (true)
+                while (!this.IsDisposed)
                 {
                     await Task.Delay(TimeSpan.FromMinutes(3));
+                    if (this.IsDisposed) break;
+                    if (!_isWindowMinimized && !_isLowResourceActive)
+                        continue;
                     try
                     {
                         GC.Collect();
@@ -1833,6 +1851,7 @@ namespace Grimoire.UI
 
         private void SetSuperLagKillerOverlay(bool enabled)
         {
+            _isLowResourceActive = enabled;
             if (gameContainer == null || gameContainer.IsDisposed)
                 return;
 

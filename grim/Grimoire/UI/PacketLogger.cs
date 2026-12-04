@@ -92,11 +92,12 @@ namespace Grimoire.UI
 
         private void PacketCaptured(Networking.Message msg)
         {
-            if (msg.RawContent != null && msg.RawContent.Contains("%xt%zm%"))
+            if (msg.RawContent != null && msg.RawContent.Contains("%xt%zm%") && txtPackets.IsHandleCreated && !txtPackets.IsDisposed)
             {
-                txtPackets.Invoke((Action)delegate
+                txtPackets.BeginInvoke((Action)delegate
                 {
-                    txtPackets.AppendText(msg.RawContent + Environment.NewLine);
+                    if (!txtPackets.IsDisposed)
+                        txtPackets.AppendText(msg.RawContent + Environment.NewLine);
                 });
             }
         }

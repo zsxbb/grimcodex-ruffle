@@ -455,7 +455,14 @@ namespace Grimoire.Tools.FlashBridge
                             ? new JArray()
                             : JArray.Parse(item.ArgsJson);
                         object[] args = BuildExternalCallArgs(rawArgs);
-                        InvokeExternalCallHandler(item.Name, args, marshalToUi: true);
+                        // Only server-list population touches WinForms controls without InvokeRequired.
+                        // High-frequency gameplay calls (packetFromServer, packetFromClient, pext, etc.)
+                        // must stay on this worker thread so they never flood the WinForms UI message queue
+                        // or stall the top bar / window buttons behind FFI calls during long sessions.
+                        bool needsUiThread =
+                            string.Equals(item.Name, "getServers", StringComparison.Ordinal) ||
+                            string.Equals(item.Name, "getServers2", StringComparison.Ordinal);
+                        InvokeExternalCallHandler(item.Name, args, marshalToUi: needsUiThread);
                     }
                     catch (Exception ex)
                     {
@@ -687,11 +694,12 @@ namespace Grimoire.Tools.FlashBridge
                 pending.Done.SafeWaitHandle.DangerousAddRef(ref addedRef);
                 IntPtr[] waitHandles = new[] { pending.Done.SafeWaitHandle.DangerousGetHandle() };
                 int startTick = Environment.TickCount;
+                const int uiTimeoutMs = 2000;
 
                 while (true)
                 {
                     int elapsed = unchecked(Environment.TickCount - startTick);
-                    int remaining = CallTimeoutMs - elapsed;
+                    int remaining = uiTimeoutMs - elapsed;
                     if (remaining <= 0)
                         break;
 

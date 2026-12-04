@@ -157,25 +157,50 @@ namespace Grimoire.UI
 			AppendDebug(text, ignoreInvoke, false);
 		}
 
+		private const int MaxLogTextLength = 200000;
+
+		private static void AppendToLogBox(TextBox box, string text)
+		{
+			if (box == null || box.IsDisposed || string.IsNullOrEmpty(text))
+				return;
+
+			Action append = () =>
+			{
+				if (box.IsDisposed)
+					return;
+				if (text.Contains("{CLEAR}"))
+					box.Clear();
+				if (box.TextLength > MaxLogTextLength)
+				{
+					string current = box.Text;
+					int cut = current.Length / 2;
+					int nl = current.IndexOf('\n', cut);
+					box.Text = nl >= 0 && nl + 1 < current.Length ? current.Substring(nl + 1) : string.Empty;
+					box.SelectionStart = box.TextLength;
+				}
+				box.AppendText(text + "\r\n");
+			};
+
+			if (box.InvokeRequired)
+			{
+				if (box.IsHandleCreated)
+				{
+					try { box.BeginInvoke(append); } catch { }
+				}
+			}
+			else
+			{
+				append();
+			}
+		}
+
 		public void AppendDebug(string text, bool ignoreInvoke = true, bool doAnyway = false)
 		{
 			if (!IsDebugLoggingEnabled && !doAnyway)
 				return;
-			
+
 			if (Visible || ignoreInvoke)
-			{
-				if (text.Contains("{CLEAR}"))
-					txtLogDebug.Clear();
-				if (txtLogDebug.InvokeRequired)
-				{
-					txtLogDebug.Invoke((Action)delegate
-					{
-						txtLogDebug.AppendText(text + "\r\n");
-					});
-				}
-				else
-					txtLogDebug.AppendText(text + "\r\n");
-			}
+				AppendToLogBox(txtLogDebug, text);
 		}
 
 		//
@@ -184,19 +209,7 @@ namespace Grimoire.UI
 		public void AppendDrops(string text, bool ignoreInvoke = true)
 		{
 			if (Visible || ignoreInvoke)
-			{
-			   if (text.Contains("{CLEAR}"))
-					txtLogDrops.Clear();
-			   if (txtLogDrops.InvokeRequired)
-			   {
-					txtLogDrops.Invoke((Action)delegate
-					{
-						txtLogDrops.AppendText(text + "\r\n");
-					});
-			   }
-			   else
-					txtLogDrops.AppendText(text + "\r\n");
-			}
+				AppendToLogBox(txtLogDrops, text);
 		}
 
 		//
@@ -205,19 +218,7 @@ namespace Grimoire.UI
 		public void AppendChat(string text, bool ignoreInvoke = true)
 		{
 			if (Visible || ignoreInvoke)
-			{
-				if (text.Contains("{CLEAR}"))
-					txtLogChat.Clear();
-				if (txtLogChat.InvokeRequired)
-				{
-					txtLogChat.Invoke((Action)delegate
-					{
-						txtLogChat.AppendText(text + "\r\n");
-					});
-				}
-				else
-					txtLogChat.AppendText(text + "\r\n");
-			}
+				AppendToLogBox(txtLogChat, text);
 		}
 
 		//
@@ -226,19 +227,7 @@ namespace Grimoire.UI
 		public void AppendScript(string text, bool ignoreInvoke = true)
 		{
 			if (Visible || ignoreInvoke)
-			{
-				if (text.Contains("{CLEAR}"))
-					txtLogScript.Clear();
-				if (txtLogScript.InvokeRequired)
-				{
-					txtLogScript.Invoke((Action)delegate
-					{
-						txtLogScript.AppendText(text + "\r\n");
-					});
-				}
-				else
-					txtLogScript.AppendText(text + "\r\n");
-			}
+				AppendToLogBox(txtLogScript, text);
 		}
 
 		private void btnClear_Click(object sender, EventArgs e)

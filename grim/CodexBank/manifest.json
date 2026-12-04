@@ -1,10 +1,10 @@
 {
-  "app_version":  "1.1.5",
+  "app_version":  "1.1.6",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.5\n- Crash Patch: Fixed long-session Not Responding and force-close crashes (0xC0000005) by routing all native engine FFI calls through a single dedicated thread created after DLL load, preventing mimalloc TLS faults and abandoned heap page buildup.\n- Super Lag Killer Option: Added a compact, high-clarity SF Pro HUD overlay displaying live player status (username, class, map/cell, HP, MP) and current target/boss HP while GPU rendering stays paused, with a quick Disable button.\n- Startup Update Notification: Added a one-time update prompt on startup whenever a newer version is available, alongside the yellow About / Update App indicator.",
+  "changelog": "GrimCodex Ruffle v1.1.6\n- UI Freeze & Stability Fix: Moved high-frequency packet ExternalCall handling (packetFromServer, packetFromClient, pext) off the WinForms UI thread so the top menu bar, minimize, and close buttons remain responsive during long combat/farming sessions.\n- Non-Blocking Logging & Memory Safety: Switched LogForm, PacketLogger, and PacketTamperer to non-blocking BeginInvoke with a 200 KB auto-trim cap on LogForm to prevent long-session stalls and memory bloat.\n- Smart Periodic Memory Trim: Restricted the 3-minute GC and working-set trim to run only when minimized (or in tray) or while Super Lag Killer is active, eliminating periodic micro-stutters during normal gameplay.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

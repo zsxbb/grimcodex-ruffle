@@ -184,11 +184,12 @@ namespace Grimoire.UI
         private void ReceivedFromClient(Networking.Message message)
         {
             string text = message.RawContent;
-            if (text.Contains(tbFilter.Text))
+            if (text.Contains(tbFilter.Text) && this.txtSend.IsHandleCreated && !this.txtSend.IsDisposed)
             {
-                this.txtSend.Invoke(new Action(delegate ()
+                this.txtSend.BeginInvoke(new Action(delegate ()
                 {
-                    this.Append("From client: " + text);
+                    if (!this.txtReceive.IsDisposed)
+                        this.Append("From client: " + text);
                 }));
             }
         }
@@ -196,11 +197,12 @@ namespace Grimoire.UI
         private void ReceivedFromServer(Networking.Message message)
         {
             string text = message.RawContent;
-            if (text.Contains(tbFilter.Text))
+            if (text.Contains(tbFilter.Text) && this.txtSend.IsHandleCreated && !this.txtSend.IsDisposed)
             {
-                this.txtSend.Invoke(new Action(delegate ()
+                this.txtSend.BeginInvoke(new Action(delegate ()
                 {
-                    this.Append("From server: " + text);
+                    if (!this.txtReceive.IsDisposed)
+                        this.Append("From server: " + text);
                 }));
             }
         }

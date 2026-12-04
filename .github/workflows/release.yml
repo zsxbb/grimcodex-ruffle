@@ -108,7 +108,7 @@ jobs:
           $notes = @"
           ### Installation & Update
           - **New users:** Download **`GrimCodex-Ruffle-v$ver-win64.zip`** (full package with runtime and loader) and extract it to a folder before running `GrimCodex Ruffle.exe`.
-          - **Existing users:** Update automatically via the startup prompt or **About -> Update App**, or download `GrimCodex.Ruffle.exe` to replace your existing executable.
+          - **Existing users:** Update automatically via the startup prompt or **About -> Update App**.
 
           ### What's New
           $changelog
