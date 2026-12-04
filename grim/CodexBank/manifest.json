@@ -1,10 +1,10 @@
 {
-  "app_version":  "1.1.4",
+  "app_version":  "1.1.5",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.3\n- Fix Auto Attack freeze / Not Responding (cross-thread HWND deadlock & background Auto Attack loop)\n- Fix other apps lagging (remove HIGH_PRIORITY_CLASS while keeping Win11 EcoQoS opt-out)\n- Optimize HTTP SWF disk cache (256 MB cap -> 200 MB prune, async lookup & single background I/O worker)",
+  "changelog": "GrimCodex Ruffle v1.1.5\n- Crash Patch: Fixed long-session Not Responding and force-close crashes (0xC0000005) by routing all native engine FFI calls through a single dedicated thread created after DLL load, preventing mimalloc TLS faults and abandoned heap page buildup.\n- Super Lag Killer Option: Added a compact, high-clarity SF Pro HUD overlay displaying live player status (username, class, map/cell, HP, MP) and current target/boss HP while GPU rendering stays paused, with a quick Disable button.\n- Startup Update Notification: Added a one-time update prompt on startup whenever a newer version is available, alongside the yellow About / Update App indicator.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

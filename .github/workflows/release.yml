@@ -97,11 +97,30 @@ jobs:
             Write-Host ("OK: {0} ({1:F2} MB)" -f $item.Name, ($item.Length / 1MB))
           }
 
+      - name: Generate Release Notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          $manifest = Get-Content "grim\CodexBank\manifest.json" -Raw | ConvertFrom-Json
+          $changelog = if (-not [string]::IsNullOrWhiteSpace($manifest.changelog)) { $manifest.changelog.Trim() } else { "GrimCodex Ruffle v$ver" }
+          $notes = @"
+          ### Installation & Update
+          - **New users:** Download **`GrimCodex-Ruffle-v$ver-win64.zip`** (full package with runtime and loader) and extract it to a folder before running `GrimCodex Ruffle.exe`.
+          - **Existing users:** Update automatically via the startup prompt or **About -> Update App**, or download `GrimCodex.Ruffle.exe` to replace your existing executable.
+
+          ### What's New
+          $changelog
+          "@
+          [System.IO.File]::WriteAllText("release-artifacts\release-notes.md", $notes, $utf8NoBom)
+
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           name: GrimCodex Ruffle ${{ steps.meta.outputs.tag }}
+          body_path: release-artifacts/release-notes.md
           generate_release_notes: true
           draft: false
           prerelease: false

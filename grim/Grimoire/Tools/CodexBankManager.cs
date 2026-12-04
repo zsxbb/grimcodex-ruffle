@@ -108,7 +108,7 @@ namespace Grimoire.Tools
 
         public const string MANIFEST_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/manifest.json";
         public const string RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/";
-        public const string CURRENT_APP_VERSION = "1.1.4";
+        public const string CURRENT_APP_VERSION = "1.1.5";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
@@ -246,6 +246,29 @@ namespace Grimoire.Tools
             return !string.Equals(manifest.AppVersion.Trim(), CURRENT_APP_VERSION.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
+        public void ShowUpdatePrompt(CodexManifest manifest, IWin32Window owner = null)
+        {
+            if (manifest == null || !IsAppUpdateAvailable(manifest))
+                return;
+
+            string changelogText = !string.IsNullOrEmpty(manifest.Changelog) ? $"\r\n\r\nChangelog:\r\n{manifest.Changelog}" : "";
+            string body = $"A new version of GrimCodex Ruffle is available!\r\n\r\nCurrent Version: v{CURRENT_APP_VERSION}\r\nLatest Version: v{manifest.AppVersion}{changelogText}\r\n\r\nWould you like to download and install this update automatically?";
+            DialogResult dr = owner != null
+                ? MessageBox.Show(owner, body, "Update Available", MessageBoxButtons.YesNo, MessageBoxIcon.Information)
+                : MessageBox.Show(body, "Update Available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+
+            if (dr == DialogResult.Yes)
+            {
+                using (AppUpdateDialog dlg = new AppUpdateDialog(manifest))
+                {
+                    if (owner != null)
+                        dlg.ShowDialog(owner);
+                    else
+                        dlg.ShowDialog();
+                }
+            }
+        }
+
         public async Task CheckAppUpdatePromptAsync()
         {
             try
@@ -259,20 +282,7 @@ namespace Grimoire.Tools
 
                 if (IsAppUpdateAvailable(manifest))
                 {
-                    string changelogText = !string.IsNullOrEmpty(manifest.Changelog) ? $"\r\n\r\nChangelog:\r\n{manifest.Changelog}" : "";
-                    DialogResult dr = MessageBox.Show(
-                        $"A new version of GrimCodex Ruffle is available!\r\n\r\nCurrent Version: v{CURRENT_APP_VERSION}\r\nLatest Version: v{manifest.AppVersion}{changelogText}\r\n\r\nWould you like to download and install this update automatically?",
-                        "Update Available",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Information);
-
-                    if (dr == DialogResult.Yes)
-                    {
-                        using (AppUpdateDialog dlg = new AppUpdateDialog(manifest))
-                        {
-                            dlg.ShowDialog();
-                        }
-                    }
+                    ShowUpdatePrompt(manifest, Root.Instance);
                 }
                 else
                 {

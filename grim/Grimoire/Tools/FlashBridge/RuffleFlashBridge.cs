@@ -31,6 +31,9 @@ namespace Grimoire.Tools.FlashBridge
 
         private readonly object _handleLock = new object();
         private readonly BlockingCollection<ExtCallItem> _extCallQueue = new BlockingCollection<ExtCallItem>();
+        private readonly BlockingCollection<Action> _ffiQueue = new BlockingCollection<Action>();
+        private Thread _ffiThread;
+        private int _ffiThreadId;
 
         // Keep callback delegates rooted for the entire lifetime of the engine handle.
         private ReadyCallbackDelegate _readyDelegate;
@@ -225,12 +228,13 @@ namespace Grimoire.Tools.FlashBridge
 
             Task.Run(() => ExternalCallWorkerLoop(_cts.Token));
 
-            // Start the native Ruffle engine off the UI thread so the WinForms window
-            // paints immediately with its dark Codex theme instead of freezing/flashing white blocks.
-            Task.Run(() => StartEngineAsync(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height));
+            // Load the DLL off the UI thread, then spawn a single dedicated FFI thread AFTER LoadLibraryW
+            // so Windows initializes grimcodex_engine.dll's static mimalloc TLS on that thread (preventing
+            // 0xC0000005 AccessViolationException and abandoned mimalloc pages from ephemeral ThreadPool threads).
+            Task.Run(() => BootstrapEngine(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height));
         }
 
-        private void StartEngineAsync(
+        private void BootstrapEngine(
             string dllPath,
             IntPtr parentHwnd,
             string fullSwfPath,
@@ -242,9 +246,6 @@ namespace Grimoire.Tools.FlashBridge
             if (_disposed)
                 return;
 
-            IntPtr swfPtr = IntPtr.Zero;
-            IntPtr basePtr = IntPtr.Zero;
-            IntPtr spoofPtr = IntPtr.Zero;
             try
             {
                 // Preload from explicit path so P/Invoke binds to runtime\grimcodex_engine.dll directly.
@@ -255,6 +256,38 @@ namespace Grimoire.Tools.FlashBridge
                     throw new DllNotFoundException($"Failed to load '{dllPath}' (Win32 error {err}). Ensure GrimCodex Ruffle is running as 64-bit (x64).");
                 }
 
+                if (_disposed)
+                    return;
+
+                _ffiThread = new Thread(() => FfiWorkerLoop(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height))
+                {
+                    Name = "GrimCodex-FFI",
+                    IsBackground = true
+                };
+                _ffiThread.Start();
+            }
+            catch (Exception ex)
+            {
+                ReportEngineStartError(ex);
+            }
+        }
+
+        private void FfiWorkerLoop(
+            string dllPath,
+            IntPtr parentHwnd,
+            string fullSwfPath,
+            string baseUri,
+            string spoofUrl,
+            int width,
+            int height)
+        {
+            _ffiThreadId = Thread.CurrentThread.ManagedThreadId;
+
+            IntPtr swfPtr = IntPtr.Zero;
+            IntPtr basePtr = IntPtr.Zero;
+            IntPtr spoofPtr = IntPtr.Zero;
+            try
+            {
                 if (_disposed)
                     return;
 
@@ -297,28 +330,60 @@ namespace Grimoire.Tools.FlashBridge
             }
             catch (Exception ex)
             {
-                LogDebug($"[Ruffle] Failed to start engine: {ex.Message}");
-                if (!_disposed && Root.Instance != null && Root.Instance.IsHandleCreated && !Root.Instance.IsDisposed)
-                {
-                    try
-                    {
-                        Root.Instance.BeginInvoke(new Action(() =>
-                        {
-                            MessageBox.Show(
-                                $"Failed to start GrimCodex Ruffle engine:\n\n{ex.Message}",
-                                "GrimCodex Ruffle",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Error);
-                        }));
-                    }
-                    catch { }
-                }
+                ReportEngineStartError(ex);
+                return;
             }
             finally
             {
                 FreeUtf8(swfPtr);
                 FreeUtf8(basePtr);
                 FreeUtf8(spoofPtr);
+            }
+
+            try
+            {
+                foreach (Action work in _ffiQueue.GetConsumingEnumerable())
+                {
+                    if (_disposed)
+                        break;
+                    try { work(); }
+                    catch { }
+                }
+            }
+            catch (ObjectDisposedException) { }
+            finally
+            {
+                IntPtr handleToClose;
+                lock (_handleLock)
+                {
+                    handleToClose = _engineHandle;
+                    _engineHandle = IntPtr.Zero;
+                }
+                if (handleToClose != IntPtr.Zero)
+                {
+                    try { grim_engine_shutdown(handleToClose); }
+                    catch { }
+                }
+            }
+        }
+
+        private void ReportEngineStartError(Exception ex)
+        {
+            LogDebug($"[Ruffle] Failed to start engine: {ex.Message}");
+            if (!_disposed && Root.Instance != null && Root.Instance.IsHandleCreated && !Root.Instance.IsDisposed)
+            {
+                try
+                {
+                    Root.Instance.BeginInvoke(new Action(() =>
+                    {
+                        MessageBox.Show(
+                            $"Failed to start GrimCodex Ruffle engine:\n\n{ex.Message}",
+                            "GrimCodex Ruffle",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error);
+                    }));
+                }
+                catch { }
             }
         }
 
@@ -483,6 +548,21 @@ namespace Grimoire.Tools.FlashBridge
             return CallFunction(name, args);
         }
 
+        private bool EnqueueFfiWork(Action work)
+        {
+            if (_disposed || _ffiQueue.IsAddingCompleted)
+                return false;
+            try
+            {
+                _ffiQueue.Add(work);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public string CallFunctionJson(string functionName, params object[] args)
         {
             IntPtr handle = GetLiveHandle();
@@ -492,9 +572,12 @@ namespace Grimoire.Tools.FlashBridge
             try
             {
                 string argsJson = SerializeArgsJson(args);
-                return (_uiThreadId != 0 && Thread.CurrentThread.ManagedThreadId == _uiThreadId)
-                    ? InvokeEngineCallFromUiThread(handle, functionName, argsJson)
-                    : InvokeEngineCallDirect(handle, functionName, argsJson);
+                int currentTid = Thread.CurrentThread.ManagedThreadId;
+                if (_ffiThreadId != 0 && currentTid == _ffiThreadId)
+                    return InvokeEngineCallDirect(handle, functionName, argsJson);
+
+                bool isUiThread = _uiThreadId != 0 && currentTid == _uiThreadId;
+                return InvokeEngineCallOnFfiThread(handle, functionName, argsJson, pumpSendMessage: isUiThread);
             }
             catch
             {
@@ -548,21 +631,24 @@ namespace Grimoire.Tools.FlashBridge
         }
 
         /// <summary>
-        /// Runs <see cref="grim_engine_call"/> on a worker thread while the WinForms UI thread waits
-        /// with <c>QS_SENDMESSAGE</c> pumping. Because the embedded Ruffle HWND is a cross-thread
-        /// <c>WS_CHILD</c> of the WinForms panel, blocking the UI thread directly would deadlock
-        /// whenever the engine thread sends a synchronous Win32 message (focus/cursor/activation)
-        /// to its parent HWND.
+        /// Runs <see cref="grim_engine_call"/> on the dedicated post-LoadLibraryW FFI thread so that
+        /// mimalloc TLS is always initialized and no ephemeral ThreadPool threads abandon heap pages.
+        /// When called from the WinForms UI thread, waits with <c>QS_SENDMESSAGE</c> pumping to avoid
+        /// cross-thread <c>WS_CHILD</c> HWND deadlocks.
         /// </summary>
-        private string InvokeEngineCallFromUiThread(IntPtr handle, string functionName, string argsJson)
+        private string InvokeEngineCallOnFfiThread(IntPtr handle, string functionName, string argsJson, bool pumpSendMessage)
         {
             var pending = new PendingUiCall();
-            ThreadPool.QueueUserWorkItem(_ =>
+            bool queued = EnqueueFfiWork(() =>
             {
                 try
                 {
-                    pending.JsonResult = InvokeEngineCallDirect(handle, functionName, argsJson);
-                    pending.HasResult = true;
+                    IntPtr live = GetLiveHandle();
+                    if (live != IntPtr.Zero && IsReady)
+                    {
+                        pending.JsonResult = InvokeEngineCallDirect(live, functionName, argsJson);
+                        pending.HasResult = true;
+                    }
                 }
                 catch
                 {
@@ -574,6 +660,26 @@ namespace Grimoire.Tools.FlashBridge
                     pending.Release();
                 }
             });
+
+            if (!queued)
+            {
+                pending.Release();
+                pending.Release();
+                return null;
+            }
+
+            if (!pumpSendMessage)
+            {
+                try
+                {
+                    pending.Done.WaitOne(CallTimeoutMs);
+                    return pending.HasResult ? pending.JsonResult : null;
+                }
+                finally
+                {
+                    pending.Release();
+                }
+            }
 
             bool addedRef = false;
             try
@@ -616,25 +722,31 @@ namespace Grimoire.Tools.FlashBridge
 
         public void CallFunctionFireAndForget(string functionName, params object[] args)
         {
-            IntPtr handle = GetLiveHandle();
-            if (!IsReady || handle == IntPtr.Zero || string.IsNullOrEmpty(functionName))
+            if (!IsReady || GetLiveHandle() == IntPtr.Zero || string.IsNullOrEmpty(functionName))
                 return;
 
-            IntPtr namePtr = IntPtr.Zero;
-            IntPtr argsPtr = IntPtr.Zero;
-            try
+            string argsJson = SerializeArgsJson(args);
+            EnqueueFfiWork(() =>
             {
-                string argsJson = SerializeArgsJson(args);
-                namePtr = AllocUtf8(functionName);
-                argsPtr = AllocUtf8(argsJson);
-                grim_engine_call_fire_and_forget(handle, namePtr, argsPtr);
-            }
-            catch { }
-            finally
-            {
-                FreeUtf8(namePtr);
-                FreeUtf8(argsPtr);
-            }
+                IntPtr handle = GetLiveHandle();
+                if (!IsReady || handle == IntPtr.Zero)
+                    return;
+
+                IntPtr namePtr = IntPtr.Zero;
+                IntPtr argsPtr = IntPtr.Zero;
+                try
+                {
+                    namePtr = AllocUtf8(functionName);
+                    argsPtr = AllocUtf8(argsJson);
+                    grim_engine_call_fire_and_forget(handle, namePtr, argsPtr);
+                }
+                catch { }
+                finally
+                {
+                    FreeUtf8(namePtr);
+                    FreeUtf8(argsPtr);
+                }
+            });
         }
 
         public void SetQuality(string quality)
@@ -643,35 +755,62 @@ namespace Grimoire.Tools.FlashBridge
                 return;
 
             _pendingQuality = quality;
-            IntPtr handle = GetLiveHandle();
-            if (handle == IntPtr.Zero)
+            if (GetLiveHandle() == IntPtr.Zero)
                 return;
 
-            IntPtr qPtr = IntPtr.Zero;
-            try
+            string lowerQuality = quality.ToLowerInvariant();
+            EnqueueFfiWork(() =>
             {
-                qPtr = AllocUtf8(quality.ToLowerInvariant());
-                grim_engine_set_quality(handle, qPtr);
-            }
-            catch { }
-            finally
-            {
-                FreeUtf8(qPtr);
-            }
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                IntPtr qPtr = IntPtr.Zero;
+                try
+                {
+                    qPtr = AllocUtf8(lowerQuality);
+                    grim_engine_set_quality(handle, qPtr);
+                }
+                catch { }
+                finally
+                {
+                    FreeUtf8(qPtr);
+                }
+            });
         }
 
         public void SetLowResourceMode(bool enabled)
         {
             _pendingLowResource = enabled;
-            IntPtr handle = GetLiveHandle();
-            if (handle == IntPtr.Zero)
+
+            if (_embedHost != null && !_embedHost.IsDisposed)
+            {
+                Action toggleHost = () =>
+                {
+                    if (_embedHost != null && !_embedHost.IsDisposed)
+                        _embedHost.Visible = !enabled;
+                };
+                if (_embedHost.InvokeRequired && _embedHost.IsHandleCreated)
+                    try { _embedHost.BeginInvoke(toggleHost); } catch { }
+                else
+                    toggleHost();
+            }
+
+            if (GetLiveHandle() == IntPtr.Zero)
                 return;
 
-            try
+            EnqueueFfiWork(() =>
             {
-                grim_engine_set_low_resource(handle, (byte)(enabled ? 1 : 0));
-            }
-            catch { }
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                try
+                {
+                    grim_engine_set_low_resource(handle, (byte)(enabled ? 1 : 0));
+                }
+                catch { }
+            });
         }
 
         public void Resize(int width, int height)
@@ -679,15 +818,21 @@ namespace Grimoire.Tools.FlashBridge
             if (width <= 0 || height <= 0)
                 return;
 
-            IntPtr handle = GetLiveHandle();
-            if (handle != IntPtr.Zero)
+            if (GetLiveHandle() == IntPtr.Zero)
+                return;
+
+            EnqueueFfiWork(() =>
             {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
                 try
                 {
                     grim_engine_resize(handle, (uint)width, (uint)height);
                 }
                 catch { }
-            }
+            });
         }
 
         private IntPtr GetLiveHandle()
@@ -903,23 +1048,22 @@ namespace Grimoire.Tools.FlashBridge
             _ready = false;
 
             try { _extCallQueue.CompleteAdding(); } catch { }
+            try { _ffiQueue.CompleteAdding(); } catch { }
             try { _cts?.Cancel(); } catch { }
 
-            IntPtr handle;
-            lock (_handleLock)
+            // Let _ffiThread run grim_engine_shutdown on the same thread that created the handle.
+            try
             {
-                handle = _engineHandle;
-                _engineHandle = IntPtr.Zero;
+                if (_ffiThread != null && _ffiThread.IsAlive && Thread.CurrentThread.ManagedThreadId != _ffiThreadId)
+                {
+                    _ffiThread.Join(1500);
+                }
             }
-
-            if (handle != IntPtr.Zero)
-            {
-                try { grim_engine_shutdown(handle); }
-                catch { }
-            }
+            catch { }
 
             try { _cts?.Dispose(); } catch { }
             try { _extCallQueue.Dispose(); } catch { }
+            try { _ffiQueue.Dispose(); } catch { }
 
             if (_embedHost != null)
             {

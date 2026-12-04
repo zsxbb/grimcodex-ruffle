@@ -80,6 +80,7 @@ namespace Grimoire.UI
         private ToolStripMenuItem aboutToolStripMenuItem;
         private ToolStripMenuItem pvptoolStripMenuItem1;
         private Panel gameContainer;
+        private SuperLagKillerOverlay _superLagKillerOverlay;
 
         public static Root Instance
         {
@@ -318,7 +319,7 @@ namespace Grimoire.UI
                 SetUpdateNotification(isAvail);
             };
 
-            // Silent background update check loop (starts 4s after launch, checks every 30m)
+            // Background update check loop (starts 4s after launch, prompts once on startup if update is available, re-checks every 30m)
             Task.Run(async () =>
             {
                 await Task.Delay(4000);
@@ -326,7 +327,19 @@ namespace Grimoire.UI
                 {
                     try
                     {
-                        await CodexBankManager.Instance.FetchManifestAsync();
+                        var manifest = await CodexBankManager.Instance.FetchManifestAsync();
+                        if (!_startupUpdatePromptShown && manifest != null && CodexBankManager.Instance.IsAppUpdateAvailable(manifest))
+                        {
+                            _startupUpdatePromptShown = true;
+                            if (!this.IsDisposed && this.IsHandleCreated)
+                            {
+                                this.BeginInvoke(new Action(() =>
+                                {
+                                    if (!this.IsDisposed)
+                                        CodexBankManager.Instance.ShowUpdatePrompt(manifest, this);
+                                }));
+                            }
+                        }
                     }
                     catch { }
                     await Task.Delay(TimeSpan.FromMinutes(30));
@@ -334,6 +347,7 @@ namespace Grimoire.UI
             });
         }
 
+        private bool _startupUpdatePromptShown = false;
         public bool IsAppUpdateAvailable { get; private set; } = false;
 
         public void SetUpdateNotification(bool available)
@@ -455,6 +469,12 @@ namespace Grimoire.UI
 
             try
             {
+                _superLagKillerOverlay?.Deactivate();
+            }
+            catch { }
+
+            try
+            {
                 FlashBridge?.Dispose();
                 FlashBridge = null;
                 Flash.Bridge = null;
@@ -565,6 +585,12 @@ namespace Grimoire.UI
 
                 return;
             }
+            try
+            {
+                _superLagKillerOverlay?.Deactivate();
+            }
+            catch { }
+
             try
             {
                 FlashBridge?.Dispose();
@@ -1800,7 +1826,40 @@ namespace Grimoire.UI
 
         private void lowResourceModeToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            FlashBridge?.SetLowResourceMode(lowResourceModeToolStripMenuItem.Checked);
+            bool enabled = lowResourceModeToolStripMenuItem.Checked;
+            SetSuperLagKillerOverlay(enabled);
+            FlashBridge?.SetLowResourceMode(enabled);
+        }
+
+        private void SetSuperLagKillerOverlay(bool enabled)
+        {
+            if (gameContainer == null || gameContainer.IsDisposed)
+                return;
+
+            if (enabled)
+            {
+                if (_superLagKillerOverlay == null || _superLagKillerOverlay.IsDisposed)
+                {
+                    _superLagKillerOverlay = new SuperLagKillerOverlay();
+                    _superLagKillerOverlay.DisableRequested += (s, ev) =>
+                    {
+                        lowResourceModeToolStripMenuItem.Checked = false;
+                        SetSuperLagKillerOverlay(false);
+                        FlashBridge?.SetLowResourceMode(false);
+                    };
+                }
+
+                if (!gameContainer.Controls.Contains(_superLagKillerOverlay))
+                {
+                    gameContainer.Controls.Add(_superLagKillerOverlay);
+                }
+
+                _superLagKillerOverlay.Activate();
+            }
+            else
+            {
+                _superLagKillerOverlay?.Deactivate();
+            }
         }
 
         private void hidePlayersToolStripMenuItem_Click(object sender, EventArgs e)

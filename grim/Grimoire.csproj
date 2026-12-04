@@ -320,6 +320,7 @@
     <Compile Include="Grimoire\UI\CodexThemeEngine.cs" />
     <Compile Include="Grimoire\UI\ThemedTabControl.cs" />
     <Compile Include="Grimoire\UI\GrimDarkForm.cs" />
+    <Compile Include="Grimoire\UI\SuperLagKillerOverlay.cs" />
     <Compile Include="Grimoire\Tools\CodexBankManager.cs" />
     <Compile Include="Grimoire\Tools\VoiceChatManager.cs" />
     <Compile Include="Grimoire\Tools\ClientConfig.cs" />
