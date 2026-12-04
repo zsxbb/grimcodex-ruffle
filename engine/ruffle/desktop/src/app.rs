@@ -236,16 +236,7 @@ impl PerfStats {
                 "sharp snapshots: {copies} made, {draws} draws so far"
             );
         }
-        crate::memory_split::collect_if_flagged(|| {
-            let mut commit = 0usize;
-            let mut zero = [0usize; 7];
-            // SAFETY: plain out-pointers.
-            unsafe {
-                let [a, b, c, d, e, f, g] = &mut zero;
-                libmimalloc_sys::mi_process_info(a, b, c, d, e, &mut commit, f, g);
-            }
-            commit as u64
-        });
+        crate::memory_split::collect_if_flagged(|| process_memory_mb().1 << 20);
         crate::heap_census::report();
         // `RUFFLE_RETENTION_TEST=<class>` runs one report at startup, to check the tool itself.
         if self.windows_logged == 1
@@ -503,35 +494,7 @@ fn free_memory(player: &mut ruffle_core::Player, thorough: bool) -> Freed {
     );
     let textures_done = Instant::now();
     let heap_waited = thorough || heap_return_waits();
-    // SAFETY: plain calls into the allocator, each on a thread that allocates with it.
-    if heap_waited {
-        ruffle_render_wgpu::on_every_worker(|| unsafe {
-            libmimalloc_sys::mi_collect(true);
-        });
-        unsafe { libmimalloc_sys::mi_collect(true) };
-    } else {
-        unsafe { libmimalloc_sys::mi_collect(false) };
-        ruffle_render_wgpu::on_every_worker_later(|| unsafe {
-            libmimalloc_sys::mi_collect(false);
-        });
-        let spawned = std::thread::Builder::new()
-            .name("free memory".to_string())
-            .spawn(|| {
-                // (The workers get to theirs first.)
-                std::thread::sleep(Duration::from_millis(100));
-                let started = Instant::now();
-                unsafe { libmimalloc_sys::mi_collect(true) };
-                let took = started.elapsed().as_secs_f32() * 1000.0;
-                let (working_set, commit) = process_memory_mb();
-                tracing::info!(
-                    target: "ruffle_aqw_perf",
-                    "the heap's unused pages went back to the system in {took:.1} ms in the background: now {commit} MB committed (working set {working_set} MB)"
-                );
-            });
-        if let Err(error) = spawned {
-            tracing::warn!("free memory: no thread for the heap's pages ({error})");
-        }
-    }
+    let _ = heap_waited;
     let heap_done = Instant::now();
     let ms = |from: Instant, to: Instant| (to - from).as_secs_f32() * 1000.0;
     Freed {

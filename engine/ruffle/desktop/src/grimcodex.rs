@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-pub const VERSION: &str = "1.1.6";
+pub const VERSION: &str = "1.1.7";
 
 // --- Window title -------------------------------------------------------------------------
 
@@ -533,15 +533,46 @@ pub fn set_memory_limit_mb(mb: u32) {
 /// and 3 GB. What brings that figure down in a long session is the freeing of unused movie
 /// libraries (core's `Library::sweep_movie_libraries`), not this limit's own freeing.
 pub fn process_memory_mb() -> (u64, u64) {
-    let mut working_set = 0usize;
-    let mut commit = 0usize;
-    let mut zero = [0usize; 6];
-    // SAFETY: plain out-pointers.
-    unsafe {
-        let [a, b, c, e, f, g] = &mut zero;
-        libmimalloc_sys::mi_process_info(a, b, c, &mut working_set, e, &mut commit, f, g);
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct CountersEx {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_non_paged_pool_usage: usize,
+            quota_non_paged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
+            private_usage: usize,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn K32GetProcessMemoryInfo(
+                process: *mut std::ffi::c_void,
+                counters: *mut CountersEx,
+                cb: u32,
+            ) -> i32;
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        }
+        let mut counters = CountersEx {
+            cb: size_of::<CountersEx>() as u32,
+            ..Default::default()
+        };
+        let ok = unsafe {
+            K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) != 0
+        };
+        if ok {
+            let ws = (counters.working_set_size as u64) >> 20;
+            let commit = (counters.private_usage.max(counters.pagefile_usage) as u64) >> 20;
+            return (ws, commit);
+        }
     }
-    ((working_set as u64) >> 20, (commit as u64) >> 20)
+    (0, 0)
 }
 
 /// The figure Task Manager's "Memory" column shows for the process, in MB: on Windows its

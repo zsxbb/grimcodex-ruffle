@@ -1,10 +1,10 @@
 {
-  "app_version":  "1.1.6",
+  "app_version":  "1.1.7",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.6\n- UI Freeze & Stability Fix: Moved high-frequency packet ExternalCall handling (packetFromServer, packetFromClient, pext) off the WinForms UI thread so the top menu bar, minimize, and close buttons remain responsive during long combat/farming sessions.\n- Non-Blocking Logging & Memory Safety: Switched LogForm, PacketLogger, and PacketTamperer to non-blocking BeginInvoke with a 200 KB auto-trim cap on LogForm to prevent long-session stalls and memory bloat.\n- Smart Periodic Memory Trim: Restricted the 3-minute GC and working-set trim to run only when minimized (or in tray) or while Super Lag Killer is active, eliminating periodic micro-stutters during normal gameplay.",
+  "changelog": "GrimCodex Ruffle v1.1.7\n- Engine Crash Patch (0xC0000005): Replaced statically-linked mimalloc inside grimcodex_engine.dll with the DLL-safe Windows native System allocator (Low-Fragmentation Heap), permanently fixing long-session force-close crashes and thousands of abandoned heap pages.\n- Memory Telemetry Cleanup: Switched process memory reporting in the engine to native Win32 K32GetProcessMemoryInfo and removed remaining mimalloc runtime hooks.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

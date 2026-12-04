@@ -37,19 +37,9 @@ fn count(json: &str, name: &str) -> Option<(u64, u64)> {
     Some((field("\"current\":")?, field("\"peak\":")?))
 }
 
-/// mimalloc's statistics over all threads, as its JSON text.
+/// Allocator statistics (unused when using the Windows System allocator).
 fn allocator_json() -> Option<String> {
-    // SAFETY: with no buffer given mimalloc allocates the text itself, zero-terminated; it
-    // is copied and freed here.
-    unsafe {
-        let text = libmimalloc_sys::mi_stats_get_json(0, std::ptr::null_mut());
-        if text.is_null() {
-            return None;
-        }
-        let json = std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned();
-        libmimalloc_sys::mi_free(text.cast());
-        Some(json)
-    }
+    None
 }
 
 /// mimalloc's statistics as one line, for the log (after "Free memory now": every count it
@@ -62,6 +52,7 @@ pub fn allocator_json_line() -> String {
 }
 
 /// Bytes the allocator has committed now, if it says.
+#[allow(dead_code)]
 fn allocator_committed() -> Option<u64> {
     count(&allocator_json()?, "committed").map(|(current, _)| current)
 }
@@ -129,46 +120,7 @@ pub fn report() -> String {
 /// With the `heap-collect` switch: asks the allocator to give back what it can (the calling
 /// thread's heap and the shared arenas), and logs what the process and the allocator held
 /// before and after.
-pub fn collect_if_flagged(process_commit: impl Fn() -> u64) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = *ON.get_or_init(|| {
-        crate::grimcodex::exe_flag("heap-collect") || std::env::var_os("RUFFLE_HEAP_COLLECT").is_some()
-    });
-    if !on {
-        return;
-    }
-    const MB: u64 = 1 << 20;
-    let before = (process_commit(), allocator_committed().unwrap_or(0));
-    let started = std::time::Instant::now();
-    // With the value `all`, every worker thread collects its own heap first (a thread's
-    // freed pages can only be given back by that thread).
-    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let all = *ALL.get_or_init(|| {
-        std::env::var("RUFFLE_HEAP_COLLECT").is_ok_and(|value| value.eq_ignore_ascii_case("all"))
-    });
-    if all {
-        // SAFETY: as below, on each worker thread.
-        ruffle_render_wgpu::on_every_worker(|| unsafe { libmimalloc_sys::mi_collect(true) });
-    }
-    // SAFETY: a plain call into the allocator, from a thread that allocates with it.
-    unsafe { libmimalloc_sys::mi_collect(true) };
-    let took = started.elapsed();
-    let after = (process_commit(), allocator_committed().unwrap_or(0));
-    tracing::info!(
-        target: "ruffle_aqw_perf",
-        "heap collect (test switch): process commit {} -> {} MB, allocator committed {} -> {} MB, in {:.1} ms ({})",
-        before.0 / MB,
-        after.0 / MB,
-        before.1 / MB,
-        after.1 / MB,
-        took.as_secs_f64() * 1000.0,
-        if all {
-            "every worker thread's heap, the main thread's and the shared arenas"
-        } else {
-            "the main thread's heap and the shared arenas"
-        },
-    );
-}
+pub fn collect_if_flagged(_process_commit: impl Fn() -> u64) {}
 
 #[cfg(test)]
 mod tests {

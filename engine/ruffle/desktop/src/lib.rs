@@ -63,16 +63,16 @@ thread_local! {
 static GLOBAL: tracing_tracy::client::ProfiledAllocator<std::alloc::System> =
     tracing_tracy::client::ProfiledAllocator::new(std::alloc::System, 0);
 
-// AQW build: since command encoding and wgpu cleanup moved to other threads, the main thread
-// spent ~1/3 of its time in crowded scenes contending for the Windows process heap lock (its
-// many small per-frame allocations racing the workers'). mimalloc gives every thread its own
-// heap.
+// AQW build: use Windows native System allocator (Low-Fragmentation Heap) rather than
+// statically-linked mimalloc. When grimcodex_engine.dll is loaded in-process via LoadLibraryW
+// inside the .NET CLR host, mimalloc's static Windows TLS slot (0x2F0) collides with host/worker
+// threads and causes 0xC0000005 AccessViolationException + thousands of abandoned pages.
 #[cfg(not(feature = "tracy"))]
 #[global_allocator]
 static GLOBAL: CountingAlloc = CountingAlloc;
 
-/// AQW build: mimalloc, plus a count of live Rust heap bytes for the perf log (to tell a leak
-/// in Ruffle/wgpu from one in the graphics driver). Counted per thread and published every
+/// AQW build: System allocator, plus a count of live Rust heap bytes for the perf log (to tell a
+/// leak in Ruffle/wgpu from one in the graphics driver). Counted per thread and published every
 /// 1 MB of change, so it costs no shared atomics on the hot path.
 #[cfg(not(feature = "tracy"))]
 pub struct CountingAlloc;
@@ -103,7 +103,7 @@ impl CountingAlloc {
 unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
     #[inline]
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
-        let ptr = unsafe { mimalloc::MiMalloc.alloc(layout) };
+        let ptr = unsafe { std::alloc::System.alloc(layout) };
         if !ptr.is_null() {
             Self::record(layout.size() as i64);
         }
@@ -113,7 +113,7 @@ unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
 
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
-        let ptr = unsafe { mimalloc::MiMalloc.alloc_zeroed(layout) };
+        let ptr = unsafe { std::alloc::System.alloc_zeroed(layout) };
         if !ptr.is_null() {
             Self::record(layout.size() as i64);
         }
@@ -126,14 +126,14 @@ unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
         // (Before freeing: once freed, another thread can be given the same address and
         // record it, and the census would then forget that allocation instead.)
         heap_census::on_dealloc(ptr, layout.size());
-        unsafe { mimalloc::MiMalloc.dealloc(ptr, layout) };
+        unsafe { std::alloc::System.dealloc(ptr, layout) };
         Self::record(-(layout.size() as i64));
     }
 
     #[inline]
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         let stack = heap_census::before_realloc(ptr, layout.size(), new_size);
-        let new = unsafe { mimalloc::MiMalloc.realloc(ptr, layout, new_size) };
+        let new = unsafe { std::alloc::System.realloc(ptr, layout, new_size) };
         if !new.is_null() {
             Self::record(new_size as i64 - layout.size() as i64);
         }
