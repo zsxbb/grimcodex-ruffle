@@ -3806,7 +3806,7 @@ namespace Grimoire.UI
             this.tabOptions.Margin = new System.Windows.Forms.Padding(0);
             this.tabOptions.Name = "tabOptions";
             this.tabOptions.Padding = new System.Windows.Forms.Padding(3);
-            this.tabOptions.Size = new System.Drawing.Size(192, 70);
+            this.tabOptions.Size = new System.Drawing.Size(544, 298);
             this.tabOptions.TabIndex = 5;
             this.tabOptions.Text = "Options";
             // 

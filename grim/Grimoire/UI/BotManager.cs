@@ -168,10 +168,91 @@ namespace Grimoire.UI
         private BotManager()
         {
             InitializeComponent();
+            RepairHighDpiTabAnchors();
             cbSafeType.SelectedIndex = 0;
 
             this.mainTabControl.SelectedIndex = 9; //Select bot tabs
             //botPacketSpammer = new PacketSpammer();
+        }
+
+        /// <summary>
+        /// Guards against .NET Framework 4.7.2's buggy V1 AnchorLayout High-DPI pass corrupting
+        /// anchored controls on AutoScaleMode.None TabPages during InitializeComponent()
+        /// (e.g. if an older .exe.config without AnchorLayout.DisableHighDpiImprovements is present).
+        /// </summary>
+        private void RepairHighDpiTabAnchors()
+        {
+            bool misc2Broken = darkGroupBox9.Left < 0 || darkGroupBox9.Top < 0 ||
+                               darkGroupBox9.Width != 298 || darkGroupBox9.Height != 292 ||
+                               darkGroupBox13.Top < 184;
+            if (misc2Broken)
+            {
+                tabMisc2.SuspendLayout();
+                darkGroupBox9.SuspendLayout();
+                try
+                {
+                    AnchorStyles gb9Anchor = darkGroupBox9.Anchor;
+                    AnchorStyles gb13Anchor = darkGroupBox13.Anchor;
+                    AnchorStyles mergeAnchor = chkMerge.Anchor;
+
+                    darkGroupBox9.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                    darkGroupBox13.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                    chkMerge.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+
+                    tabMisc2.Size = new Size(544, 298);
+                    darkGroupBox1.Bounds = new Rectangle(6, 6, 234, 105);
+                    darkGroupBox21.Bounds = new Rectangle(6, 118, 234, 65);
+                    darkGroupBox13.Bounds = new Rectangle(9, 186, 231, 111);
+                    darkGroupBox9.Bounds = new Rectangle(246, 6, 298, 292);
+                    splitContainer3.Bounds = new Rectangle(7, 19, 285, 22);
+                    txtAuthor.Bounds = new Rectangle(7, 45, 285, 20);
+                    txtDescription.Bounds = new Rectangle(7, 68, 285, 224);
+                    chkMerge.Location = new Point(732, 56);
+
+                    darkGroupBox9.Anchor = gb9Anchor;
+                    darkGroupBox13.Anchor = gb13Anchor;
+                    chkMerge.Anchor = mergeAnchor;
+                }
+                finally
+                {
+                    darkGroupBox9.ResumeLayout(false);
+                    tabMisc2.ResumeLayout(false);
+                }
+            }
+
+            bool botsBroken = lblSkills.Top < 200 || lblQuests.Top < 200 || lblDrops.Top < 200 ||
+                              lblBoosts.Top < 200 || lblItems.Top < 200 || lblCommands.Top < 260;
+            if (botsBroken)
+            {
+                tabBots.SuspendLayout();
+                try
+                {
+                    var labels = new[]
+                    {
+                        new Tuple<Control, Point>(lblCommands, new Point(6, 269)),
+                        new Tuple<Control, Point>(lblSkills, new Point(87, 282)),
+                        new Tuple<Control, Point>(lblQuests, new Point(140, 282)),
+                        new Tuple<Control, Point>(lblDrops, new Point(198, 282)),
+                        new Tuple<Control, Point>(lblBoosts, new Point(254, 282)),
+                        new Tuple<Control, Point>(lblItems, new Point(316, 282))
+                    };
+                    var saved = new AnchorStyles[labels.Length];
+                    for (int i = 0; i < labels.Length; i++)
+                    {
+                        saved[i] = labels[i].Item1.Anchor;
+                        labels[i].Item1.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                        labels[i].Item1.Location = labels[i].Item2;
+                    }
+                    for (int i = 0; i < labels.Length; i++)
+                    {
+                        labels[i].Item1.Anchor = saved[i];
+                    }
+                }
+                finally
+                {
+                    tabBots.ResumeLayout(false);
+                }
+            }
         }
 
         private void BotManager_Load(object sender, EventArgs e)

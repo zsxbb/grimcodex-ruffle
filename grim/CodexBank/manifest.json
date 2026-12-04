@@ -1,10 +1,10 @@
 {
-  "app_version":  "1.1.7",
+  "app_version":  "1.1.8",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.7\n- Engine Crash Patch (0xC0000005): Replaced statically-linked mimalloc inside grimcodex_engine.dll with the DLL-safe Windows native System allocator (Low-Fragmentation Heap), permanently fixing long-session force-close crashes and thousands of abandoned heap pages.\n- Memory Telemetry Cleanup: Switched process memory reporting in the engine to native Win32 K32GetProcessMemoryInfo and removed remaining mimalloc runtime hooks.",
+  "changelog": "GrimCodex Ruffle v1.1.8\n- Top Bar & Window Controls Fix: Resolved an issue where the top menu bar and minimize/maximize/close buttons could become unclickable after long sessions while the game remained responsive (fixed leaked AttachThreadInput, auto-released stuck embedded mouse capture, and removed legacy WM_NCHITTEST interference).\n- Bot Manager High-DPI Fix (Misc 2 & Bots): Fixed High-DPI AnchorLayout corruption where the Save/Load panel overlapped Packet Spammer, Bot Delay overlapped Special handlers, and Bots tab summary labels shifted to the top; also eliminated the 1px dark anti-aliasing seam on Codex groupboxes.\n- Toolbar Toggle Polish: Converted Auto Attack into a Codex pill slider toggle and aligned both Start Bot and Auto Attack sliders to match the exact vertical height of the adjacent toolbar boxes.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

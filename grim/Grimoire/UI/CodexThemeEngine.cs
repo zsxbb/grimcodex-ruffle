@@ -971,13 +971,21 @@ namespace Grimoire.UI
                 }
             }
 
-            private void PaintCodexButton(Graphics g, Rectangle rect, Button btn)
+            private static void FillSolidBackground(Graphics g, Color color, Rectangle rect)
             {
-                Color parentBg = GetParentSurfaceColor(btn);
-                using (SolidBrush bg = new SolidBrush(parentBg))
+                SmoothingMode prev = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.None;
+                using (SolidBrush bg = new SolidBrush(color))
                 {
                     g.FillRectangle(bg, rect);
                 }
+                g.SmoothingMode = prev;
+            }
+
+            private void PaintCodexButton(Graphics g, Rectangle rect, Button btn)
+            {
+                Color parentBg = GetParentSurfaceColor(btn);
+                FillSolidBackground(g, parentBg, rect);
 
                 bool isChecked = false;
                 bool isHovered = _isHovered;
@@ -1118,10 +1126,7 @@ namespace Grimoire.UI
             private void PaintCodexCheckBox(Graphics g, Rectangle rect, CheckBox cb)
             {
                 Color parentBg = GetParentSurfaceColor(cb);
-                using (SolidBrush bg = new SolidBrush(parentBg))
-                {
-                    g.FillRectangle(bg, rect);
-                }
+                FillSolidBackground(g, parentBg, rect);
 
                 float dpi = GetDpiScale(cb);
                 bool usePillSwitch = IsPillSwitchCheckBox(cb);
@@ -1130,10 +1135,31 @@ namespace Grimoire.UI
 
                 if (usePillSwitch)
                 {
-                    int sh = Math.Min(rect.Height - 2, Math.Max(12, (int)Math.Round(14f * dpi)));
-                    int sw = Math.Max((int)Math.Round(sh * 1.82f), (int)Math.Round(25f * dpi));
-                    float sx = 1f;
-                    float sy = (rect.Height - sh) / 2f;
+                    bool fullHeightPill = (cb.Tag is string pt && pt == "codex-toolbar-switch") ||
+                                          cb.Name == "chkStartBot" ||
+                                          cb.Name == "chkAutoAttack";
+
+                    float sh;
+                    float sw;
+                    float sx;
+                    float sy;
+                    if (fullHeightPill)
+                    {
+                        // Match adjacent ComboBox/Button visual height (0.5f top/bottom inset)
+                        sh = Math.Max(12f, rect.Height - 1.5f);
+                        sw = string.IsNullOrEmpty(cb.Text)
+                            ? Math.Max(sh, rect.Width - 1.5f)
+                            : Math.Max((float)Math.Round(sh * 1.70f), (float)Math.Round(26f * dpi));
+                        sx = 0.5f;
+                        sy = 0.5f;
+                    }
+                    else
+                    {
+                        sh = Math.Min(rect.Height - 2, Math.Max(12, (int)Math.Round(14f * dpi)));
+                        sw = Math.Max((int)Math.Round(sh * 1.82f), (int)Math.Round(25f * dpi));
+                        sx = 1f;
+                        sy = (rect.Height - sh) / 2f;
+                    }
                     RectangleF trackRect = new RectangleF(sx, sy, sw, sh);
 
                     Color trackColor;
@@ -1160,7 +1186,7 @@ namespace Grimoire.UI
                             g.DrawPath(tp, trackPath);
                     }
 
-                    float inset = Math.Max(2f, 2f * dpi);
+                    float inset = fullHeightPill ? Math.Max(2.2f, sh * 0.13f) : Math.Max(2f, 2f * dpi);
                     float knobSize = Math.Max(6f, sh - inset * 2f);
                     float knobX = cb.Checked ? (sx + sw - knobSize - inset) : (sx + inset);
                     float knobY = sy + inset;
@@ -1173,7 +1199,7 @@ namespace Grimoire.UI
                     if (!string.IsNullOrEmpty(cb.Text))
                     {
                         int gap = (int)Math.Round(6f * dpi);
-                        int tx = (int)(sx + sw + gap);
+                        int tx = (int)Math.Ceiling(sx + sw) + gap;
                         Rectangle textRect = new Rectangle(tx, 0, Math.Max(0, rect.Width - tx), rect.Height);
                         TextRenderer.DrawText(g, cb.Text, cb.Font, textRect, textColor,
                             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
@@ -1240,20 +1266,19 @@ namespace Grimoire.UI
 
             private static bool IsPillSwitchCheckBox(CheckBox cb)
             {
-                if (cb == null || string.IsNullOrEmpty(cb.Text)) return false;
-                if (cb.Tag is string tag && tag == "codex-switch") return true;
-                // Primary spacious toggles that look iconic as Codex pill switches
+                if (cb == null) return false;
+                if (cb.Tag is string tag && (tag == "codex-switch" || tag == "codex-toolbar-switch")) return true;
                 string n = cb.Name ?? string.Empty;
+                if (n == "chkAutoAttack") return true;
+                if (string.IsNullOrEmpty(cb.Text)) return false;
+                // Primary spacious toggles that look iconic as Codex pill switches
                 return (n == "chkEnableVoice" || n == "chkStartBot" || n == "chkPreviewSwitch") && cb.Width >= 82;
             }
 
             private void PaintCodexRadioButton(Graphics g, Rectangle rect, RadioButton rb)
             {
                 Color parentBg = GetParentSurfaceColor(rb);
-                using (SolidBrush bg = new SolidBrush(parentBg))
-                {
-                    g.FillRectangle(bg, rect);
-                }
+                FillSolidBackground(g, parentBg, rect);
 
                 float dpi = GetDpiScale(rb);
                 int size = Math.Min((int)Math.Round(14f * dpi), Math.Max(11, rect.Height - 2));
@@ -1315,10 +1340,7 @@ namespace Grimoire.UI
                     }
                 }
 
-                using (SolidBrush bgBrush = new SolidBrush(outerBg))
-                {
-                    g.FillRectangle(bgBrush, rect);
-                }
+                FillSolidBackground(g, outerBg, rect);
 
                 bool hasTitle = !string.IsNullOrWhiteSpace(gb.Text);
                 int topY = hasTitle ? (int)Math.Round(7f * dpi) : 1;
@@ -1363,10 +1385,7 @@ namespace Grimoire.UI
             private void PaintCodexComboBox(Graphics g, Rectangle rect, ComboBox combo)
             {
                 Color parentBg = GetParentSurfaceColor(combo);
-                using (SolidBrush bg = new SolidBrush(parentBg))
-                {
-                    g.FillRectangle(bg, rect);
-                }
+                FillSolidBackground(g, parentBg, rect);
 
                 float dpi = GetDpiScale(combo);
                 bool active = combo.Focused || combo.DroppedDown;
@@ -1500,10 +1519,7 @@ namespace Grimoire.UI
                     ? UISkinManager.SecondaryTextColor
                     : Blend(UISkinManager.TextColor, UISkinManager.SecondaryTextColor, 0.25f);
 
-                using (SolidBrush bg = new SolidBrush(fill))
-                {
-                    g.FillRectangle(bg, rect);
-                }
+                FillSolidBackground(g, fill, rect);
 
                 int midY = rect.Height / 2;
 
@@ -1557,10 +1573,7 @@ namespace Grimoire.UI
             private void PaintCodexTrackBar(Graphics g, Rectangle rect, TrackBar tb)
             {
                 Color parentBg = GetParentSurfaceColor(tb);
-                using (SolidBrush bg = new SolidBrush(parentBg))
-                {
-                    g.FillRectangle(bg, rect);
-                }
+                FillSolidBackground(g, parentBg, rect);
 
                 // Query exact native Win32 thumb rect so our Codex thumb aligns 100% with mouse dragging!
                 RECT nativeThumb = new RECT();
@@ -1632,10 +1645,7 @@ namespace Grimoire.UI
             private void PaintCodexProgressBar(Graphics g, Rectangle rect, ProgressBar pb)
             {
                 Color parentBg = GetParentSurfaceColor(pb);
-                using (SolidBrush bg = new SolidBrush(parentBg))
-                {
-                    g.FillRectangle(bg, rect);
-                }
+                FillSolidBackground(g, parentBg, rect);
 
                 RectangleF trackRect = new RectangleF(0.5f, 0.5f, rect.Width - 1.5f, rect.Height - 1.5f);
                 float radius = trackRect.Height / 2f;

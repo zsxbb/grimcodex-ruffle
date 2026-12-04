@@ -714,9 +714,12 @@ pub fn focus_embedded(window: &winit::window::Window) {
             let our_tid = GetCurrentThreadId();
             let root_tid = GetWindowThreadProcessId(target_win, std::ptr::null_mut());
             if root_tid != 0 && root_tid != our_tid {
-                AttachThreadInput(our_tid, root_tid, 1);
+                let attached = AttachThreadInput(our_tid, root_tid, 1) != 0;
                 SetFocus(child);
                 now = GetFocus();
+                if attached {
+                    AttachThreadInput(our_tid, root_tid, 0);
+                }
             }
         }
         tracing::info!(
@@ -726,6 +729,48 @@ pub fn focus_embedded(window: &winit::window::Window) {
             prev as usize,
             now as usize
         );
+    }
+}
+
+/// Releases Win32 mouse capture from the embedded child HWND if no physical mouse buttons are
+/// currently held (or unconditionally when `force` is true). Prevents winit's `capture_count`
+/// from ever staying stuck >= 1 and stealing clicks from the host WinForms toolbar / titlebar.
+pub fn release_embedded_capture_if_idle(window: &winit::window::Window, force: bool) {
+    use windows_sys::Win32::Foundation::HWND;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCapture() -> HWND;
+        fn ReleaseCapture() -> i32;
+        fn GetAsyncKeyState(vKey: i32) -> i16;
+    }
+
+    const VK_LBUTTON: i32 = 0x01;
+    const VK_RBUTTON: i32 = 0x02;
+    const VK_MBUTTON: i32 = 0x04;
+    const VK_XBUTTON1: i32 = 0x05;
+    const VK_XBUTTON2: i32 = 0x06;
+
+    let Some(child) = hwnd_of(window) else {
+        return;
+    };
+
+    // SAFETY: Plain Win32 query/release on the current thread's capture state.
+    unsafe {
+        if GetCapture() != child {
+            return;
+        }
+        if !force {
+            let any_down = (GetAsyncKeyState(VK_LBUTTON) < 0)
+                || (GetAsyncKeyState(VK_RBUTTON) < 0)
+                || (GetAsyncKeyState(VK_MBUTTON) < 0)
+                || (GetAsyncKeyState(VK_XBUTTON1) < 0)
+                || (GetAsyncKeyState(VK_XBUTTON2) < 0);
+            if any_down {
+                return;
+            }
+        }
+        ReleaseCapture();
     }
 }
 

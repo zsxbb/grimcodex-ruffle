@@ -229,20 +229,22 @@ namespace Grimoire.UI
                 splitContainer1.Height = barH;
                 pnlMenuControls.Height = barH;
 
-                // Measure "Start Bot" dynamically so there is no dead whitespace to the right of the label
-                int startBotH = Math.Min(comboH, Math.Max(16, (int)Math.Round(18f * dpi)));
-                int swH = Math.Min(startBotH - 2, Math.Max(12, (int)Math.Round(14f * dpi)));
-                int swW = Math.Max((int)Math.Round(swH * 1.82f), (int)Math.Round(25f * dpi));
-                int textW = TextRenderer.MeasureText(chkStartBot.Text, chkStartBot.Font, new Size(int.MaxValue, startBotH),
+                // Match toolbar pill toggles (Start Bot & Auto Attack) to the exact vertical height of the adjacent ComboBoxes/Buttons
+                float pillH = Math.Max(12f, comboH - 1.5f);
+                int pillW = (int)Math.Ceiling(Math.Max((float)Math.Round(pillH * 1.70f), (float)Math.Round(26f * dpi)));
+                int textW = TextRenderer.MeasureText(chkStartBot.Text, chkStartBot.Font, new Size(int.MaxValue, comboH),
                     TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
-                int startBotW = swW + (int)Math.Round(6f * dpi) + textW + (int)Math.Round(2f * dpi);
+                int startBotW = pillW + (int)Math.Round(6f * dpi) + textW + (int)Math.Round(3f * dpi);
+                int sectionGap = Math.Max(4, (int)Math.Round(6f * dpi));
 
                 int x = gap;
-                chkStartBot.SetBounds(x, (barH - startBotH) / 2, startBotW, startBotH);
-                x = chkStartBot.Right + gap;
+                chkStartBot.Tag = "codex-toolbar-switch";
+                chkStartBot.SetBounds(x, ctrlY, startBotW, comboH);
+                x = chkStartBot.Right + sectionGap;
 
-                int chkAA = Math.Min(comboH - 2, Math.Max(14, (int)Math.Round(15f * dpi)));
-                chkAutoAttack.SetBounds(x, (barH - chkAA) / 2, chkAA, chkAA);
+                int aaSwitchW = pillW + 2;
+                chkAutoAttack.Tag = "codex-toolbar-switch";
+                chkAutoAttack.SetBounds(x, ctrlY, aaSwitchW, comboH);
                 x = chkAutoAttack.Right + tightGap;
 
                 int aaTextW = TextRenderer.MeasureText("Auto and Pot", cbAutoAttackMode.Font, new Size(int.MaxValue, comboH),
@@ -1947,8 +1949,6 @@ namespace Grimoire.UI
 
         protected override void WndProc(ref System.Windows.Forms.Message m)
         {
-            const UInt32 WM_NCHITTEST = 0x0084;
-            const UInt32 WM_MOUSEMOVE = 0x0200;
             const int WM_GETMINMAXINFO = 0x0024;
 
             if (m.Msg == WM_GETMINMAXINFO)
@@ -1961,47 +1961,7 @@ namespace Grimoire.UI
                 catch { }
             }
 
-            const UInt32 HTLEFT = 10;
-            const UInt32 HTRIGHT = 11;
-            const UInt32 HTBOTTOMRIGHT = 17;
-            const UInt32 HTBOTTOM = 15;
-            const UInt32 HTBOTTOMLEFT = 16;
-            const UInt32 HTTOP = 12;
-            const UInt32 HTTOPLEFT = 13;
-            const UInt32 HTTOPRIGHT = 14;
-
-            const int RESIZE_HANDLE_SIZE = 10;
-            bool handled = false;
-            if (m.Msg == WM_NCHITTEST || m.Msg == WM_MOUSEMOVE)
-            {
-                Size formSize = this.Size;
-                Point screenPoint = new Point(m.LParam.ToInt32());
-                Point clientPoint = this.PointToClient(screenPoint);
-
-                Dictionary<UInt32, Rectangle> boxes = new Dictionary<UInt32, Rectangle>() {
-            {HTBOTTOMLEFT, new Rectangle(0, formSize.Height - RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE)},
-            {HTBOTTOM, new Rectangle(RESIZE_HANDLE_SIZE, formSize.Height - RESIZE_HANDLE_SIZE, formSize.Width - 2*RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE)},
-            {HTBOTTOMRIGHT, new Rectangle(formSize.Width - RESIZE_HANDLE_SIZE, formSize.Height - RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE)},
-            {HTRIGHT, new Rectangle(formSize.Width - RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE, formSize.Height - 2*RESIZE_HANDLE_SIZE)},
-            {HTTOPRIGHT, new Rectangle(formSize.Width - RESIZE_HANDLE_SIZE, 0, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE) },
-            {HTTOP, new Rectangle(RESIZE_HANDLE_SIZE, 0, formSize.Width - 2*RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE) },
-            {HTTOPLEFT, new Rectangle(0, 0, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE) },
-            {HTLEFT, new Rectangle(0, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE, formSize.Height - 2*RESIZE_HANDLE_SIZE) }
-        };
-
-                foreach (KeyValuePair<UInt32, Rectangle> hitBox in boxes)
-                {
-                    if (hitBox.Value.Contains(clientPoint))
-                    {
-                        m.Result = (IntPtr)hitBox.Key;
-                        handled = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!handled)
-                base.WndProc(ref m);
+            base.WndProc(ref m);
         }
 
         private void startToolStripMenuItem_Click(object sender, EventArgs e)

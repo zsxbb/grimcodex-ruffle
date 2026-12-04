@@ -1044,6 +1044,17 @@ impl MainWindow {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
+                #[cfg(windows)]
+                if self.preferences.cli.parent_hwnd.is_some() {
+                    let size = self.gui.window().inner_size();
+                    if position.x < 0.0
+                        || position.y < 0.0
+                        || position.x >= size.width as f64
+                        || position.y >= size.height as f64
+                    {
+                        crate::windows::release_embedded_capture_if_idle(self.gui.window(), false);
+                    }
+                }
                 if self.gui.is_context_menu_visible() {
                     return;
                 }
@@ -1083,6 +1094,10 @@ impl MainWindow {
                 self.player.handle_event(PlayerEvent::FocusGained);
             }
             WindowEvent::Focused(false) => {
+                #[cfg(windows)]
+                if self.preferences.cli.parent_hwnd.is_some() {
+                    crate::windows::release_embedded_capture_if_idle(self.gui.window(), true);
+                }
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 {
                     self.modifiers = Default::default();
@@ -1140,8 +1155,16 @@ impl MainWindow {
                             y,
                             button: RuffleMouseButton::Right,
                         };
+                        #[cfg(windows)]
+                        if self.preferences.cli.parent_hwnd.is_some() {
+                            crate::windows::release_embedded_capture_if_idle(self.gui.window(), true);
+                        }
                         self.gui.show_context_menu(context_menu, settings, close_event);
                     }
+                }
+                #[cfg(windows)]
+                if state == ElementState::Released && self.preferences.cli.parent_hwnd.is_some() {
+                    crate::windows::release_embedded_capture_if_idle(self.gui.window(), false);
                 }
                 self.check_redraw();
             }
