@@ -6,9 +6,9 @@ Dokumen internal untuk pemeliharaan, pengembangan lokal, dan rilis otomatis **Gr
 
 ## 1. Cara Kerja GitHub Actions (`release.yml`)
 
-Workflow [`.github/workflows/release.yml`](release.yml) berjalan otomatis setiap kali tag berawalan `v*` (misalnya `v1.0.2`) di-push ke GitHub, atau dipicu manual lewat **Actions → workflow_dispatch**:
+Workflow [`.github/workflows/release.yml`](release.yml) berjalan otomatis setiap kali tag berawalan `v*` (misalnya `v1.1.8`) di-push ke GitHub, atau dipicu manual lewat **Actions → workflow_dispatch**:
 
-1. **Sinkronisasi Versi Tunggal:** Membaca nomor versi dari nama tag (`v1.0.2` → `1.0.2`) lalu menjalankan `build.ps1 -Version 1.0.2 -SyncReleaseDate` untuk menyamakan versi di:
+1. **Sinkronisasi Versi Tunggal:** Membaca nomor versi dari nama tag (`v1.1.8` → `1.1.8`) lalu menjalankan `build.ps1 -Version 1.1.8 -SyncReleaseDate` untuk menyamakan versi di:
    - `VERSION`
    - `grim/Properties/AssemblyInfo.cs`
    - `grim/Grimoire/Tools/CodexBankManager.cs` (`CURRENT_APP_VERSION`)
@@ -17,15 +17,18 @@ Workflow [`.github/workflows/release.yml`](release.yml) berjalan otomatis setiap
    - `engine/ruffle/desktop/Cargo.toml` (`ProductVersion` & `FileVersion`)
    - `grim/CodexBank/manifest.json` (`app_version`)
 2. **Kompilasi Optimal (`-Profile dist -UsePgo`):**
-   - Mengompilasi engine Rust x64 menggunakan cache `Swatinem/rust-cache` + profil PGO (`engine/pgo/aqw.profdata.zip`).
-   - Mengompilasi aplikasi C# x86 (`grim/Project Grimlite.sln`).
-3. **Pemaketan & Publikasi GitHub Release (`-PackageRelease`):**
-   Menerbitkan 3 file ke halaman **GitHub Releases**:
-   - **`GrimCodex-Ruffle-vX.Y.Z-win64.zip`** — paket 1 folder `GrimCodex Ruffle\` bersih untuk pengguna baru (termasuk `Bots\CodexBank\`, bebas dari file sesi lokal seperti `CharSelect.cfg`).
-   - **`GrimCodex.Ruffle.exe`** — dipakai oleh fitur **About → Update App** pengguna lama.
-   - **`grimcodex-engine.zip`** — dipakai oleh **Update App** hanya apabila hash SHA-256 engine berubah dibanding versi lokal pengguna.
+   - Mengompilasi engine Rust x64 (`runtime\grimcodex_engine.dll`) menggunakan cache `Swatinem/rust-cache` + profil PGO (`engine/pgo/aqw.profdata.zip`).
+   - Mengompilasi aplikasi C# x64 (`grim/Project Grimlite.sln` + `GrimCodex Ruffle.exe.config`).
+3. **Pembuatan Release Notes & Publikasi GitHub Release (`-PackageRelease`):**
+   - Membaca field `changelog` dari `grim/CodexBank/manifest.json` pada tag rilis untuk menyusun catatan rilis (**Installation & Update** + **What's New** + **Full Changelog** otomatis dari GitHub).
+   - Teks `changelog` yang sama juga ditampilkan di **notifikasi update saat startup** dan menu **About → Update App**.
+   - Menerbitkan 3 artefak ke halaman **GitHub Releases**:
+     - **`GrimCodex-Ruffle-vX.Y.Z-win64.zip`** — paket 1 folder `GrimCodex Ruffle\` bersih untuk pengguna baru (termasuk `runtime\grimcodex_engine.dll`, `GrimCodex Ruffle.exe.config`, dan `Bots\CodexBank\`, bebas dari file sesi lokal seperti `CharSelect.cfg`).
+     - **`GrimCodex.Ruffle.exe`** — dipakai oleh fitur auto-update pengguna lama.
+     - **`grimcodex-engine.zip`** — dipakai oleh auto-update hanya apabila hash SHA-256 `grimcodex_engine.dll` berubah dibanding versi lokal pengguna.
 4. **Auto-Sync ke `main`:**
-   Melakukan commit otomatis (`[skip ci]`) ke branch `main` untuk memperbarui `VERSION` serta `app_version` dan `engine_sha256` di `grim/CodexBank/manifest.json` (teks `changelog` custom yang sudah mengandung `vX.Y.Z` tetap dipertahankan).
+   - Mengambil `changelog` lengkap langsung dari `grim/CodexBank/manifest.json` milik tag **sebelum** berpindah ke `origin/main`.
+   - Melakukan commit otomatis (`[skip ci]`) ke branch `main` untuk memperbarui `VERSION` serta `app_version`, `changelog`, `engine_dll_download_url`, dan `engine_dll_sha256` di `grim/CodexBank/manifest.json` (field legacy `engine_download_url` & `engine_sha256` dibiarkan kosong).
 
 ### Pengaturan Repo GitHub yang Wajib Aktif
 Di `Settings → Actions → General`:
@@ -37,22 +40,27 @@ Di `Settings → Actions → General`:
 ## 2. Skenario Update Sehari-hari
 
 > [!IMPORTANT]
-> Selalu jalankan **`git pull --rebase origin main`** sebelum mulai mengedit atau merilis, karena GitHub Actions menambahkan commit otomatis ke `main` setelah setiap rilis tag.
+> Selalu jalankan **`git pull --rebase origin main`** sebelum mulai mengedit atau merilis, karena GitHub Actions menambahkan commit otomatis (`chore(release): sync manifest & VERSION ... [skip ci]`) ke `main` setelah setiap rilis tag.
 
 ### A. Update Aplikasi C# / UI Saja (`grim/`)
-Compile sangat cepat (~6 detik) tanpa mengompilasi ulang Rust:
+Compile sangat cepat (~6–10 detik) tanpa mengompilasi ulang Rust:
 ```powershell
 git pull --rebase origin main
 
 # Setelah selesai edit file di grim/:
 powershell -ExecutionPolicy Bypass -File build.ps1 -SkipEngine
 
+# Atau tanpa menutup GrimCodex Ruffle yang sedang berjalan:
+powershell -ExecutionPolicy Bypass -File .\grim\build.ps1 -Configuration Release -Platform x64
+Copy-Item -Force "grim\bin\x64\Release\GrimCodex Ruffle.exe" "dist\GrimCodex Ruffle.exe"
+Copy-Item -Force "grim\bin\x64\Release\GrimCodex Ruffle.exe.config" "dist\GrimCodex Ruffle.exe.config"
+
 # Uji lokal:
 .\dist\"GrimCodex Ruffle.exe"
 ```
 
 ### B. Update Engine Rust (`engine/ruffle/`)
-Saat mengubah rendering, IPC, performa, atau menu klik kanan engine:
+Saat mengubah rendering, IPC, performa, input window, atau menu klik kanan engine:
 ```powershell
 git pull --rebase origin main
 
@@ -78,35 +86,48 @@ Jika hanya menambah/mengubah skrip `.gbot` di `grim/CodexBank/`:
 
 ## 3. Prosedur Rilis Versi Baru (`vX.Y.Z`)
 
-Ikuti urutan ini setiap kali merilis versi baru (contoh `1.0.2`):
+Ikuti urutan ini setiap kali merilis versi baru (contoh `1.1.8`):
 
 ```powershell
-# 1. Tarik commit terbaru dari GitHub
+# 1. WAJIB: Tarik commit bot manifest/VERSION terbaru dari GitHub agar main tidak diverged
 git pull --rebase origin main
 
 # 2. Sinkronkan nomor versi di seluruh file & verifikasi compile C#
-powershell -ExecutionPolicy Bypass -File build.ps1 -Version 1.0.2 -SyncReleaseDate -SkipEngine
+powershell -ExecutionPolicy Bypass -File build.ps1 -Version 1.1.8 -SyncReleaseDate -SkipEngine
 
-# 3. (Opsional) Tulis catatan rilis di field "changelog" pada grim/CodexBank/manifest.json
-#    Pastikan mengandung teks "v1.0.2" (mis. "GrimCodex Ruffle v1.0.2 - Deskripsi perubahan")
+# 3. Tulis detail patch di field "changelog" pada grim/CodexBank/manifest.json
+#    Format yang dipakai untuk GitHub Release Notes & pop-up notif update in-app:
+#    "GrimCodex Ruffle v1.1.8\n- Judul Perubahan 1: Penjelasan singkat.\n- Judul Perubahan 2: Penjelasan singkat."
 
-# 4. Commit, buat tag, dan push ke GitHub
+# 4. Commit dan push branch main terlebih dahulu, baru buat & push tag rilis
 git add .
-git commit -m "release: GrimCodex Ruffle v1.0.2"
-git tag v1.0.2
-git push origin main --tags
+git commit -m "release: GrimCodex Ruffle v1.1.8"
+git push origin main
+if ($LASTEXITCODE -eq 0) {
+    git tag v1.1.8
+    git push origin v1.1.8
+}
 ```
+
+> [!TIP]
+> Gunakan pengecekan `if ($LASTEXITCODE -eq 0)` (jangan langsung `git push origin main; git push origin vX.Y.Z` tanpa cek) supaya tag tidak terlanjur di-push jika `main` masih tertinggal dari `origin/main`.
 
 ---
 
 ## 4. Troubleshooting & Build Manual
 
+### Jika `origin/main` Tertinggal / Changelog In-App Hanya Menampilkan Nama Versi
+Jika `git push origin main` gagal karena commit bot rilis sebelumnya sementara tag sudah terlanjur di-push:
+1. Cek `engine_dll_sha256` hasil build CI terbaru di `origin/main:grim/CodexBank/manifest.json`.
+2. Gabungkan `origin/main` ke `main` lokal (`git fetch origin`, lalu merge dengan mempertahankan kode lokal & `changelog` lengkap serta `engine_dll_sha256` dari `origin/main`).
+3. Jalankan `git push origin main` (tanpa tag baru). Notifikasi update in-app akan langsung membaca `changelog` lengkap dalam beberapa detik tanpa perlu rebuild CI.
+
 ### Memicu Ulang Tag yang Sama
 Jika perlu menjalankan ulang rilis pada tag yang sama setelah perbaikan kode:
 ```powershell
-git tag -f v1.0.2
-git push origin :refs/tags/v1.0.2
-git push origin v1.0.2
+git tag -f v1.1.8
+git push origin :refs/tags/v1.1.8
+git push origin v1.1.8
 ```
 
 ### Membuat Paket Release `.zip` Secara Lokal di PC
