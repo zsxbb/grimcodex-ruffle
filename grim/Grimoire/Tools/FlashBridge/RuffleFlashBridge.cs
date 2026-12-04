@@ -182,14 +182,6 @@ namespace Grimoire.Tools.FlashBridge
                     "Ruffle engine DLL not found. Place 'runtime\\grimcodex_engine.dll' next to GrimCodex Ruffle.exe or set 'rufflePath' in ClientConfig.cfg.");
             }
 
-            // Preload from explicit path so P/Invoke binds to runtime\grimcodex_engine.dll directly.
-            _dllModule = LoadLibraryW(dllPath);
-            if (_dllModule == IntPtr.Zero)
-            {
-                int err = Marshal.GetLastWin32Error();
-                throw new DllNotFoundException($"Failed to load '{dllPath}' (Win32 error {err}). Ensure GrimCodex Ruffle is running as 64-bit (x64).");
-            }
-
             _hostContainer = hostContainer;
             _uiThreadId = Thread.CurrentThread.ManagedThreadId;
             _cts = new CancellationTokenSource();
@@ -198,7 +190,7 @@ namespace Grimoire.Tools.FlashBridge
             {
                 Name = "ruffleHost",
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(20, 20, 24),
+                BackColor = UISkinManager.BaseColor,
                 TabStop = true
             };
             _embedHost.SizeChanged += EmbedHost_SizeChanged;
@@ -233,11 +225,43 @@ namespace Grimoire.Tools.FlashBridge
 
             Task.Run(() => ExternalCallWorkerLoop(_cts.Token));
 
-            IntPtr swfPtr = AllocUtf8(fullSwfPath);
-            IntPtr basePtr = AllocUtf8(baseUri);
-            IntPtr spoofPtr = AllocUtf8(spoofUrl);
+            // Start the native Ruffle engine off the UI thread so the WinForms window
+            // paints immediately with its dark Codex theme instead of freezing/flashing white blocks.
+            Task.Run(() => StartEngineAsync(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height));
+        }
+
+        private void StartEngineAsync(
+            string dllPath,
+            IntPtr parentHwnd,
+            string fullSwfPath,
+            string baseUri,
+            string spoofUrl,
+            int width,
+            int height)
+        {
+            if (_disposed)
+                return;
+
+            IntPtr swfPtr = IntPtr.Zero;
+            IntPtr basePtr = IntPtr.Zero;
+            IntPtr spoofPtr = IntPtr.Zero;
             try
             {
+                // Preload from explicit path so P/Invoke binds to runtime\grimcodex_engine.dll directly.
+                _dllModule = LoadLibraryW(dllPath);
+                if (_dllModule == IntPtr.Zero)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new DllNotFoundException($"Failed to load '{dllPath}' (Win32 error {err}). Ensure GrimCodex Ruffle is running as 64-bit (x64).");
+                }
+
+                if (_disposed)
+                    return;
+
+                swfPtr = AllocUtf8(fullSwfPath);
+                basePtr = AllocUtf8(baseUri);
+                spoofPtr = AllocUtf8(spoofUrl);
+
                 LogDebug($"[Ruffle] Starting in-process engine: {dllPath}");
                 IntPtr handle = grim_engine_start(
                     (ulong)parentHwnd.ToInt64(),
@@ -255,9 +279,39 @@ namespace Grimoire.Tools.FlashBridge
                     throw new InvalidOperationException("grim_engine_start failed to initialize the in-process Ruffle engine.");
                 }
 
+                if (_disposed)
+                {
+                    try { grim_engine_shutdown(handle); } catch { }
+                    return;
+                }
+
                 lock (_handleLock)
                 {
                     _engineHandle = handle;
+                }
+
+                if (_ready)
+                {
+                    SyncCurrentSizeAndQuality();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebug($"[Ruffle] Failed to start engine: {ex.Message}");
+                if (!_disposed && Root.Instance != null && Root.Instance.IsHandleCreated && !Root.Instance.IsDisposed)
+                {
+                    try
+                    {
+                        Root.Instance.BeginInvoke(new Action(() =>
+                        {
+                            MessageBox.Show(
+                                $"Failed to start GrimCodex Ruffle engine:\n\n{ex.Message}",
+                                "GrimCodex Ruffle",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Error);
+                        }));
+                    }
+                    catch { }
                 }
             }
             finally
@@ -429,18 +483,30 @@ namespace Grimoire.Tools.FlashBridge
             return CallFunction(name, args);
         }
 
-        public string CallFunction(string functionName, params object[] args)
+        public string CallFunctionJson(string functionName, params object[] args)
         {
             IntPtr handle = GetLiveHandle();
             if (!IsReady || handle == IntPtr.Zero || string.IsNullOrEmpty(functionName))
-                return string.Empty;
+                return null;
 
             try
             {
                 string argsJson = SerializeArgsJson(args);
-                string jsonStr = (_uiThreadId != 0 && Thread.CurrentThread.ManagedThreadId == _uiThreadId)
+                return (_uiThreadId != 0 && Thread.CurrentThread.ManagedThreadId == _uiThreadId)
                     ? InvokeEngineCallFromUiThread(handle, functionName, argsJson)
                     : InvokeEngineCallDirect(handle, functionName, argsJson);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public string CallFunction(string functionName, params object[] args)
+        {
+            try
+            {
+                string jsonStr = CallFunctionJson(functionName, args);
 
                 if (jsonStr == null)
                     return string.Empty;
@@ -742,7 +808,7 @@ namespace Grimoire.Tools.FlashBridge
                     return $"<number>{token.Value<double>().ToString(System.Globalization.CultureInfo.InvariantCulture)}</number>";
 
                 case JTokenType.String:
-                    return new XElement("string", token.Value<string>()).ToString(SaveOptions.DisableFormatting);
+                    return new XElement("string", SanitizeXmlText(token.Value<string>())).ToString(SaveOptions.DisableFormatting);
 
                 case JTokenType.Array:
                     var arr = (JArray)token;
@@ -766,8 +832,34 @@ namespace Grimoire.Tools.FlashBridge
                     return sbObj.ToString();
 
                 default:
-                    return new XElement("string", token.ToString()).ToString(SaveOptions.DisableFormatting);
+                    return new XElement("string", SanitizeXmlText(token.ToString())).ToString(SaveOptions.DisableFormatting);
             }
+        }
+
+        private static string SanitizeXmlText(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+                return string.Empty;
+
+            StringBuilder sb = null;
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                bool valid = c == 0x9 || c == 0xA || c == 0xD || (c >= 0x20 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD);
+                if (!valid)
+                {
+                    if (sb == null)
+                    {
+                        sb = new StringBuilder(input.Length);
+                        sb.Append(input, 0, i);
+                    }
+                }
+                else if (sb != null)
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb != null ? sb.ToString() : input;
         }
 
         internal static string ResolveRuffleEngineLibrary()

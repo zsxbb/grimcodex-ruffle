@@ -163,6 +163,43 @@ namespace Grimoire.Tools
             if (Bridge == null)
                 return default;
             object[] objArgs = args == null ? new object[0] : args.Cast<object>().ToArray();
+            string rawJson = Bridge.CallFunctionJson(function, objArgs);
+            if (!string.IsNullOrEmpty(rawJson))
+            {
+                try
+                {
+                    JToken token = JToken.Parse(rawJson);
+                    if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
+                        return default;
+
+                    if (token.Type == JTokenType.String)
+                    {
+                        string inner = token.Value<string>();
+                        if (string.IsNullOrEmpty(inner))
+                            return typeof(T) == typeof(string) ? (T)(object)(inner ?? string.Empty) : default;
+
+                        if (typeof(T) == typeof(string))
+                        {
+                            if (inner.Length >= 2 && inner[0] == '"' && inner[inner.Length - 1] == '"')
+                            {
+                                string unquoted = TryDeserialize<string>(inner);
+                                if (unquoted != null)
+                                    return (T)(object)unquoted;
+                            }
+                            return (T)(object)inner;
+                        }
+
+                        return TryDeserialize<T>(inner);
+                    }
+
+                    if (typeof(T) == typeof(string))
+                        return (T)(object)token.ToString();
+
+                    return TryDeserialize<T>(rawJson);
+                }
+                catch { }
+            }
+
             string rawXml = Bridge.CallFunction(function, objArgs);
             return TryDeserialize<T>(DecodeFlashXmlResponse(rawXml));
         }
@@ -192,13 +229,23 @@ namespace Grimoire.Tools
             return stringBuilder.ToString();
         }
 
+        private static readonly JsonSerializerSettings ResilientJsonSettings = new JsonSerializerSettings
+        {
+            NullValueHandling = NullValueHandling.Ignore,
+            SerializationBinder = GrimoireSerializationBinder.Instance,
+            Error = (sender, args) => { args.ErrorContext.Handled = true; }
+        };
+
         private static string DecodeFlashXmlResponse(string rawXml)
         {
             try
             {
                 if (string.IsNullOrEmpty(rawXml))
                     return string.Empty;
-                return HttpUtility.HtmlDecode(XElement.Parse(rawXml).FirstNode?.ToString() ?? string.Empty);
+                XElement el = XElement.Parse(rawXml);
+                if (el.Name.LocalName == "string")
+                    return el.Value ?? string.Empty;
+                return HttpUtility.HtmlDecode(el.FirstNode?.ToString() ?? string.Empty);
             }
             catch
             {
@@ -215,7 +262,9 @@ namespace Grimoire.Tools
         {
             try
             {
-                return JsonConvert.DeserializeObject<T>(str);
+                if (string.IsNullOrEmpty(str))
+                    return default;
+                return JsonConvert.DeserializeObject<T>(str, ResilientJsonSettings);
             }
             catch
             {

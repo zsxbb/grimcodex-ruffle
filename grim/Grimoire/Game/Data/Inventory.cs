@@ -32,9 +32,12 @@ namespace Grimoire.Game.Data
                         var fetched = Flash.Call<List<InventoryItem>>("GetInventoryItems", new string[0]);
                         if (fetched != null)
                         {
-                            _cachedItems = fetched;
-                            _lastItemsFetchTick = now;
-                            return _cachedItems;
+                            if (fetched.Count > 0)
+                            {
+                                _cachedItems = fetched;
+                                _lastItemsFetchTick = now;
+                            }
+                            return fetched;
                         }
                     }
                     catch { }

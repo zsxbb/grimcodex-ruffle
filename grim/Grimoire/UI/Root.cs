@@ -118,13 +118,22 @@ namespace Grimoire.UI
         public Root()
         {
             UISkinManager.Init();
-            this.MaximizedBounds = Screen.FromHandle(this.Handle).WorkingArea;
+            this.DoubleBuffered = true;
+            this.BackColor = UISkinManager.BaseColor;
             InitializeComponent();
             Instance = this;
             this.Text = title;
-            UISkinManager.ApplyThemeToControl(this);
-            LayoutToolbarControls();
-            ApplyInitialWindowSize();
+            this.SuspendLayout();
+            try
+            {
+                UISkinManager.ApplyThemeToControl(this);
+                LayoutToolbarControls();
+                ApplyInitialWindowSize();
+            }
+            finally
+            {
+                this.ResumeLayout(true);
+            }
             this.WindowState = FormWindowState.Normal;
             this.CenterToScreen();
         }
@@ -174,8 +183,8 @@ namespace Grimoire.UI
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            this.MaximizedBounds = Screen.FromHandle(this.Handle).WorkingArea;
             CodexThemeEngine.ApplyWindowChrome(this);
-            LayoutToolbarControls();
         }
 
         protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -262,11 +271,7 @@ namespace Grimoire.UI
 
         private void Root_Load(object sender, EventArgs e)
         {
-            UISkinManager.ApplyThemeToControl(this);
             LayoutToolbarControls();
-            ApplyInitialWindowSize();
-            this.WindowState = FormWindowState.Normal;
-            this.CenterToScreen();
             //Task.Factory.StartNew(Proxy.Instance.Start, TaskCreationOptions.LongRunning);
             Flash.FlashError += (flashCtrl, ex, func, args) => {
                 try
@@ -275,12 +280,17 @@ namespace Grimoire.UI
                 }
                 catch {}
             };
-            InitFlashMovie(ClientConfig.GetValue(ClientConfig.C_FLASH));
-            Hotkeys.Instance.LoadHotkeys();
-            LoadPlugins();
             LoadCharSelect();
-            UISkinManager.ApplyThemeToControl(this);
-            LayoutToolbarControls();
+
+            // Defer engine bootstrap, hotkeys, and plugins until after the first dark paint frame
+            // so the window appears immediately without white unpainted blocks.
+            this.BeginInvoke(new Action(() =>
+            {
+                if (this.IsDisposed) return;
+                InitFlashMovie(ClientConfig.GetValue(ClientConfig.C_FLASH));
+                Hotkeys.Instance.LoadHotkeys();
+                LoadPlugins();
+            }));
             //auraClearer();
 
             // Periodic memory optimizer to clear Flash ActiveX leaks
@@ -621,7 +631,7 @@ namespace Grimoire.UI
             Flash.SwfLoadProgress -= OnLoadProgress;
         }
 
-        public BotManager botManager = BotManager.Instance;
+        public BotManager botManager => BotManager.Instance;
 
         private void botToolStripMenuItem_Click(object sender, EventArgs e)
         {

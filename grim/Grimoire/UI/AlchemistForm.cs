@@ -32,6 +32,16 @@ namespace Grimoire.UI
             InitRecipeList();
         }
 
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible && !_isBrewing && cmbPotions != null && cmbPotions.Items.Count > 0)
+            {
+                Player.Inventory?.InvalidateCache();
+                UpdateMaterialStatus();
+            }
+        }
+
         private void AlchemistForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             if (e.CloseReason == CloseReason.UserClosing)
@@ -183,6 +193,12 @@ namespace Grimoire.UI
         {
             Player.Inventory?.InvalidateCache();
             UpdateMaterialStatus();
+            if (!_isBrewing)
+            {
+                lblStatus.Text = Player.IsLoggedIn
+                    ? "Status: Inventory refreshed"
+                    : "Status: Not logged in";
+            }
         }
 
         private void ClearMaterialStatus()
@@ -302,7 +318,11 @@ namespace Grimoire.UI
 
             // 4. Target Potion in Bag (Detect ID & Quantity)
             var invItems = Player.Inventory?.Items;
-            var potItem = invItems?.FirstOrDefault(i => i.Name.Equals(recipe.PotionName, StringComparison.OrdinalIgnoreCase));
+            var potItem = invItems?.FirstOrDefault(i => i != null && !string.IsNullOrEmpty(i.Name) && i.Name.Equals(recipe.PotionName, StringComparison.OrdinalIgnoreCase));
+            if (potItem == null && !string.IsNullOrEmpty(recipe.PotionName))
+            {
+                try { potItem = Player.Inventory?.GetItemByName(recipe.PotionName); } catch { }
+            }
             int potQty = potItem?.Quantity ?? 0;
             int potId = potItem?.Id ?? 0;
 
@@ -325,18 +345,25 @@ namespace Grimoire.UI
             try
             {
                 var items = Player.Inventory?.Items;
-                if (items == null || items.Count == 0) return 0;
-
-                if (itemId > 0)
+                if (items != null && items.Count > 0)
                 {
-                    var byId = items.FirstOrDefault(i => i.Id == itemId);
-                    if (byId != null) return byId.Quantity;
+                    if (itemId > 0)
+                    {
+                        var byId = items.FirstOrDefault(i => i != null && i.Id == itemId);
+                        if (byId != null) return byId.Quantity;
+                    }
+
+                    if (!string.IsNullOrEmpty(itemName))
+                    {
+                        var byName = items.FirstOrDefault(i => i != null && !string.IsNullOrEmpty(i.Name) && i.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase));
+                        if (byName != null) return byName.Quantity;
+                    }
                 }
 
                 if (!string.IsNullOrEmpty(itemName))
                 {
-                    var byName = items.FirstOrDefault(i => i.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase));
-                    if (byName != null) return byName.Quantity;
+                    var direct = Player.Inventory?.GetItemByName(itemName);
+                    if (direct != null) return direct.Quantity;
                 }
             }
             catch { }

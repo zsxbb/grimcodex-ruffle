@@ -12,7 +12,11 @@ namespace Grimoire.Tools
 
         public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
         {
-            string val = reader.Value.ToString().ToLower();
+            if (reader.Value == null)
+                return false;
+            if (reader.Value is bool b)
+                return b;
+            string val = reader.Value.ToString().Trim().ToLowerInvariant();
             return val == "1" || val == "true";
         }
 
