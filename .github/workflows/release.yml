@@ -135,6 +135,8 @@ jobs:
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
           $engineHash = (Get-Content "release-artifacts\engine-sha256.txt" -Raw).Trim()
+          $tagManifest = Get-Content "grim\CodexBank\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          $tagChangelog = if (-not [string]::IsNullOrWhiteSpace($tagManifest.changelog)) { $tagManifest.changelog.Trim() } else { "GrimCodex Ruffle v$ver" }
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -156,9 +158,7 @@ jobs:
           $manifest.engine_sha256 = ""
           $manifest | Add-Member -NotePropertyName engine_dll_download_url -NotePropertyValue "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip" -Force
           $manifest | Add-Member -NotePropertyName engine_dll_sha256 -NotePropertyValue $engineHash -Force
-          if ([string]::IsNullOrWhiteSpace($manifest.changelog) -or $manifest.changelog -notmatch [regex]::Escape("v$ver")) {
-            $manifest.changelog = "GrimCodex Ruffle v$ver"
-          }
+          $manifest.changelog = $tagChangelog
           $json = $manifest | ConvertTo-Json -Depth 10
           [System.IO.File]::WriteAllText($manifestPath, $json, $utf8NoBom)
 
