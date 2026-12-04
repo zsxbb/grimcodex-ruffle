@@ -1,10 +1,10 @@
 {
-  "app_version": "1.1.4",
+  "app_version": "1.1.5",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.4",
+  "changelog": "GrimCodex Ruffle v1.1.5",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",
@@ -494,5 +494,5 @@
     }
   ],
   "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_dll_sha256": "4D4400B3524DD9A022320AD7E21E419385DA436253B9F7EDA7B2DEF2D7E2770A"
+  "engine_dll_sha256": "890E34856D0ED53E96B23C2EEE87542A85F652D978F33357268AD5596BE88C40"
 }
