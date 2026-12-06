@@ -1,41 +1,48 @@
 # GrimCodex Ruffle
 
-**GrimCodex Ruffle** adalah aplikasi desktop client yang berjalan langsung di atas **Ruffle Engine** (Rust x64, DirectX 12 / Vulkan) tanpa membutuhkan instalasi Adobe Flash Player maupun komponen ActiveX lama.
+Desktop client for AQW built on **Grimoire Li x CODEX** and the **Ruffle** engine (Rust x64, DirectX 12 / Vulkan) — no Adobe Flash Player or ActiveX required.
 
----
+## Overview
 
-## Cara Kerja GrimCodex Ruffle
+- **Client (`GrimCodex Ruffle.exe`)** — .NET Framework 4.7.2 (x64) handling bot/session tools, CODEX features, and auto-updates.
+- **Engine (`runtime\grimcodex_engine.dll`)** — Native x64 Ruffle build loaded in-memory via FFI and embedded directly into the main window (`WS_CHILD`).
 
-Aplikasi berjalan sebagai satu paket terpadu dengan menggabungkan antarmuka desktop dan engine grafis modern:
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for technical details.
 
-1. **GrimCodex Ruffle (`GrimCodex Ruffle.exe` — .NET Framework 4.7.2)**
-   Menangani seluruh antarmuka utama, manajemen sesi, jaringan lokal, koleksi skrip **CodexBank**, plugin, dan pembaruan otomatis.
-2. **GrimCodex Ruffle Engine (`runtime\grimcodex-engine.exe` — Rust x64)**
-   Menjalankan konten SWF secara native menggunakan akselerasi GPU **DirectX 12 / Vulkan** (dengan optimasi performa PGO, frame pacing, dan manajemen memori).
-3. **Integrasi Langsung (HWND Embedding & Named Pipe IPC)**
-   Jendela engine ditanam langsung ke dalam panel aplikasi utama (`WS_CHILD`) dan berkomunikasi dua arah secara real-time melalui **2-Channel Windows Named Pipe**, serta dilindungi Win32 Job Object agar proses engine selalu tertutup bersih bersama aplikasi utama.
+## CODEX Features
 
-*(Detail teknis selengkapnya tersedia di [`ARCHITECTURE.md`](ARCHITECTURE.md).)*
+- **CodexBank** — Integrated script repository with SHA-256 verified sync (`Bots/CodexBank/`) and built-in app updates.
+- **Combat Tools** — **Skill Moment** (trigger skills on boss text or HP thresholds) and **Loop Enrage** (automated taunt cycling).
+- **Utilities** — **Voice Chat**, **Bypass Map**, **Quest Pinner**, **Alchemist**, and **UI Skins** (High-DPI aware Codex theme).
 
----
+## Optimizations
 
-## Instalasi & Pembaruan
+- **Single-Process FFI** — Runs the Rust engine in-memory (`grimcodex_engine.dll`), reducing call latency compared to external IPC.
+- **AQW Profile-Guided Optimization (PGO)** — Engine binaries are compiled with PGO profiles tuned for AQW workloads.
+- **Graphics & Stability** — DirectX 12 / Vulkan rendering with automatic fallback if a graphics driver crashes on startup.
+- **Resource Control** — Configurable memory limit, Performance Mode (render scaling and draw speed-up switches), Low Resource mode, and frame interpolation.
 
-### Pengguna Baru
-1. Unduh **`GrimCodex-Ruffle-vX.Y.Z-win64.zip`** dari halaman [**Releases**](https://github.com/zsxbb/grimcodex-ruffle/releases/latest).
-2. Ekstrak folder **`GrimCodex Ruffle`** ke lokasi pilihan Anda.
-3. Jalankan **`GrimCodex Ruffle.exe`**.
+## Installation
 
-### Pengguna Lama (Auto-Update)
-Tidak perlu mengunduh ulang file `.zip`: cukup buka menu **About → Update App** di dalam aplikasi untuk mengunduh pembaruan terbaru secara otomatis tanpa mengubah konfigurasi lokal maupun koleksi skrip Anda.
+**New Users**
+1. Download `GrimCodex-Ruffle-vX.Y.Z-win64.zip` from [**Releases**](https://github.com/zsxbb/grimcodex-ruffle/releases/latest).
+2. Extract the archive and run `GrimCodex Ruffle.exe`.
 
-> **Persyaratan Sistem:** Windows 10 / 11 (64-bit), .NET Framework 4.7.2+, dan GPU dengan dukungan DirectX 12 / Vulkan / OpenGL.
+**Existing Users**
+- Open **About → Update App** inside the client to update automatically without affecting local settings or scripts.
 
----
+**Requirements:** Windows 10 / 11 (64-bit), .NET Framework 4.7.2+, and a DirectX 12 / Vulkan / OpenGL GPU.
 
-## Lisensi
+## Credits
 
-Komponen engine berbasis [Ruffle](https://ruffle.rs/) dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)** — lihat [`engine/LICENSE`](engine/LICENSE).
+- **Grimoire Li (Grimlite-Li)**
+  - https://github.com/Froztt13/Grimlite-Li
+  - https://github.com/jib-akbr/Grimlite-Li
+- **Ruffle** — https://ruffle.rs/
+
+## License
+
+The Ruffle-based engine component is licensed under **GPL-3.0**. See [`engine/LICENSE`](engine/LICENSE).
 
 ---
 
