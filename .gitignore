@@ -37,6 +37,43 @@ RECOVER_*.fla
 grim/signaling-server/node_modules/
 grim/signaling-server/npm-debug.log*
 
+## User accounts, credentials & local runtime configs
+MaidCodex.json
+data/MaidCodex.json
+CharSelect.cfg
+hotkeys.json
+MapConfig.cfg
+MapItemLog.txt
+autoload.json
+credentials.json
+secrets.json
+*.secret
+*.secrets
+
+## Secrets, environment files & signing keys/certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.snk
+*.jks
+*.keystore
+*.crt
+*.cer
+
+## Local diagnostic flags & crash dumps
+*.dmp
+*.hdmp
+*.mdmp
+perf-log
+verbose-log
+heap-census
+no-http-cache
+grimcodex-*.txt
+
 ## Scratch, logs & backups
 scratch/
 *.tmp

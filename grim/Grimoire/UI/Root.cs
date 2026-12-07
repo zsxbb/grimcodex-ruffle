@@ -101,6 +101,8 @@ namespace Grimoire.UI
         public ToolStripMenuItem enableOptionsToolStripMenuItem;
         private ToolStripMenuItem menuCharSelect;
         public ToolStripMenuItem maidStrip;
+        private ToolStripMenuItem maidRemakeMenuItem;
+        private ToolStripMenuItem maidCodexMenuItem;
         public ToolStripMenuItem codexStrip;
         private ToolStripMenuItem dropUiToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem voiceChatMenuItem;
@@ -130,6 +132,11 @@ namespace Grimoire.UI
             Instance = this;
             InitializeMenuHoverAutoClose();
             this.Text = title;
+            if (GrimDarkForm.AppLogoIcon != null)
+            {
+                this.ShowIcon = true;
+                this.Icon = GrimDarkForm.AppLogoIcon;
+            }
             this.SuspendLayout();
             try
             {
@@ -149,7 +156,9 @@ namespace Grimoire.UI
         {
             try
             {
-                Rectangle work = Screen.FromHandle(this.Handle).WorkingArea;
+                Rectangle work = this.IsHandleCreated
+                    ? Screen.FromHandle(this.Handle).WorkingArea
+                    : Screen.PrimaryScreen.WorkingArea;
                 float dpi = CodexThemeEngine.GetDpiScale(this);
                 int barH = splitContainer1 != null ? splitContainer1.Height : (int)Math.Round(30f * dpi);
 
@@ -196,6 +205,7 @@ namespace Grimoire.UI
 
         protected override void OnDpiChanged(DpiChangedEventArgs e)
         {
+            CodexThemeEngine.InvalidateDpiCache(this);
             base.OnDpiChanged(e);
             LayoutToolbarControls();
         }
@@ -313,17 +323,31 @@ namespace Grimoire.UI
             };
             LoadCharSelect();
 
-            // Defer engine bootstrap, hotkeys, and plugins until after the first dark paint frame
-            // so the window appears immediately without white unpainted blocks.
+            // Defer engine bootstrap until after the first dark paint frame so the window appears
+            // immediately without white unpainted blocks. Keep startup lean: avoid eagerly constructing
+            // BotManager (~300KB designer) and defer plugins/hotkeys so the UI thread stays free while
+            // the embedded Ruffle surface attaches and presents its first frame.
             this.BeginInvoke(new Action(() =>
             {
                 if (this.IsDisposed) return;
                 InitFlashMovie(ClientConfig.GetValue(ClientConfig.C_FLASH));
-                Hotkeys.Instance.LoadHotkeys();
-                LoadPlugins();
                 enableOptionsToolStripMenuItem.Checked = true;
-                botManager.chkEnableSettings.Checked = true;
                 OptionsManager.Start();
+
+                Task.Delay(350).ContinueWith(_ =>
+                {
+                    if (this.IsDisposed || !this.IsHandleCreated) return;
+                    try
+                    {
+                        this.BeginInvoke(new Action(() =>
+                        {
+                            if (this.IsDisposed) return;
+                            Hotkeys.Instance.LoadHotkeys();
+                            LoadPlugins();
+                        }));
+                    }
+                    catch { }
+                }, TaskScheduler.Default);
             }));
             //auraClearer();
 
@@ -501,6 +525,8 @@ namespace Grimoire.UI
 
         private void Root_FormClosing(object sender, FormClosingEventArgs e)
         {
+            try { Maid.MaidCodexForm.ShutdownAllWorkers(); } catch { }
+
             try
             {
                 if (VoiceChatManager.Instance.isRunning)
@@ -529,7 +555,7 @@ namespace Grimoire.UI
                 h.Uninstall();
             });
             SaveRecentMapItemMerged("MapItemLog.txt");
-            KeyboardHook.Instance.Dispose();
+            KeyboardHook.DisposeIfCreated();
             Proxy.Instance.Stop(appClosing: true);
             CommandColorForm.Instance.Dispose();
             nTray.Visible = false;
@@ -786,7 +812,7 @@ namespace Grimoire.UI
             if (form.WindowState == FormWindowState.Minimized)
             {
                 form.WindowState = FormWindowState.Normal;
-                UISkinManager.ApplyThemeToControl(form);
+                UISkinManager.ApplyThemeIfNeeded(form);
                 form.Show();
                 form.BringToFront();
                 form.Focus();
@@ -797,7 +823,7 @@ namespace Grimoire.UI
                 form.Hide();
                 return;
             }
-            UISkinManager.ApplyThemeToControl(form);
+            UISkinManager.ApplyThemeIfNeeded(form);
             form.Show();
             form.BringToFront();
             form.Focus();
@@ -1590,7 +1616,33 @@ namespace Grimoire.UI
             this.maidStrip.Name = "maidStrip";
             this.maidStrip.Size = new System.Drawing.Size(46, 23);
             this.maidStrip.Text = "Maid";
-            this.maidStrip.Click += new System.EventHandler(this.maidStrip_Click);
+
+            // 
+            // maidRemakeMenuItem
+            // 
+            this.maidRemakeMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.maidRemakeMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
+            this.maidRemakeMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
+            this.maidRemakeMenuItem.Name = "maidRemakeMenuItem";
+            this.maidRemakeMenuItem.Size = new System.Drawing.Size(160, 22);
+            this.maidRemakeMenuItem.Text = "Maid Remake";
+            this.maidRemakeMenuItem.Click += new System.EventHandler(this.maidRemakeMenuItem_Click);
+
+            // 
+            // maidCodexMenuItem
+            // 
+            this.maidCodexMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.maidCodexMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
+            this.maidCodexMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
+            this.maidCodexMenuItem.Name = "maidCodexMenuItem";
+            this.maidCodexMenuItem.Size = new System.Drawing.Size(160, 22);
+            this.maidCodexMenuItem.Text = "Maid Codex";
+            this.maidCodexMenuItem.Click += new System.EventHandler(this.maidCodexMenuItem_Click);
+
+            this.maidStrip.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+                this.maidRemakeMenuItem,
+                this.maidCodexMenuItem
+            });
             // 
             // codexStrip
             // 
@@ -1883,6 +1935,20 @@ namespace Grimoire.UI
             FlashBridge?.SetLowResourceMode(enabled);
         }
 
+        public void SetWorkerLowResourceMode(bool enabled)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired && IsHandleCreated)
+            {
+                try { BeginInvoke(new Action(() => SetWorkerLowResourceMode(enabled))); } catch { }
+                return;
+            }
+            _isLowResourceActive = enabled;
+            if (lowResourceModeToolStripMenuItem != null)
+                lowResourceModeToolStripMenuItem.Checked = enabled;
+            FlashBridge?.SetLowResourceMode(enabled);
+        }
+
         private void SetSuperLagKillerOverlay(bool enabled)
         {
             _isLowResourceActive = enabled;
@@ -1985,16 +2051,22 @@ namespace Grimoire.UI
             }
         }
 
+        private Rectangle _lastMaximizedWorkingArea;
+
         protected override void WndProc(ref System.Windows.Forms.Message m)
         {
             const int WM_GETMINMAXINFO = 0x0024;
 
-            if (m.Msg == WM_GETMINMAXINFO)
+            if (m.Msg == WM_GETMINMAXINFO && this.IsHandleCreated)
             {
                 try
                 {
                     Rectangle workingArea = Screen.FromControl(this).WorkingArea;
-                    this.MaximizedBounds = new Rectangle(0, 0, workingArea.Width, workingArea.Height);
+                    if (workingArea != _lastMaximizedWorkingArea)
+                    {
+                        _lastMaximizedWorkingArea = workingArea;
+                        this.MaximizedBounds = new Rectangle(0, 0, workingArea.Width, workingArea.Height);
+                    }
                 }
                 catch { }
             }
@@ -2159,6 +2231,16 @@ namespace Grimoire.UI
             ReturnFocusToGame();
         }
 
+        public List<Skill> GetSkillPresetForCurrentClass()
+        {
+            return getSkillPreset();
+        }
+
+        public Task<bool> TrySpecialClassComboAsync(CancellationToken ct = default)
+        {
+            return SpecialClassCombo(ct);
+        }
+
         private List<Skill> getSkillPreset()
         {
             List<Skill> listSkill = new List<Skill>();
@@ -2317,7 +2399,16 @@ namespace Grimoire.UI
 
                         if (BotData.BotState == BotData.State.Combat)
                         {
+                            if (CodexSkillForm.IsCastingPrioritySkill || CodexEnrageForm.IsCastingPrioritySkill)
+                            {
+                                await Task.Delay(50, ct).ConfigureAwait(false);
+                                continue;
+                            }
+
                             await Task.Delay(150, ct).ConfigureAwait(false);
+                            if (CodexSkillForm.IsCastingPrioritySkill || CodexEnrageForm.IsCastingPrioritySkill)
+                                continue;
+
                             bool hasTarget = Player.HasTarget;
                             if (!hasTarget)
                             {
@@ -2518,8 +2609,10 @@ namespace Grimoire.UI
             else
             {
                 this.Text = title;
-                this.Icon = global::Properties.Resources.GrimoireIcon;
-                this.nTray.Icon = global::Properties.Resources.GrimoireIcon;
+                var appIcon = GrimDarkForm.AppLogoIcon ?? global::Properties.Resources.GrimoireIcon;
+                this.ShowIcon = true;
+                this.Icon = appIcon;
+                this.nTray.Icon = appIcon;
                 this.splitContainer1.Visible = true;
                 this.Height += this.splitContainer1.Height;
             }
@@ -2534,6 +2627,11 @@ namespace Grimoire.UI
             if (codexStrip != null)
             {
                 codexStrip.DropDownOpening += codexStrip_DropDownOpening;
+            }
+
+            if (maidStrip != null)
+            {
+                maidStrip.DropDownOpening += maidStrip_DropDownOpening;
             }
 
             if (darkMenuStrip1 != null)
@@ -2667,9 +2765,27 @@ namespace Grimoire.UI
             UpdateCodexMenuChecks();
         }
 
-        private void maidStrip_Click(object sender, EventArgs e)
+        private void maidStrip_DropDownOpening(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            if (maidRemakeMenuItem != null)
+            {
+                try { maidRemakeMenuItem.Checked = Maid.MaidRemake.Instance.cbEnablePlugin.Checked; } catch { }
+            }
+            if (maidCodexMenuItem != null)
+            {
+                maidCodexMenuItem.Checked = Maid.MaidCodexForm.IsAnyWorkerRunning;
+            }
+        }
+
+        private void maidRemakeMenuItem_Click(object sender, EventArgs e)
         {
             ShowForm(Maid.MaidRemake.Instance);
+        }
+
+        private void maidCodexMenuItem_Click(object sender, EventArgs e)
+        {
+            ShowForm(Maid.MaidCodexForm.Instance);
         }
 
         private void voiceChatMenuItem_Click(object sender, EventArgs e)

@@ -40,7 +40,7 @@ namespace Grimoire.Networking.Handlers
         private const string ZONE_OUT_X = "203";  // Zone position when active (_inZone = true)
         private const string ZONE_OUT_Y = "301";
 
-        private bool _isRunning = true;
+        private volatile bool _isRunning = true;
 
         public HandlerUltraSpeakerMechanics(SpeakerRole role)
         {
@@ -91,8 +91,8 @@ namespace Grimoire.Networking.Handlers
                         Player.WalkToPoint("100", "321");
                     }
 
-                    // Only process if in Boss cell
-                    if (Player.Cell.EqualsIgnoreCase("Boss"))
+                    // Only process if in Ultra Speaker Boss cell
+                    if (Player.Map.EqualsIgnoreCase("ultraspeaker") && Player.Cell.EqualsIgnoreCase("Boss"))
                     {
                         // ================================
                         // AUTO-ATTACK MONSTER
@@ -160,13 +160,26 @@ namespace Grimoire.Networking.Handlers
                 if (!(animsToken is JArray anims) || anims.Count == 0)
                     return;
 
-                string customMessage = anims[0]["msg"]?.ToString();
-                if (string.IsNullOrEmpty(customMessage))
-                    return;
+                bool isTruth = false;
+                bool isListen = false;
+                foreach (JToken animToken in anims)
+                {
+                    string customMessage = (animToken as JObject)?["msg"]?.ToString();
+                    if (string.IsNullOrEmpty(customMessage))
+                        continue;
 
-                string msgLower = customMessage.ToLowerInvariant();
-                bool isTruth = msgLower.Contains("truth");
-                bool isListen = msgLower.Contains("listen");
+                    string msgLower = customMessage.ToLowerInvariant();
+                    if (msgLower.Contains("truth"))
+                    {
+                        isTruth = true;
+                        break;
+                    }
+                    if (msgLower.Contains("listen"))
+                    {
+                        isListen = true;
+                        break;
+                    }
+                }
                 //bool isEqual = msgLower.Contains("equal");
 
                 // ==================================================

@@ -276,7 +276,10 @@ namespace Grimoire.UI
                 this.Font = new Font(font, 8.25f, FontStyle.Regular, GraphicsUnit.Point, 0);
             CodexThemeEngine.EnsureFormDpiScaled(this);
             ApplyDpiScaling();
-            UISkinManager.ApplyThemeToControl(this);
+            if (font != null)
+                UISkinManager.ApplyThemeToControl(this);
+            else
+                UISkinManager.ApplyThemeIfNeeded(this);
             try
             {
                 SendMessage(txtSearchBot.Handle, EM_SETCUEBANNER, 1, "Search bot...");
@@ -379,12 +382,24 @@ namespace Grimoire.UI
 
         public void OnServersLoaded(Server[] servers)
         {
-            if (servers != null && servers.Length != 0 && cbServers.Items.Count <= 1)
+            if (servers == null || servers.Length == 0)
+                return;
+
+            if (this.IsHandleCreated && this.InvokeRequired)
+            {
+                try { this.BeginInvoke(new Action(() => OnServersLoaded(servers))); } catch { }
+                return;
+            }
+
+            if (cbServers.Items.Count <= 1)
             {
                 cbServers.Items.AddRange(servers);
                 cbServers.SelectedIndex = 0;
-                Root.Instance.changeServerList.Items.AddRange(servers);
-                Root.Instance.changeServerList.SelectedIndex = 0;
+                if (Root.Instance?.changeServerList != null)
+                {
+                    Root.Instance.changeServerList.Items.AddRange(servers);
+                    Root.Instance.changeServerList.SelectedIndex = 0;
+                }
             }
         }
 

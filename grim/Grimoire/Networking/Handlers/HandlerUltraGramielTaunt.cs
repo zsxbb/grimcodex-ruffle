@@ -209,6 +209,9 @@ namespace Grimoire.Networking.Handlers
                             });
                         }
                     }
+
+                    // Deduplicate per packet: count/trigger at most once per combat packet for our side.
+                    break;
                 }
             }
             catch
@@ -272,7 +275,7 @@ namespace Grimoire.Networking.Handlers
                     // Only require that the current map name contains "ultragramiel" (case-insensitive).
                     if (!Player.IsLoggedIn ||
                         string.IsNullOrEmpty(Player.Map) ||
-                        Player.Map.ContainsIgnoreCase("ultragramiel"))
+                        !Player.Map.ContainsIgnoreCase("ultragramiel"))
                     {
                         await Task.Delay(2000, token);
                         continue;

@@ -89,7 +89,7 @@ namespace Grimoire.UI
             // 
             // timerUpdate
             // 
-            this.timerUpdate.Enabled = true;
+            this.timerUpdate.Enabled = false;
             this.timerUpdate.Interval = 100;
             this.timerUpdate.Tick += new System.EventHandler(this.timerUpdate_Tick);
 

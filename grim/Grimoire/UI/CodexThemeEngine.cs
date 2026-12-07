@@ -58,18 +58,55 @@ namespace Grimoire.UI
         private static readonly ConditionalWeakTable<Control, object> _trackedContainers = new ConditionalWeakTable<Control, object>();
         private static readonly ConditionalWeakTable<Form, object> _dpiScaledForms = new ConditionalWeakTable<Form, object>();
 
+        private sealed class DpiCacheEntry
+        {
+            public float Scale;
+        }
+
+        private static readonly ConditionalWeakTable<Form, DpiCacheEntry> _dpiCache = new ConditionalWeakTable<Form, DpiCacheEntry>();
+
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForSystem();
 
+        public static void InvalidateDpiCache(Form form)
+        {
+            if (form != null)
+            {
+                _dpiCache.Remove(form);
+            }
+        }
+
         public static float GetDpiScale(Control ctrl)
         {
+            Form ownerForm = null;
+            try
+            {
+                if (ctrl != null && !ctrl.IsDisposed)
+                {
+                    ownerForm = ctrl as Form ?? ctrl.FindForm();
+                    if (ownerForm != null && !ownerForm.IsDisposed && ownerForm.IsHandleCreated &&
+                        _dpiCache.TryGetValue(ownerForm, out DpiCacheEntry cached) && cached.Scale > 0f)
+                    {
+                        return cached.Scale;
+                    }
+                }
+            }
+            catch { }
+
+            float scale = 1.0f;
+            bool resolved = false;
+
             try
             {
                 uint dpi = 0;
-                if (ctrl != null && !ctrl.IsDisposed && ctrl.IsHandleCreated)
+                if (ownerForm != null && !ownerForm.IsDisposed && ownerForm.IsHandleCreated)
+                {
+                    dpi = GetDpiForWindow(ownerForm.Handle);
+                }
+                else if (ctrl != null && !ctrl.IsDisposed && ctrl.IsHandleCreated)
                 {
                     dpi = GetDpiForWindow(ctrl.Handle);
                 }
@@ -79,22 +116,31 @@ namespace Grimoire.UI
                 }
                 if (dpi >= 96 && dpi <= 384)
                 {
-                    return dpi / 96f;
+                    scale = dpi / 96f;
+                    resolved = true;
                 }
             }
             catch { }
 
-            try
+            if (!resolved)
             {
-                if (ctrl != null && !ctrl.IsDisposed)
+                try
                 {
-                    int devDpi = ctrl.DeviceDpi;
-                    if (devDpi >= 96 && devDpi <= 384)
-                        return devDpi / 96f;
+                    if (ctrl != null && !ctrl.IsDisposed)
+                    {
+                        int devDpi = ctrl.DeviceDpi;
+                        if (devDpi >= 96 && devDpi <= 384)
+                            scale = devDpi / 96f;
+                    }
                 }
+                catch { }
             }
-            catch { }
-            return 1.0f;
+
+            if (ownerForm != null && !ownerForm.IsDisposed && ownerForm.IsHandleCreated)
+            {
+                _dpiCache.GetOrCreateValue(ownerForm).Scale = scale;
+            }
+            return scale;
         }
 
         /// <summary>
@@ -1330,15 +1376,6 @@ namespace Grimoire.UI
                 Color cardBg = GetCardSurfaceColor();
                 Color border = GetSoftBorderColor(0.45f);
                 float dpi = GetDpiScale(gb);
-
-                // Never paint over visible child controls inside the GroupBox
-                foreach (Control child in gb.Controls)
-                {
-                    if (child.Visible && child.Width > 0 && child.Height > 0)
-                    {
-                        g.ExcludeClip(child.Bounds);
-                    }
-                }
 
                 FillSolidBackground(g, outerBg, rect);
 

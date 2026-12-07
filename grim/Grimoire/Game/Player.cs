@@ -29,7 +29,7 @@ namespace Grimoire.Game
             Quests.QuestTreeRefresh();
             DropUi.instance.clearDrop();
 			AuraManager.SelfAura.ClearAllAura(true);
-			if (BotManager.Instance.chkEnableSettings.Checked)
+			if (OptionsManager.IsRunning)
             {
                 Task.Run(async () =>
                 {

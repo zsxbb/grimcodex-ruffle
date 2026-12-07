@@ -197,6 +197,16 @@ namespace Grimoire.UI
 			}
 		}
 
+		private bool _hookSubscribed;
+
+		private void EnsureHookSubscribed()
+		{
+			if (_hookSubscribed)
+				return;
+			_hookSubscribed = true;
+			KeyboardHook.Instance.KeyDown += OnKeyDown;
+		}
+
 		private void btnAdd_Click(object sender, EventArgs e)
 		{
 			int selectedIndex = cbActions.SelectedIndex;
@@ -205,6 +215,7 @@ namespace Grimoire.UI
 				Keys keys = (Keys)Enum.Parse(typeof(Keys), cbKeys.SelectedItem.ToString());
 				if (!KeyboardHook.Instance.TargetedKeys.Contains(keys))
 				{
+					EnsureHookSubscribed();
 					Hotkey hotkey = new Hotkey
 					{
 						ActionIndex = selectedIndex,
@@ -225,11 +236,13 @@ namespace Grimoire.UI
 
 		public void LoadHotkeys()
 		{
+			_processId = Process.GetCurrentProcess().Id;
 			if (File.Exists(configPath))
 			{
 				Hotkey[] array = JsonConvert.DeserializeObject<Hotkey[]>(File.ReadAllText(configPath));
-				if (array != null)
+				if (array != null && array.Length > 0)
 				{
+					EnsureHookSubscribed();
 					InstalledHotkeys.AddRange(array);
 					foreach (Hotkey installedHotkey in InstalledHotkeys)
 					{
@@ -238,14 +251,14 @@ namespace Grimoire.UI
 					}
 				}
 			}
-			KeyboardHook.Instance.KeyDown += OnKeyDown;
-			_processId = Process.GetCurrentProcess().Id;
 		}
 
 		public void OnKeyDown(Keys key)
 		{
-			Hotkey hotkey = InstalledHotkeys.First((Hotkey h) => h.Key == key);
-			if (ApplicationContainsFocus() || (string)cbActions.Items[hotkey.ActionIndex] == "Minimize to tray")
+			Hotkey hotkey = InstalledHotkeys.FirstOrDefault((Hotkey h) => h.Key == key);
+			if (hotkey == null || hotkey.ActionIndex < 0 || hotkey.ActionIndex >= Actions.Length)
+				return;
+			if (ApplicationContainsFocus() || (hotkey.ActionIndex < cbActions.Items.Count && (string)cbActions.Items[hotkey.ActionIndex] == "Minimize to tray"))
 			{
 				Actions[hotkey.ActionIndex]();
 			}

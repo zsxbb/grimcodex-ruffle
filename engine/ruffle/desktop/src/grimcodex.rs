@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-pub const VERSION: &str = "1.2.0";
+pub const VERSION: &str = "1.2.1";
 
 // --- Window title -------------------------------------------------------------------------
 
@@ -695,6 +695,10 @@ const PERFORMANCE_FILE: &str = "grimcodex-performance.txt";
 static RENDER_SCALE_PERCENT: std::sync::atomic::AtomicU8 =
     std::sync::atomic::AtomicU8::new(DEFAULT_SCALE_PERCENT);
 
+/// True once the user explicitly saved a render scale in `grimcodex-performance.txt` (or set it
+/// via the menu / test env var), in which case we honor their exact percentage without auto-capping.
+static RENDER_SCALE_EXPLICIT: AtomicBool = AtomicBool::new(false);
+
 fn parse_saved_scale_percent(text: &str) -> u8 {
     match text.trim().to_ascii_lowercase().as_str() {
         "off" => 100,
@@ -713,6 +717,7 @@ pub fn load_performance() {
     let saved = std::env::var("RUFFLE_TEST_PERFORMANCE").ok().or_else(|| {
         config_dir().and_then(|dir| std::fs::read_to_string(dir.join(PERFORMANCE_FILE)).ok())
     });
+    RENDER_SCALE_EXPLICIT.store(saved.is_some(), Ordering::Relaxed);
     let pct = saved
         .as_deref()
         .map_or(DEFAULT_SCALE_PERCENT, parse_saved_scale_percent);
@@ -733,6 +738,7 @@ pub fn render_scale_percent() -> u8 {
 
 pub fn set_render_scale_percent(percent: u8) {
     let pct = clamp_scale_percent(percent);
+    RENDER_SCALE_EXPLICIT.store(true, Ordering::Relaxed);
     RENDER_SCALE_PERCENT.store(pct, Ordering::Relaxed);
     let Some(dir) = config_dir() else {
         return;
@@ -742,20 +748,53 @@ pub fn set_render_scale_percent(percent: u8) {
     let _ = std::fs::write(path, format!("{pct}\n"));
 }
 
+/// True when the active wgpu adapter is an integrated GPU (Intel UHD/Iris, AMD Vega/Radeon iGPU).
+pub fn is_integrated_gpu() -> bool {
+    BUILT_IN_GRAPHICS.get().is_some()
+}
+
 /// The share of the window's width and height the game is drawn at (default 0.95).
 pub fn render_scale() -> f64 {
     f64::from(render_scale_percent()) / 100.0
 }
 
-/// A length of the window in the pixels the game is drawn at: the same without Performance
-/// mode; never 0 for a length that is not.
-pub fn drawn_len(len: u32) -> u32 {
-    let scale = render_scale();
-    if scale == 1.0 || len == 0 {
+/// Effective render scale for a movie viewport of `width x height` physical pixels.
+/// On integrated GPUs with no explicit user override, automatically caps internal fill area
+/// to ~1.5x AQW's native 960x550 stage (~1.19M px) so HiDPI / maximized displays do not
+/// saturate iGPU fill rate and shared memory bandwidth.
+pub fn effective_render_scale(width: u32, height: u32) -> f64 {
+    let base = render_scale();
+    if !is_integrated_gpu()
+        || RENDER_SCALE_EXPLICIT.load(Ordering::Relaxed)
+        || width == 0
+        || height == 0
+    {
+        return base;
+    }
+    const IGPU_MAX_PIXELS: f64 = 1440.0 * 825.0; // 1,188,000 px (1.5x 960x550)
+    let w = f64::from(width);
+    let h = f64::from(height);
+    let base_pixels = (w * base) * (h * base);
+    if base_pixels > IGPU_MAX_PIXELS {
+        (IGPU_MAX_PIXELS / (w * h)).sqrt().clamp(0.5, base)
+    } else {
+        base
+    }
+}
+
+/// A length of the window in the pixels the game is drawn at using an explicit `scale`.
+pub fn drawn_len_for(len: u32, scale: f64) -> u32 {
+    if (scale - 1.0).abs() < f64::EPSILON || len == 0 {
         len
     } else {
         ((f64::from(len) * scale).round() as u32).max(1)
     }
+}
+
+/// A length of the window in the pixels the game is drawn at: the same without Performance
+/// mode; never 0 for a length that is not.
+pub fn drawn_len(len: u32) -> u32 {
+    drawn_len_for(len, render_scale())
 }
 
 /// The FPS counter (GrimCodex's settings; off by default): this file exists while it's on.

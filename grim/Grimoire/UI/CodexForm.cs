@@ -16,6 +16,22 @@ namespace Grimoire.UI
         {
             InitializeComponent();
             this.TopMost = true;
+            this.timerUpdate.Enabled = false;
+        }
+
+        private void SyncTimerState()
+        {
+            if (IsDisposed || timerUpdate == null)
+                return;
+            bool shouldRun = this.Visible && VoiceChatManager.Instance.isRunning;
+            if (timerUpdate.Enabled != shouldRun)
+                timerUpdate.Enabled = shouldRun;
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            SyncTimerState();
         }
 
         private void CodexForm_Load(object sender, EventArgs e)
@@ -51,6 +67,7 @@ namespace Grimoire.UI
             int volVal = Math.Max(0, Math.Min(200, (int)(VoiceChatManager.Instance.voiceVolume * 100f)));
             tbOutputVol.Value = volVal;
             lblOutputVol.Text = $"Voice Volume (Output): {volVal}%";
+            SyncTimerState();
         }
 
         private void chkEnableVoice_CheckedChanged(object sender, EventArgs e)
@@ -70,7 +87,12 @@ namespace Grimoire.UI
                 {
                     VoiceChatManager.Instance.StopVoice();
                 }
+                lblStatus.Text = "Status: Disconnected";
+                pbMicLevel.Value = 0;
+                if (lstPeers.Items.Count > 0)
+                    lstPeers.Items.Clear();
             }
+            SyncTimerState();
         }
 
         private void cmbMicrophone_SelectedIndexChanged(object sender, EventArgs e)

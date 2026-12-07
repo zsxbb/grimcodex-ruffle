@@ -265,6 +265,12 @@ namespace Grimoire.UI.Maid
                             // do attack with skills
                             if (Player.HasTarget)
                             {
+                                if (CodexSkillForm.IsCastingPrioritySkill || CodexEnrageForm.IsCastingPrioritySkill)
+                                {
+                                    await Task.Delay(50);
+                                    continue;
+                                }
+
                                 if (cbAutoPots.Checked && Player.SkillAvailable("5") <= 0)
                                 {
                                     useSkill("5");
@@ -991,8 +997,8 @@ namespace Grimoire.UI.Maid
             //cbStopAttack.Enabled = cbEnableGlobalHotkey.Checked;
             if (cbEnableGlobalHotkey.Checked)
             {
+                kbh.OnKeyPressed -= globalHotkey;
                 kbh.OnKeyPressed += globalHotkey;
-                kbh.OnKeyUnpressed += (s, ek) => { };
                 this.KeyDown -= hotkey;
 
                 kbh.HookKeyboard();
@@ -1002,7 +1008,7 @@ namespace Grimoire.UI.Maid
                 cbStopAttack.Checked = false;
                 cbUnfollow.Checked = false;
                 kbh.OnKeyPressed -= globalHotkey;
-                kbh.OnKeyUnpressed -= (s, ek) => { };
+                this.KeyDown -= hotkey;
                 this.KeyDown += new KeyEventHandler(this.hotkey);
 
                 kbh.UnHookKeyboard();

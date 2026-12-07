@@ -29,12 +29,15 @@ namespace Grimoire.Tools
 
         public void Install()
         {
-            KeyboardHook.Instance.TargetedKeys.Add(Key);
+            if (!KeyboardHook.Instance.TargetedKeys.Contains(Key))
+                KeyboardHook.Instance.TargetedKeys.Add(Key);
+            KeyboardHook.Instance.SyncHookState();
         }
 
         public void Uninstall()
         {
             KeyboardHook.Instance.TargetedKeys.Remove(Key);
+            KeyboardHook.Instance.SyncHookState();
         }
     }
 }

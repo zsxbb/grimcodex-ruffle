@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using DarkUI.Forms;
@@ -17,14 +18,40 @@ namespace Grimoire.UI
     {
         public static CodexSkillForm Instance { get; } = new CodexSkillForm();
 
-        public static bool IsActive { get; private set; }
+        public static bool IsActive => _isEnabled;
 
+        private static volatile bool _isEnabled;
+        private static int _priorityCastDepth;
+
+        /// <summary>
+        /// True while Skill Moment is actively waiting for GCD / executing a priority skill,
+        /// allowing Auto Attack and Maid to yield the Global Cooldown cleanly.
+        /// </summary>
+        public static bool IsCastingPrioritySkill => Volatile.Read(ref _priorityCastDepth) > 0;
+
+        private readonly object _rulesLock = new object();
         private List<SkillMomentRule> _rules = new List<SkillMomentRule>();
 
         private CodexSkillForm()
         {
             InitializeComponent();
             this.TopMost = true;
+            this.timerUpdate.Enabled = false;
+        }
+
+        private void SyncTimerState()
+        {
+            if (this.IsDisposed || timerUpdate == null)
+                return;
+            bool shouldRun = this.Visible || _isEnabled;
+            if (timerUpdate.Enabled != shouldRun)
+                timerUpdate.Enabled = shouldRun;
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            SyncTimerState();
         }
 
         private void CodexSkillForm_Load(object sender, EventArgs e)
@@ -36,20 +63,47 @@ namespace Grimoire.UI
             cmbHpType.SelectedIndex = 0;
             txtHpValue.Text = "70, 50, 30";
             txtDelay.Text = "0";
+            SyncTimerState();
         }
 
-        private void chkEnableSkillMoment_CheckedChanged(object sender, EventArgs e)
+        private void ResetAllRuleStates()
         {
-            IsActive = chkEnableSkillMoment.Checked;
-            Flash.FlashCall2 -= SkillMomentAnimsHandler;
-            if (chkEnableSkillMoment.Checked)
+            lock (_rulesLock)
             {
                 foreach (var rule in _rules)
                 {
                     rule.MatchCount = 0;
+                    rule.TriggeredThresholds?.Clear();
+                    rule.LastTargetName = null;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Resets match counters and HP threshold tracking when changing rooms/maps so
+        /// Odd/Even rules and thresholds always start fresh on the next encounter.
+        /// </summary>
+        public static void NotifyAreaChanged()
+        {
+            if (!_isEnabled)
+                return;
+            try
+            {
+                Instance.ResetAllRuleStates();
+            }
+            catch { }
+        }
+
+        private void chkEnableSkillMoment_CheckedChanged(object sender, EventArgs e)
+        {
+            _isEnabled = chkEnableSkillMoment.Checked;
+            Flash.FlashCall2 -= SkillMomentAnimsHandler;
+            if (_isEnabled)
+            {
+                ResetAllRuleStates();
                 Flash.FlashCall2 += SkillMomentAnimsHandler;
             }
+            SyncTimerState();
         }
 
         private void cmbTriggerType_SelectedIndexChanged(object sender, EventArgs e)
@@ -111,7 +165,7 @@ namespace Grimoire.UI
             }
 
             int delaySeconds = 0;
-            if (!int.TryParse(txtDelay.Text.Trim(), out delaySeconds))
+            if (!int.TryParse(txtDelay.Text.Trim(), out delaySeconds) || delaySeconds < 0)
             {
                 delaySeconds = 0;
             }
@@ -127,7 +181,10 @@ namespace Grimoire.UI
                 DelaySeconds = delaySeconds
             };
 
-            _rules.Add(rule);
+            lock (_rulesLock)
+            {
+                _rules.Add(rule);
+            }
             lstRules.Items.Add(rule, true);
 
             // Reset inputs
@@ -137,9 +194,12 @@ namespace Grimoire.UI
 
         private void lstRules_ItemCheck(object sender, ItemCheckEventArgs e)
         {
-            if (e.Index >= 0 && e.Index < _rules.Count)
+            lock (_rulesLock)
             {
-                _rules[e.Index].IsEnabled = (e.NewValue == CheckState.Checked);
+                if (e.Index >= 0 && e.Index < _rules.Count)
+                {
+                    _rules[e.Index].IsEnabled = (e.NewValue == CheckState.Checked);
+                }
             }
         }
 
@@ -148,7 +208,11 @@ namespace Grimoire.UI
             if (lstRules.SelectedIndex >= 0)
             {
                 int idx = lstRules.SelectedIndex;
-                _rules.RemoveAt(idx);
+                lock (_rulesLock)
+                {
+                    if (idx < _rules.Count)
+                        _rules.RemoveAt(idx);
+                }
                 lstRules.Items.RemoveAt(idx);
             }
             else
@@ -173,11 +237,16 @@ namespace Grimoire.UI
                 {
                     try
                     {
-                        for (int i = 0; i < _rules.Count && i < lstRules.Items.Count; i++)
+                        List<SkillMomentRule> snapshot;
+                        lock (_rulesLock)
                         {
-                            _rules[i].IsEnabled = lstRules.GetItemChecked(i);
+                            for (int i = 0; i < _rules.Count && i < lstRules.Items.Count; i++)
+                            {
+                                _rules[i].IsEnabled = lstRules.GetItemChecked(i);
+                            }
+                            snapshot = _rules.ToList();
                         }
-                        File.WriteAllText(saveFileDialog.FileName, JsonConvert.SerializeObject(_rules, Formatting.Indented));
+                        File.WriteAllText(saveFileDialog.FileName, JsonConvert.SerializeObject(snapshot, Formatting.Indented));
                         MessageBox.Show("Rules saved successfully!", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                     catch (Exception ex)
@@ -208,9 +277,12 @@ namespace Grimoire.UI
                         var loadedRules = JsonConvert.DeserializeObject<List<SkillMomentRule>>(json);
                         if (loadedRules != null)
                         {
-                            _rules = loadedRules;
+                            lock (_rulesLock)
+                            {
+                                _rules = loadedRules;
+                            }
                             lstRules.Items.Clear();
-                            foreach (var rule in _rules)
+                            foreach (var rule in loadedRules)
                             {
                                 lstRules.Items.Add(rule, rule.IsEnabled);
                             }
@@ -227,114 +299,130 @@ namespace Grimoire.UI
 
         private void timerUpdate_Tick(object sender, EventArgs e)
         {
+            if (!this.Visible && !_isEnabled)
+            {
+                timerUpdate.Enabled = false;
+                return;
+            }
+
+            if (!Player.IsLoggedIn)
+            {
+                if (this.Visible)
+                    lblCurrentTarget.Text = "Target: None";
+                return;
+            }
+
             if (!Player.IsAlive)
             {
-                lblCurrentTarget.Text = "Target: None";
-                foreach (var rule in _rules)
-                {
-                    rule.MatchCount = 0;
-                    if (rule.TriggeredThresholds != null)
-                        rule.TriggeredThresholds.Clear();
-                    rule.LastTargetName = null;
-                }
+                if (this.Visible)
+                    lblCurrentTarget.Text = "Target: None";
+                ResetAllRuleStates();
                 return;
             }
 
             string rawTargetName = Player.GetTargetName;
-            if (string.IsNullOrEmpty(rawTargetName) || rawTargetName == "null")
+            if (this.Visible)
             {
-                lblCurrentTarget.Text = "Target: None";
-            }
-            else
-            {
-                lblCurrentTarget.Text = "Target: " + rawTargetName.Replace("\"", "");
+                if (string.IsNullOrEmpty(rawTargetName) || rawTargetName == "null")
+                    lblCurrentTarget.Text = "Target: None";
+                else
+                    lblCurrentTarget.Text = "Target: " + rawTargetName.Replace("\"", "");
             }
 
-            if (chkEnableSkillMoment.Checked)
+            if (!_isEnabled)
+                return;
+
+            SkillMomentRule[] hpRules;
+            lock (_rulesLock)
             {
+                hpRules = _rules.Where(r => r.IsEnabled && r.TriggerType == "By HP Monster").ToArray();
+            }
+            if (hpRules.Length == 0)
+                return;
+
+            try
+            {
+                if (string.IsNullOrEmpty(rawTargetName) || rawTargetName == "null")
+                    return;
+
+                string currentTargetName = rawTargetName.Replace("\"", "");
+
+                int currentMaxHp = 0;
                 try
                 {
-                    string currentTargetName = Player.GetTargetName;
-                    if (string.IsNullOrEmpty(currentTargetName) || currentTargetName == "null")
-                        return;
+                    string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
+                    if (!string.IsNullOrEmpty(maxHpStr) && maxHpStr != "null")
+                        int.TryParse(maxHpStr.Replace("\"", ""), out currentMaxHp);
+                }
+                catch { }
 
-                    currentTargetName = currentTargetName.Replace("\"", "");
+                string currentTargetKey = $"{currentTargetName}_{currentMaxHp}";
 
-                    int currentMaxHp = 0;
-                    try
+                foreach (var rule in hpRules)
+                {
+                    if (rule.LastTargetName != currentTargetKey)
                     {
-                        string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
-                        if (!string.IsNullOrEmpty(maxHpStr) && maxHpStr != "null")
-                            currentMaxHp = int.Parse(maxHpStr.Replace("\"", ""));
+                        rule.LastTargetName = currentTargetKey;
+                        if (rule.TriggeredThresholds == null)
+                            rule.TriggeredThresholds = new HashSet<int>();
+                        else
+                            rule.TriggeredThresholds.Clear();
                     }
-                    catch { }
 
-                    string currentTargetKey = $"{currentTargetName}_{currentMaxHp}";
+                    int currentHpVal = (rule.HpType == "Percentage (%)") ? GetTargetHealthPercent() : GetTargetHealthActual();
+                    if (currentHpVal < 0) continue;
 
-                    foreach (var rule in _rules)
+                    // Remove any triggered thresholds that the monster's HP has now exceeded (e.g., due to reset or heal)
+                    if (rule.TriggeredThresholds != null)
                     {
-                        if (!rule.IsEnabled) continue;
+                        rule.TriggeredThresholds.RemoveWhere(th => currentHpVal > th);
+                    }
 
-                        if (rule.TriggerType == "By HP Monster")
+                    var thresholds = rule.ParseThresholds();
+                    bool thresholdMatched = false;
+                    int matchedThreshold = -1;
+                    foreach (int th in thresholds)
+                    {
+                        if (currentHpVal <= th)
                         {
-                            if (rule.LastTargetName != currentTargetKey)
+                            if (rule.TriggeredThresholds == null)
+                                rule.TriggeredThresholds = new HashSet<int>();
+
+                            if (!rule.TriggeredThresholds.Contains(th))
                             {
-                                rule.LastTargetName = currentTargetKey;
-                                if (rule.TriggeredThresholds == null)
-                                    rule.TriggeredThresholds = new HashSet<int>();
-                                else
-                                    rule.TriggeredThresholds.Clear();
-                            }
-
-                            int currentHpVal = (rule.HpType == "Percentage (%)") ? GetTargetHealthPercent() : GetTargetHealthActual();
-                            if (currentHpVal < 0) continue;
-
-                            // Remove any triggered thresholds that the monster's HP has now exceeded (e.g., due to reset or heal)
-                            if (rule.TriggeredThresholds != null)
-                            {
-                                rule.TriggeredThresholds.RemoveWhere(th => currentHpVal > th);
-                            }
-
-                            var thresholds = rule.ParseThresholds();
-                            bool thresholdMatched = false;
-                            int matchedThreshold = -1;
-                            foreach (int th in thresholds)
-                            {
-                                if (currentHpVal <= th)
-                                {
-                                    if (rule.TriggeredThresholds == null)
-                                        rule.TriggeredThresholds = new HashSet<int>();
-
-                                    if (!rule.TriggeredThresholds.Contains(th))
-                                    {
-                                        rule.TriggeredThresholds.Add(th);
-                                        thresholdMatched = true;
-                                        matchedThreshold = th;
-                                        break;
-                                    }
-                                }
-                            }
-
-                            if (thresholdMatched)
-                            {
-                                string skillToUse = rule.Skill1;
-                                int delaySec = rule.DelaySeconds;
-                                TriggerSkillMoment(rule, matchedThreshold, skillToUse, delaySec);
+                                rule.TriggeredThresholds.Add(th);
+                                thresholdMatched = true;
+                                matchedThreshold = th;
+                                break;
                             }
                         }
                     }
+
+                    if (thresholdMatched)
+                    {
+                        string skillToUse = rule.Skill1;
+                        int delaySec = rule.DelaySeconds;
+                        _ = Task.Run(() => TriggerSkillMomentAsync(rule, matchedThreshold, skillToUse, delaySec));
+                    }
                 }
-                catch { }
             }
+            catch { }
         }
 
-        private async void TriggerSkillMoment(SkillMomentRule rule, int th, string skillToUse, int delaySec)
+        private async Task TriggerSkillMomentAsync(SkillMomentRule rule, int th, string skillToUse, int delaySec)
         {
-            bool success = await ExecuteSkillWithWait(skillToUse, delaySec);
-            if (!success && chkEnableSkillMoment.Checked && rule.TriggeredThresholds != null && Player.IsAlive)
+            try
             {
-                rule.TriggeredThresholds.Remove(th);
+                bool success = await ExecuteSkillWithWait(skillToUse, delaySec).ConfigureAwait(false);
+                if (!success && _isEnabled && rule.TriggeredThresholds != null && Player.IsAlive)
+                {
+                    lock (_rulesLock)
+                    {
+                        rule.TriggeredThresholds.Remove(th);
+                    }
+                }
             }
+            catch { }
         }
 
         private int GetTargetHealthPercent()
@@ -345,9 +433,9 @@ namespace Grimoire.UI
                 string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
                 if (!string.IsNullOrEmpty(hpStr) && !string.IsNullOrEmpty(maxHpStr) && hpStr != "null" && maxHpStr != "null")
                 {
-                    int hp = int.Parse(hpStr.Replace("\"", ""));
-                    int maxHp = int.Parse(maxHpStr.Replace("\"", ""));
-                    if (maxHp > 0)
+                    if (int.TryParse(hpStr.Replace("\"", ""), out int hp) &&
+                        int.TryParse(maxHpStr.Replace("\"", ""), out int maxHp) &&
+                        maxHp > 0)
                     {
                         return (int)(((double)hp / maxHp) * 100);
                     }
@@ -362,9 +450,10 @@ namespace Grimoire.UI
             try
             {
                 string hpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHP");
-                if (!string.IsNullOrEmpty(hpStr) && hpStr != "null")
+                if (!string.IsNullOrEmpty(hpStr) && hpStr != "null" &&
+                    int.TryParse(hpStr.Replace("\"", ""), out int hp))
                 {
-                    return int.Parse(hpStr.Replace("\"", ""));
+                    return hp;
                 }
             }
             catch { }
@@ -377,79 +466,223 @@ namespace Grimoire.UI
             {
                 if (delaySeconds > 0)
                 {
-                    await Task.Delay(delaySeconds * 1000);
+                    await Task.Delay(delaySeconds * 1000).ConfigureAwait(false);
                 }
 
-                if (!Player.IsAlive) return false;
-                int cd = Player.SkillAvailable(index);
-                await Task.Delay(Math.Min(cd, 1500));
-                if (!Player.IsAlive) return false;
-                Player.ForceUseSkill(index);
-                for (int i = 0; i < 10; i++)
+                if (!_isEnabled || !Player.IsLoggedIn || !Player.IsAlive)
+                    return false;
+
+                Interlocked.Increment(ref _priorityCastDepth);
+                try
                 {
-                    await Task.Delay(100);
-                    if (!Player.IsAlive) return false;
-                    if (Player.SkillAvailable(index) > 0)
-                        return true;
+                    // Wait until skill is actually off GCD/cooldown (up to 3.5s) while Auto Attack / Maid yield.
+                    int waitedMs = 0;
+                    const int maxReadyWaitMs = 3500;
+                    while (waitedMs < maxReadyWaitMs)
+                    {
+                        if (!_isEnabled || !Player.IsLoggedIn || !Player.IsAlive)
+                            return false;
+
+                        int cd = Player.SkillAvailable(index);
+                        if (cd <= 0)
+                            break;
+
+                        int step = Math.Min(cd, 120);
+                        if (step < 40) step = 40;
+                        await Task.Delay(step).ConfigureAwait(false);
+                        waitedMs += step;
+                    }
+
+                    if (!_isEnabled || !Player.IsLoggedIn || !Player.IsAlive)
+                        return false;
+
+                    // Ensure we have a valid target before casting.
+                    if (!Player.HasTarget)
+                    {
+                        Player.AttackMonster("*");
+                        await Task.Delay(80).ConfigureAwait(false);
+                    }
+
+                    // Only trust SkillAvailable(index) > 0 as cast confirmation once we saw it ready (<= 0) first.
+                    bool wasReadyBeforeCast = Player.SkillAvailable(index) <= 0;
+                    for (int attempt = 0; attempt < 12; attempt++)
+                    {
+                        if (!_isEnabled || !Player.IsLoggedIn || !Player.IsAlive)
+                            return false;
+
+                        if (!wasReadyBeforeCast)
+                        {
+                            int cd = Player.SkillAvailable(index);
+                            if (cd > 0)
+                            {
+                                await Task.Delay(Math.Min(cd, 100)).ConfigureAwait(false);
+                                continue;
+                            }
+                            wasReadyBeforeCast = true;
+                        }
+
+                        if (!Player.HasTarget)
+                        {
+                            Player.AttackMonster("*");
+                        }
+
+                        Player.ForceUseSkill(index);
+                        await Task.Delay(100).ConfigureAwait(false);
+
+                        if (Player.SkillAvailable(index) > 0)
+                            return true;
+                    }
                 }
-                Player.ForceUseSkill(index);
-                await Task.Delay(100);
-                if (Player.SkillAvailable(index) > 0)
-                    return true;
+                finally
+                {
+                    Interlocked.Decrement(ref _priorityCastDepth);
+                }
             }
             catch { }
             return false;
         }
 
-        private void SkillMomentAnimsHandler(string function, params object[] args)
+        private static List<string> ExtractServerMessages(string rawPacket)
         {
-            if (function != "packetFromServer" || !chkEnableSkillMoment.Checked) return;
-            try
+            var messages = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void AddUnique(string text)
             {
-                string rawPacket = (string)args[0];
-                if (string.IsNullOrEmpty(rawPacket)) return;
+                if (string.IsNullOrWhiteSpace(text))
+                    return;
+                string normalized = text.Trim();
+                if (seen.Add(normalized))
+                    messages.Add(normalized);
+            }
 
-                if (rawPacket.StartsWith("{"))
+            string trimmed = rawPacket.TrimStart();
+            if (trimmed.StartsWith("{"))
+            {
+                JObject json = JObject.Parse(trimmed);
+                JObject bigObj = json["b"]?["o"] as JObject;
+                if (bigObj == null)
+                    return messages;
+
+                if (bigObj["anims"] is JArray anims)
                 {
-                    JObject json = JObject.Parse(rawPacket);
-                    JObject bigObj = (JObject)json["b"]?["o"];
-                    if (bigObj == null) return;
-
-                    JArray anims = (JArray)bigObj["anims"];
-                    if (anims != null)
+                    foreach (JToken animToken in anims)
                     {
-                        foreach (JObject anim in anims)
+                        if (animToken is JObject anim)
+                            AddUnique(anim["msg"]?.ToString());
+                    }
+                }
+
+                if (bigObj["a"] is JArray actions)
+                {
+                    foreach (JToken actionToken in actions)
+                    {
+                        if (!(actionToken is JObject action))
+                            continue;
+
+                        if (action["auras"] is JArray auras)
                         {
-                            string msg = anim?["msg"]?.ToString()?.ToLower();
-                            if (string.IsNullOrEmpty(msg)) continue;
-
-                            foreach (var rule in _rules)
+                            foreach (JToken auraToken in auras)
                             {
-                                if (!rule.IsEnabled) continue;
-
-                                string triggerType = rule.TriggerType ?? "By Message";
-                                if (triggerType != "By Message") continue;
-
-                                if (msg.Contains(rule.Keyword.ToLower()))
-                                {
-                                    rule.MatchCount++;
-
-                                    if (rule.Occurrence == "Odd Matches (1, 3, 5...)")
-                                    {
-                                        if (rule.MatchCount % 2 == 0) continue;
-                                    }
-                                    else if (rule.Occurrence == "Even Matches (2, 4, 6...)")
-                                    {
-                                        if (rule.MatchCount % 2 != 0) continue;
-                                    }
-
-                                    string skillToUse = rule.Skill1;
-                                    int delaySec = rule.DelaySeconds;
-                                    _ = ExecuteSkillWithWait(skillToUse, delaySec);
-                                }
+                                if (auraToken is JObject aura)
+                                    AddUnique(aura["msgOn"]?.ToString());
                             }
                         }
+
+                        if (action["aura"] is JObject singleAura)
+                        {
+                            AddUnique(singleAura["msgOn"]?.ToString());
+                        }
                     }
+                }
+            }
+            else if (trimmed.StartsWith("%xt%warning%", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] parts = trimmed.Split('%');
+                if (parts.Length > 4)
+                    AddUnique(parts[4]);
+            }
+
+            return messages;
+        }
+
+        private static bool MatchesKeyword(string msg, string keywordSpec)
+        {
+            if (string.IsNullOrWhiteSpace(msg) || string.IsNullOrWhiteSpace(keywordSpec))
+                return false;
+
+            if (keywordSpec.IndexOf(',') < 0)
+                return msg.IndexOf(keywordSpec.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+
+            string[] terms = keywordSpec.Split(',');
+            foreach (string rawTerm in terms)
+            {
+                string term = rawTerm.Trim();
+                if (term.Length > 0 && msg.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        private void SkillMomentAnimsHandler(string function, params object[] args)
+        {
+            if (function != "packetFromServer" || !_isEnabled) return;
+            if (args == null || args.Length == 0 || !(args[0] is string rawPacket) || string.IsNullOrEmpty(rawPacket))
+                return;
+
+            try
+            {
+                List<string> messages = ExtractServerMessages(rawPacket);
+                if (messages.Count == 0)
+                    return;
+
+                SkillMomentRule[] rulesSnapshot;
+                lock (_rulesLock)
+                {
+                    rulesSnapshot = _rules.ToArray();
+                }
+
+                foreach (var rule in rulesSnapshot)
+                {
+                    if (!rule.IsEnabled) continue;
+
+                    string triggerType = rule.TriggerType ?? "By Message";
+                    if (triggerType != "By Message") continue;
+                    if (string.IsNullOrWhiteSpace(rule.Keyword)) continue;
+
+                    // Deduplicate per packet: at most 1 match increment per rule per server packet.
+                    bool matched = false;
+                    foreach (string msg in messages)
+                    {
+                        if (MatchesKeyword(msg, rule.Keyword))
+                        {
+                            matched = true;
+                            break;
+                        }
+                    }
+
+                    if (!matched)
+                        continue;
+
+                    int count;
+                    lock (_rulesLock)
+                    {
+                        rule.MatchCount++;
+                        count = rule.MatchCount;
+                    }
+
+                    if (rule.Occurrence == "Odd Matches (1, 3, 5...)")
+                    {
+                        if (count % 2 == 0) continue;
+                    }
+                    else if (rule.Occurrence == "Even Matches (2, 4, 6...)")
+                    {
+                        if (count % 2 != 0) continue;
+                    }
+
+                    string skillToUse = rule.Skill1;
+                    int delaySec = rule.DelaySeconds;
+                    _ = Task.Run(() => ExecuteSkillWithWait(skillToUse, delaySec));
                 }
             }
             catch { }
@@ -461,6 +694,7 @@ namespace Grimoire.UI
             {
                 e.Cancel = true;
                 Hide();
+                SyncTimerState();
             }
         }
     }

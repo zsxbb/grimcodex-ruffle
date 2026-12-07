@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Windows.Forms;
 using DarkUI.Forms;
 
@@ -6,11 +7,48 @@ namespace Grimoire.UI
 {
     public class GrimDarkForm : DarkForm
     {
+        private static Icon _appLogoIcon;
+        private static bool _appLogoLoaded;
+
+        public static Icon AppLogoIcon
+        {
+            get
+            {
+                if (!_appLogoLoaded)
+                {
+                    _appLogoLoaded = true;
+                    try
+                    {
+                        _appLogoIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                    }
+                    catch { }
+                    if (_appLogoIcon == null)
+                    {
+                        try { _appLogoIcon = global::Properties.Resources.GrimoireIcon; } catch { }
+                    }
+                }
+                return _appLogoIcon;
+            }
+        }
+
         public GrimDarkForm()
         {
             // Reset baseline font before child InitializeComponent() runs so AutoScaleDimensions(6F, 13F)
             // scales cleanly at native DPI (~1.35x) instead of inflating ~1.67x from DarkForm's 9pt font.
             this.Font = Control.DefaultFont;
+            this.DoubleBuffered = true;
+            ApplyAppLogoIcon();
+        }
+
+        protected void ApplyAppLogoIcon()
+        {
+            try
+            {
+                this.ShowIcon = true;
+                if (AppLogoIcon != null)
+                    this.Icon = AppLogoIcon;
+            }
+            catch { }
         }
 
         protected override CreateParams CreateParams
@@ -18,21 +56,32 @@ namespace Grimoire.UI
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED: smooth flicker-free double buffering for all child controls
+                // Clip child controls to prevent parent background overdraw without paying
+                // WS_EX_COMPOSITED's full bottom-up software repaint penalty on every timer tick.
+                cp.Style |= 0x02000000;   // WS_CLIPCHILDREN
                 return cp;
             }
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
+            ApplyAppLogoIcon();
             base.OnHandleCreated(e);
+            CodexThemeEngine.InvalidateDpiCache(this);
             CodexThemeEngine.ApplyWindowChrome(this);
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            CodexThemeEngine.InvalidateDpiCache(this);
+            base.OnDpiChanged(e);
         }
 
         protected override void OnLoad(EventArgs e)
         {
+            ApplyAppLogoIcon();
             base.OnLoad(e);
-            UISkinManager.ApplyThemeToControl(this);
+            UISkinManager.ApplyThemeIfNeeded(this);
         }
     }
 }

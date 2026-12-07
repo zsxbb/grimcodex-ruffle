@@ -1,4 +1,4 @@
-﻿using Grimoire.Game;
+using Grimoire.Game;
 using Grimoire.UI;
 using System.Threading;
 using System;
@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 
 public class TauntCycle : IDisposable
 {
+    private readonly object _lock = new object();
     private CancellationTokenSource _cts;
     private Task _runningTask;
 
@@ -27,55 +28,95 @@ public class TauntCycle : IDisposable
 
     public void StartTaunt(int cycle, string mon, int second, int count)
     {
-        // Avoid double-run
-        if (_runningTask != null && !_runningTask.IsCompleted)
-            return;
+        CancellationToken token;
+        lock (_lock)
+        {
+            // Avoid double-run
+            if (_runningTask != null && !_runningTask.IsCompleted)
+                return;
 
-        _runningTask = Task.Run(() => Taunt(cycle, mon, second, count));
+            if (_cts == null || _cts.IsCancellationRequested)
+                _cts = new CancellationTokenSource();
+
+            token = _cts.Token;
+            _runningTask = Task.Run(() => Taunt(cycle, mon, second, count, token));
+        }
     }
 
-    public async Task Taunt(int cycle, string mon, int second, int count)
+    public async Task Taunt(int cycle, string mon, int second, int count, CancellationToken token)
     {
+        if (cycle <= 0)
+            cycle = 1;
         if (count > cycle)
             count %= cycle;
 
         string prevTarget = "";
         LogForm.Instance.devDebug($"Executing tauntcycle with Cycle = {cycle}, Every {second}s, initial taunt at {second / cycle * count}s");
-        while (!_cts.IsCancellationRequested && World.IsMonsterAvailable(mon))
+        try
         {
-            LogForm.Instance.devDebug(count >= 1 ? $"Count = {count}" : "Forcing to taunt");
-            if (count <= 0)
+            while (!token.IsCancellationRequested && World.IsMonsterAvailable(mon))
             {
-                prevTarget = Player.GetTargetName ?? "*";
-                BotManager.Instance.ActiveBotEngine.paused = true;
+                LogForm.Instance.devDebug(count >= 1 ? $"Count = {count}" : "Forcing to taunt");
+                if (count <= 0)
+                {
+                    prevTarget = Player.GetTargetName;
+                    var engine = BotManager.Instance?.ActiveBotEngine;
+                    if (engine != null)
+                        engine.paused = true;
+                    try
+                    {
+                        Player.AttackMonster(mon);
+                        int wait = Player.SkillAvailable("5");
+                        if (wait > 0)
+                            await Task.Delay(wait, token).ConfigureAwait(false);
+                        Player.ForceUseSkill("5");
+                    }
+                    finally
+                    {
+                        if (engine != null)
+                            engine.paused = false;
+                    }
 
-                Player.AttackMonster(mon);
-                await Task.Delay(Player.SkillAvailable("5"));
-                Player.UseSkill("5");
-                count = cycle;
+                    if (!string.IsNullOrEmpty(prevTarget) && prevTarget != "null")
+                        Player.AttackMonster(prevTarget.Replace("\"", ""));
+
+                    count = cycle;
+                }
+
+                count--;
+                await Task.Delay(Math.Max(100, second / cycle * 1000), token).ConfigureAwait(false);
             }
-
-            BotManager.Instance.ActiveBotEngine.paused = false;
-
-            Player.AttackMonster(prevTarget);
-            count--;
-
-            await Task.Delay(second / cycle * 1000, _cts.Token);
         }
+        catch (OperationCanceledException) { }
+        catch { }
     }
 
     public void Stop()
     {
-        if (!_cts.IsCancellationRequested)
-            _cts.Cancel();
+        lock (_lock)
+        {
+            try
+            {
+                if (_cts != null && !_cts.IsCancellationRequested)
+                    _cts.Cancel();
+            }
+            catch { }
+        }
     }
 
     public void Dispose()
     {
-        Stop();
-        _cts.Dispose();
-        _cts = new CancellationTokenSource();
-        _runningTask = null;
+        lock (_lock)
+        {
+            try
+            {
+                if (_cts != null && !_cts.IsCancellationRequested)
+                    _cts.Cancel();
+            }
+            catch { }
+            _cts = new CancellationTokenSource();
+            _runningTask = null;
+        }
     }
 
     public static void Reset()

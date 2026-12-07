@@ -98,8 +98,6 @@ impl JoinAutocomplete {
             return;
         };
 
-        self.maybe_reload_external_csv();
-
         if self.dismissed_text.as_deref() == Some(state.text.as_str()) {
             self.active_state = None;
             self.matches.clear();
@@ -118,6 +116,10 @@ impl JoinAutocomplete {
             self.last_text = state.text;
             return;
         };
+
+        // Only check disk for hot-reloaded CSV when the user is actually typing `/join ...`
+        // so regular chat typing never hits synchronous filesystem metadata syscalls.
+        self.maybe_reload_external_csv();
 
         let text_changed = state.text != self.last_text;
         if text_changed || self.active_state.is_none() {
@@ -139,6 +141,15 @@ impl JoinAutocomplete {
 
     /// Handles `Tab`, `ArrowUp`, `ArrowDown`, and `Escape` when the `/join` popup is active.
     pub fn handle_key_pressed(&mut self, logical_key: &Key, player: &mut Player) -> KeyAction {
+        if !matches!(
+            logical_key,
+            Key::Named(
+                NamedKey::Tab | NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Escape
+            )
+        ) {
+            return KeyAction::NotHandled;
+        }
+
         // Always sync first so fast typing followed immediately by Tab uses the latest text.
         self.sync_from_player(player);
 
@@ -214,6 +225,11 @@ impl JoinAutocomplete {
         player: &mut Player,
         movie_to_window: impl Fn(f64, f64) -> (f64, f64),
     ) -> bool {
+        // Fast path: when no `/join` popup is open, skip per-frame player arena/bounds queries.
+        // Typing (`KeyboardInput` / `Ime::Commit`) calls `sync_from_player` directly.
+        if !self.is_visible() {
+            return false;
+        }
         self.sync_from_player(player);
 
         let Some(state) = self.active_state.clone() else {

@@ -242,34 +242,40 @@ namespace Grimoire.UI
 
         private async void btnAcceptSelected_Click(object sender, EventArgs e)
         {
-            if (!Player.IsLoggedIn)
+            try
             {
-                MessageBox.Show("Please log in first.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            var selectedQuests = lstQuests.SelectedItems.Cast<PinnedQuest>().ToList();
-            if (selectedQuests.Count == 0)
-            {
-                MessageBox.Show("Please select at least one quest to accept.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            foreach (var quest in selectedQuests)
-            {
-                if (!Player.Quests.HasQuest(quest.Id))
+                if (!Player.IsLoggedIn)
                 {
-                    Player.Quests.Load(quest.Id);
-                    int delayCount = 0;
-                    while (!Player.Quests.HasQuest(quest.Id) && delayCount < 10)
-                    {
-                        await System.Threading.Tasks.Task.Delay(100);
-                        delayCount++;
-                    }
+                    MessageBox.Show("Please log in first.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
                 }
-                Player.Quests.Accept(quest.Id);
-                await System.Threading.Tasks.Task.Delay(700);
+
+                var selectedQuests = lstQuests.SelectedItems.Cast<PinnedQuest>().ToList();
+                if (selectedQuests.Count == 0)
+                {
+                    MessageBox.Show("Please select at least one quest to accept.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                foreach (var quest in selectedQuests)
+                {
+                    if (!Player.IsLoggedIn)
+                        break;
+                    if (!Player.Quests.HasQuest(quest.Id))
+                    {
+                        Player.Quests.Load(quest.Id);
+                        int delayCount = 0;
+                        while (!Player.Quests.HasQuest(quest.Id) && delayCount < 10)
+                        {
+                            await System.Threading.Tasks.Task.Delay(100);
+                            delayCount++;
+                        }
+                    }
+                    Player.Quests.Accept(quest.Id);
+                    await System.Threading.Tasks.Task.Delay(700);
+                }
             }
+            catch { }
         }
 
         private void btnUp_Click(object sender, EventArgs e)

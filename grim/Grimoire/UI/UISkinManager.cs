@@ -4,6 +4,8 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Windows.Forms;
 using DarkUI.Config;
 using DarkUI.Controls;
@@ -123,6 +125,7 @@ namespace Grimoire.UI
 
             KnownBaseArgb.Add(baseColor.ToArgb());
             ApplyColorsToDarkUI();
+            Interlocked.Increment(ref _themeVersion);
 
             if (refreshUi)
             {
@@ -224,8 +227,17 @@ namespace Grimoire.UI
             catch { }
         }
 
+        private sealed class ThemeStamp
+        {
+            public int Version;
+        }
+
+        private static int _themeVersion = 1;
+        private static readonly ConditionalWeakTable<Form, ThemeStamp> _appliedFormVersions = new ConditionalWeakTable<Form, ThemeStamp>();
+
         public static void RefreshAllForms()
         {
+            int ver = Interlocked.Increment(ref _themeVersion);
             try
             {
                 foreach (Form form in Application.OpenForms.Cast<Form>().ToList())
@@ -235,6 +247,7 @@ namespace Grimoire.UI
                     try
                     {
                         ApplyThemeToControl(form);
+                        _appliedFormVersions.GetOrCreateValue(form).Version = ver;
                     }
                     finally
                     {
@@ -252,6 +265,31 @@ namespace Grimoire.UI
             catch { }
         }
 
+        /// <summary>
+        /// Applies the current theme to a Form only if it has not yet been themed for the active ThemeVersion.
+        /// Eliminates redundant full-tree control walks and layout invalidations every time a tool window is reopened.
+        /// </summary>
+        public static void ApplyThemeIfNeeded(Form form)
+        {
+            if (form == null || form.IsDisposed) return;
+
+            int currentVer = Volatile.Read(ref _themeVersion);
+            ThemeStamp stamp = _appliedFormVersions.GetOrCreateValue(form);
+            if (stamp.Version == currentVer)
+                return;
+
+            form.SuspendLayout();
+            try
+            {
+                ApplyThemeToControl(form);
+                stamp.Version = currentVer;
+            }
+            finally
+            {
+                form.ResumeLayout(false);
+            }
+        }
+
         public static void ApplyThemeToControl(Control ctrl)
         {
             if (ctrl == null || ctrl.IsDisposed) return;
@@ -260,6 +298,11 @@ namespace Grimoire.UI
             bool isDenseForm = ownerForm is BotManager || (ownerForm != null && ownerForm.GetType().Name == "BotManager");
 
             ApplyThemeInternal(ctrl, isDenseForm);
+
+            if (ctrl is Form f)
+            {
+                _appliedFormVersions.GetOrCreateValue(f).Version = Volatile.Read(ref _themeVersion);
+            }
         }
 
         private static void ApplyThemeInternal(Control ctrl, bool isDenseForm)
@@ -309,6 +352,16 @@ namespace Grimoire.UI
             {
                 f.BackColor = BaseColor;
                 f.ForeColor = TextColor;
+                if (!(f is Root))
+                {
+                    try
+                    {
+                        f.ShowIcon = true;
+                        if (GrimDarkForm.AppLogoIcon != null)
+                            f.Icon = GrimDarkForm.AppLogoIcon;
+                    }
+                    catch { }
+                }
                 CodexThemeEngine.ApplyWindowChrome(f);
                 if (f.ContextMenuStrip != null)
                 {

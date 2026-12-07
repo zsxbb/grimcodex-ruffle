@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -39,12 +39,19 @@ public class LowLevelKeyboardHook
 
     public void HookKeyboard()
     {
-        _hookID = SetHook(_proc);
+        if (_hookID == IntPtr.Zero)
+        {
+            _hookID = SetHook(_proc);
+        }
     }
 
     public void UnHookKeyboard()
     {
-        UnhookWindowsHookEx(_hookID);
+        if (_hookID != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_hookID);
+            _hookID = IntPtr.Zero;
+        }
     }
 
     private IntPtr SetHook(LowLevelKeyboardProc proc)
@@ -58,19 +65,41 @@ public class LowLevelKeyboardHook
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN)
+        if (nCode >= 0)
         {
-            int vkCode = Marshal.ReadInt32(lParam);
-
-            OnKeyPressed.Invoke(this, ((Keys)vkCode));
-        }
-        else if (nCode >= 0 && wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP)
-        {
-            int vkCode = Marshal.ReadInt32(lParam);
-
-            OnKeyUnpressed.Invoke(this, ((Keys)vkCode));
+            if (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN)
+            {
+                var handler = OnKeyPressed;
+                if (handler != null)
+                {
+                    Keys key = (Keys)Marshal.ReadInt32(lParam);
+                    DispatchAsync(handler, key);
+                }
+            }
+            else if (wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP)
+            {
+                var handler = OnKeyUnpressed;
+                if (handler != null)
+                {
+                    Keys key = (Keys)Marshal.ReadInt32(lParam);
+                    DispatchAsync(handler, key);
+                }
+            }
         }
 
         return CallNextHookEx(_hookID, nCode, wParam, lParam);
+    }
+
+    private void DispatchAsync(EventHandler<Keys> handler, Keys key)
+    {
+        var root = Grimoire.UI.Root.Instance;
+        if (root != null && root.IsHandleCreated && !root.IsDisposed)
+        {
+            try { root.BeginInvoke(new Action(() => handler(this, key))); } catch { }
+        }
+        else
+        {
+            try { handler(this, key); } catch { }
+        }
     }
 }

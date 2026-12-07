@@ -610,13 +610,15 @@ pub fn sync_menu_checks(window: &winit::window::Window) {
 
 /// Grim integration: reparents the winit window into the host WinForms panel HWND as a borderless
 /// WS_CHILD window sized to the parent's client area, returning the child window HWND as u64.
+/// Starts hidden so no blank/unpainted rectangle flashes while wgpu initializes and loads the SWF;
+/// call `show_embedded` once the first frame is ready to display.
 pub fn embed_in_parent(window: &winit::window::Window, parent_hwnd: u64) -> Option<u64> {
     use windows_sys::Win32::Foundation::{GetLastError, HWND, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetParent, GetWindowLongPtrW, HWND_TOP,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetParent,
-        SetWindowLongPtrW, SetWindowPos, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-        WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_VISIBLE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SetParent, SetWindowLongPtrW,
+        SetWindowPos, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_APPWINDOW,
+        WS_EX_CLIENTEDGE, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
     };
 
     let child = hwnd_of(window)?;
@@ -627,7 +629,7 @@ pub fn embed_in_parent(window: &winit::window::Window, parent_hwnd: u64) -> Opti
 
     // SAFETY: `child` is our live winit HWND and `parent` is the host WinForms container HWND.
     unsafe {
-        let new_style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+        let new_style = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
         SetWindowLongPtrW(child, GWL_STYLE, new_style as isize);
 
         let ex_style = GetWindowLongPtrW(child, GWL_EXSTYLE) as u32;
@@ -658,7 +660,7 @@ pub fn embed_in_parent(window: &winit::window::Window, parent_hwnd: u64) -> Opti
             0,
             width,
             height,
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
 
         tracing::info!(
@@ -674,6 +676,67 @@ pub fn embed_in_parent(window: &winit::window::Window, parent_hwnd: u64) -> Opti
     }
 
     Some(child as usize as u64)
+}
+
+/// Reveals the embedded child HWND without stealing activation once the first frame is ready.
+pub fn show_embedded(window: &winit::window::Window) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsWindowVisible, SW_SHOWNOACTIVATE, ShowWindow,
+    };
+
+    let Some(child) = hwnd_of(window) else {
+        return;
+    };
+
+    // SAFETY: `child` is our live WS_CHILD HWND.
+    unsafe {
+        if IsWindowVisible(child) == 0 {
+            ShowWindow(child, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
+/// Returns true only when the embedded child HWND dimensions differ from its parent's client rect.
+/// Allows callers to skip redundant GPU pipeline settles on no-op resize notifications.
+pub fn embedded_size_needs_sync(window: &winit::window::Window, parent_hwnd: u64) -> bool {
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+    let Some(child) = hwnd_of(window) else {
+        return false;
+    };
+    let parent = parent_hwnd as usize as HWND;
+    if parent.is_null() {
+        return false;
+    }
+
+    // SAFETY: `child` and `parent` are live HWNDs.
+    unsafe {
+        let mut p_rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(parent, &mut p_rect) == 0 {
+            return false;
+        }
+        let pw = (p_rect.right - p_rect.left).max(1);
+        let ph = (p_rect.bottom - p_rect.top).max(1);
+
+        let mut c_rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(child, &mut c_rect) == 0 {
+            return true;
+        }
+        let cw = c_rect.right - c_rect.left;
+        let ch = c_rect.bottom - c_rect.top;
+        cw != pw || ch != ph
+    }
 }
 
 /// Gives Win32 keyboard focus to the embedded child HWND so typing works inside the host WinForms

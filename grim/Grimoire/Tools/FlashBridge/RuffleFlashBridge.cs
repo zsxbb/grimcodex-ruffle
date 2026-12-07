@@ -45,6 +45,9 @@ namespace Grimoire.Tools.FlashBridge
         private string _pendingQuality;
         private bool _pendingLowResource;
         private bool _pendingMinimized;
+        private int _pendingResizeW;
+        private int _pendingResizeH;
+        private int _resizeQueued;
 
         public string EngineName => "ruffle";
         public bool IsReady => !_disposed && _ready && _engineHandle != IntPtr.Zero;
@@ -879,18 +882,35 @@ namespace Grimoire.Tools.FlashBridge
             if (GetLiveHandle() == IntPtr.Zero)
                 return;
 
-            EnqueueFfiWork(() =>
+            Volatile.Write(ref _pendingResizeW, width);
+            Volatile.Write(ref _pendingResizeH, height);
+
+            // Coalesce burst resize events (window drag / DPI switch) into a single native resize call.
+            if (Interlocked.Exchange(ref _resizeQueued, 1) != 0)
+                return;
+
+            bool enqueued = EnqueueFfiWork(() =>
             {
+                Interlocked.Exchange(ref _resizeQueued, 0);
                 IntPtr handle = GetLiveHandle();
                 if (handle == IntPtr.Zero)
                     return;
 
+                int w = Volatile.Read(ref _pendingResizeW);
+                int h = Volatile.Read(ref _pendingResizeH);
+                if (w <= 0 || h <= 0)
+                    return;
+
                 try
                 {
-                    grim_engine_resize(handle, (uint)width, (uint)height);
+                    grim_engine_resize(handle, (uint)w, (uint)h);
                 }
                 catch { }
             });
+            if (!enqueued)
+            {
+                Interlocked.Exchange(ref _resizeQueued, 0);
+            }
         }
 
         private IntPtr GetLiveHandle()

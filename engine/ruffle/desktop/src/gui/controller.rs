@@ -463,11 +463,12 @@ impl GuiController {
         tracing::info!("Opening {}", content_descriptor.describe());
 
         self.close_movie(player);
+        let scale = self.movie_render_scale();
         let movie_view = MovieView::new(
             self.movie_view_renderer.clone(),
             &self.descriptors.device,
-            crate::grimcodex::drawn_len(self.size.width),
-            crate::grimcodex::drawn_len(self.size.height),
+            crate::grimcodex::drawn_len_for(self.size.width, scale),
+            crate::grimcodex::drawn_len_for(self.size.height, scale),
             #[cfg(feature = "tracy_images")]
             self.tracy_frame_captures.clone(),
         );
@@ -502,17 +503,22 @@ impl GuiController {
         }
     }
 
+    pub fn movie_render_scale(&self) -> f64 {
+        let movie_h = (f64::from(self.size.height) - self.height_offset()).max(1.0) as u32;
+        crate::grimcodex::effective_render_scale(self.size.width, movie_h)
+    }
+
     pub fn window_to_movie_position(&self, position: PhysicalPosition<f64>) -> (f64, f64) {
         // AQW build: (the movie's own pixels are fewer than the window's in Performance
-        // mode, see `grimcodex::Performance`.)
-        let scale = crate::grimcodex::render_scale();
+        // mode or under the iGPU HiDPI cap, see `grimcodex::effective_render_scale`.)
+        let scale = self.movie_render_scale();
         let x = position.x * scale;
         let y = (position.y - self.height_offset()) * scale;
         (x, y)
     }
 
     pub fn movie_to_window_position(&self, x: f64, y: f64) -> PhysicalPosition<f64> {
-        let scale = crate::grimcodex::render_scale();
+        let scale = self.movie_render_scale();
         let y = y / scale + self.height_offset();
         PhysicalPosition::new(x / scale, y)
     }
@@ -531,7 +537,7 @@ impl GuiController {
         let show_menu = self.window.fullscreen().is_none() && !self.no_gui;
         let mut counter_shapes = 0;
         let counter_top = self.height_offset();
-        let render_scale = crate::grimcodex::render_scale();
+        let render_scale = self.movie_render_scale();
         let mut movie_mutated_by_gui = false;
         let mut full_output = self.egui_winit.egui_ctx().run_ui(raw_input, |ui| {
             movie_mutated_by_gui = self.gui.update(

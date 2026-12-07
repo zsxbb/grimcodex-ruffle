@@ -16,6 +16,7 @@ namespace Grimoire.Networking.Handlers
     {
         // SHARED counter across all instances - incremented once per starfire
         private static int _sharedStarfireCount = 0;
+        private static string _lastMap = string.Empty;
         private static readonly object _lock = new object();
 
         private readonly int _offset; // 0 = P1 (odd), 1 = P2 (even)
@@ -25,6 +26,11 @@ namespace Grimoire.Networking.Handlers
         {
             _offset = offset;
             _presetName = presetName;
+            lock (_lock)
+            {
+                _sharedStarfireCount = 0;
+                _lastMap = Player.IsLoggedIn ? (Player.Map ?? string.Empty) : string.Empty;
+            }
         }
 
         // Listen to both zone updates (event) and animation/chat text (ct).
@@ -104,11 +110,17 @@ namespace Grimoire.Networking.Handlers
                 if (!foundStarfire)
                     return;
 
-                // Increment shared counter and check parity
+                // Increment shared counter and check parity (reset if map changed)
                 int currentCount;
                 bool shouldAct;
+                string currentMap = Player.IsLoggedIn ? (Player.Map ?? string.Empty) : string.Empty;
                 lock (_lock)
                 {
+                    if (!string.Equals(_lastMap, currentMap, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _sharedStarfireCount = 0;
+                        _lastMap = currentMap;
+                    }
                     _sharedStarfireCount++;
                     currentCount = _sharedStarfireCount;
                     // P1 (offset=0): acts on odd counts (1,3,5...)
@@ -165,7 +177,11 @@ namespace Grimoire.Networking.Handlers
 
         public void Dispose()
         {
-            // No retained resources; taunt actions are fire-and-forget per message.
+            lock (_lock)
+            {
+                _sharedStarfireCount = 0;
+                _lastMap = string.Empty;
+            }
         }
     }
 

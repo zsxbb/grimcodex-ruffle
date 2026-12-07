@@ -1044,15 +1044,17 @@ impl MainWindow {
 
                 if let Some(mut player) = self.player.get() {
                     let viewport_scale_factor = self.gui.window().scale_factor();
-                    // AQW build: (Performance mode: fewer pixels for the same stage, see
-                    // `grimcodex::Performance`; the scale factor goes down with them, so the
-                    // stage keeps its size in the movie's own units.)
+                    let render_scale = self.gui.movie_render_scale();
+                    // AQW build: (Performance mode / iGPU HiDPI cap: fewer pixels for the same
+                    // stage, see `grimcodex::effective_render_scale`; the scale factor goes down
+                    // with them, so the stage keeps its size in the movie's own units.)
                     player.set_viewport_dimensions(ViewportDimensions {
-                        width: crate::grimcodex::drawn_len(size.width),
-                        height: crate::grimcodex::drawn_len(
+                        width: crate::grimcodex::drawn_len_for(size.width, render_scale),
+                        height: crate::grimcodex::drawn_len_for(
                             size.height.saturating_sub(self.gui.height_offset() as u32),
+                            render_scale,
                         ),
-                        scale_factor: viewport_scale_factor * crate::grimcodex::render_scale(),
+                        scale_factor: viewport_scale_factor * render_scale,
                     });
                 }
                 self.gui.window().request_redraw();
@@ -1240,36 +1242,39 @@ impl MainWindow {
                 }
 
                 // AQW build: intercept Tab / Up / Down / Esc for `/join` chat autocomplete.
-                match event.state {
-                    ElementState::Pressed => {
-                        match self
-                            .gui
-                            .handle_join_autocomplete_key(&event.logical_key, self.player.get())
-                        {
-                            crate::gui::join_autocomplete::KeyAction::TextUpdated => {
-                                self.frame_since_render = true;
-                                self.gui.window().request_redraw();
-                                return;
+                // Skip player mutex lock entirely for normal typing keys.
+                let is_autocomplete_nav_key = matches!(
+                    event.logical_key,
+                    Key::Named(
+                        NamedKey::Tab
+                            | NamedKey::ArrowUp
+                            | NamedKey::ArrowDown
+                            | NamedKey::Escape
+                    )
+                );
+                if is_autocomplete_nav_key {
+                    match event.state {
+                        ElementState::Pressed => {
+                            match self
+                                .gui
+                                .handle_join_autocomplete_key(&event.logical_key, self.player.get())
+                            {
+                                crate::gui::join_autocomplete::KeyAction::TextUpdated => {
+                                    self.frame_since_render = true;
+                                    self.gui.window().request_redraw();
+                                    return;
+                                }
+                                crate::gui::join_autocomplete::KeyAction::UiChanged => {
+                                    self.gui.window().request_redraw();
+                                    return;
+                                }
+                                crate::gui::join_autocomplete::KeyAction::NotHandled => {}
                             }
-                            crate::gui::join_autocomplete::KeyAction::UiChanged => {
-                                self.gui.window().request_redraw();
-                                return;
-                            }
-                            crate::gui::join_autocomplete::KeyAction::NotHandled => {}
                         }
-                    }
-                    ElementState::Released => {
-                        if matches!(
-                            event.logical_key,
-                            Key::Named(
-                                NamedKey::Tab
-                                    | NamedKey::ArrowUp
-                                    | NamedKey::ArrowDown
-                                    | NamedKey::Escape
-                            )
-                        ) && self.gui.take_join_autocomplete_consumed_nav_key()
-                        {
-                            return;
+                        ElementState::Released => {
+                            if self.gui.take_join_autocomplete_consumed_nav_key() {
+                                return;
+                            }
                         }
                     }
                 }
@@ -1318,6 +1323,8 @@ impl MainWindow {
                 Ime::Commit(text) => {
                     self.player
                         .handle_event(PlayerEvent::Ime(ImeEvent::Commit(text)));
+                    self.gui.sync_join_autocomplete(self.player.get());
+                    self.check_redraw();
                 }
                 Ime::Disabled => {}
             },
@@ -1428,12 +1435,14 @@ impl MainWindow {
                 let size = self.gui.window().inner_size();
                 if let Some(mut player) = self.player.get() {
                     let viewport_scale_factor = self.gui.window().scale_factor();
+                    let render_scale = self.gui.movie_render_scale();
                     player.set_viewport_dimensions(ViewportDimensions {
-                        width: grimcodex::drawn_len(size.width),
-                        height: grimcodex::drawn_len(
+                        width: grimcodex::drawn_len_for(size.width, render_scale),
+                        height: grimcodex::drawn_len_for(
                             size.height.saturating_sub(self.gui.height_offset() as u32),
+                            render_scale,
                         ),
-                        scale_factor: viewport_scale_factor * grimcodex::render_scale(),
+                        scale_factor: viewport_scale_factor * render_scale,
                     });
                 }
                 self.frame_since_render = true;
@@ -1454,12 +1463,14 @@ impl MainWindow {
                 let size = self.gui.window().inner_size();
                 if let Some(mut player) = self.player.get() {
                     let viewport_scale_factor = self.gui.window().scale_factor();
+                    let render_scale = self.gui.movie_render_scale();
                     player.set_viewport_dimensions(ViewportDimensions {
-                        width: grimcodex::drawn_len(size.width),
-                        height: grimcodex::drawn_len(
+                        width: grimcodex::drawn_len_for(size.width, render_scale),
+                        height: grimcodex::drawn_len_for(
                             size.height.saturating_sub(self.gui.height_offset() as u32),
+                            render_scale,
                         ),
-                        scale_factor: viewport_scale_factor * grimcodex::render_scale(),
+                        scale_factor: viewport_scale_factor * render_scale,
                     });
                 }
                 self.frame_since_render = true;
@@ -1601,14 +1612,38 @@ impl MainWindow {
         }
 
         let viewport_scale_factor = self.gui.window().scale_factor();
+        let render_scale = self.gui.movie_render_scale();
         if let Some(mut player) = self.player.get() {
             player.set_viewport_dimensions(ViewportDimensions {
-                width: crate::grimcodex::drawn_len(viewport_size.width),
-                height: crate::grimcodex::drawn_len(
+                width: crate::grimcodex::drawn_len_for(viewport_size.width, render_scale),
+                height: crate::grimcodex::drawn_len_for(
                     viewport_size.height - (height_offset * viewport_scale_factor) as u32,
+                    render_scale,
                 ),
-                scale_factor: viewport_scale_factor * crate::grimcodex::render_scale(),
+                scale_factor: viewport_scale_factor * render_scale,
             });
+        }
+
+        // Embedded child HWND starts hidden so WinForms' dark background stays clean while
+        // wgpu initializes and loads the SWF. Present the initial frame before revealing to
+        // prevent blank/flickering startup frames.
+        #[cfg(windows)]
+        if self.preferences.cli.parent_hwnd.is_some() {
+            if let Some(mut player) = self.player.get() {
+                player.render();
+                self.gui.render(Some(player));
+            } else {
+                self.gui.render(None);
+            }
+            if let Some(mut player) = self.player.get() {
+                ruffle_render_wgpu::render_thread::settle::<crate::gui::MovieView>(
+                    player.renderer_mut(),
+                );
+            }
+            self.gui.settle_present();
+            crate::windows::show_embedded(self.gui.window());
+            self.frame_since_render = true;
+            self.gui.window().request_redraw();
         }
     }
 
@@ -2329,6 +2364,13 @@ impl ApplicationHandler<RuffleEvent> for App {
 
             if movie_url.is_none() {
                 // No SWF provided on command line; show window with dummy movie immediately.
+                #[cfg(windows)]
+                if parent_hwnd.is_some() {
+                    crate::windows::show_embedded(&window);
+                } else {
+                    window.set_visible(true);
+                }
+                #[cfg(not(windows))]
                 window.set_visible(true);
                 loaded = LoadingState::Loaded;
             }
@@ -2527,6 +2569,16 @@ impl ApplicationHandler<RuffleEvent> for App {
                         }
                     }
                     GrimIpcCommand::Resize { width, height } => {
+                        #[cfg(windows)]
+                        if let Some(parent) = main_window.preferences.cli.parent_hwnd
+                            && !crate::windows::embedded_size_needs_sync(
+                                main_window.gui.window(),
+                                parent,
+                            )
+                        {
+                            return;
+                        }
+
                         // Always settle render and present threads before touching HWND / swapchain!
                         if let Some(mut player) = main_window.player.get() {
                             ruffle_render_wgpu::render_thread::settle::<crate::gui::MovieView>(
@@ -2554,12 +2606,18 @@ impl ApplicationHandler<RuffleEvent> for App {
                             main_window.low_resource_frames_drawn = 0;
                             main_window.gui.resize(size);
                             let viewport_scale_factor = main_window.gui.window().scale_factor();
+                            let render_scale = main_window.gui.movie_render_scale();
                             if let Some(mut player) = main_window.player.get() {
                                 player.set_viewport_dimensions(ViewportDimensions {
-                                    width: crate::grimcodex::drawn_len(size.width),
-                                    height: crate::grimcodex::drawn_len(size.height),
-                                    scale_factor: viewport_scale_factor
-                                        * crate::grimcodex::render_scale(),
+                                    width: crate::grimcodex::drawn_len_for(
+                                        size.width,
+                                        render_scale,
+                                    ),
+                                    height: crate::grimcodex::drawn_len_for(
+                                        size.height,
+                                        render_scale,
+                                    ),
+                                    scale_factor: viewport_scale_factor * render_scale,
                                 });
                             }
                             main_window.gui.window().request_redraw();

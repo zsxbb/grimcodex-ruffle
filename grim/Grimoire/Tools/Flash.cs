@@ -43,6 +43,8 @@ namespace Grimoire.Tools
         public static event FlashErrorHandler FlashError;
 
         public static event Action<int> SwfLoadProgress;
+        public static volatile int LastSwfLoadProgress;
+        public static event Action<Server[]> ServersLoaded;
 
         /// <summary>
         /// Sends the specified packet to the server.
@@ -347,7 +349,7 @@ namespace Grimoire.Tools
                 server["sIP"] = "127.0.0.1";
                 server["iPort"] = Proxy.Instance.ListenerPort;
             }
-            BotManager.Instance.OnServersLoaded(array);
+            NotifyServersLoaded(array);
             return packet.ToString(Newtonsoft.Json.Formatting.None);
         }
 
@@ -384,8 +386,19 @@ namespace Grimoire.Tools
                     Port = int.Parse(xmlElement2.Attributes["iPort"].Value)
                 };
             }
-            BotManager.Instance.OnServersLoaded(array);
+            NotifyServersLoaded(array);
             return xmlDocument.OuterXml;
+        }
+
+        private static void NotifyServersLoaded(Server[] array)
+        {
+            if (array == null || array.Length == 0)
+                return;
+
+            try { ServersLoaded?.Invoke(array); } catch { }
+
+            try { BotManager.Instance.OnServersLoaded(array); } catch { }
+            try { PacketInterceptor.Instance.OnServersLoaded(array); } catch { }
         }
 
         public static object FromFlashXml(XElement el)
@@ -450,10 +463,14 @@ namespace Grimoire.Tools
                     break;
 
                 case "progress":
-                    SwfLoadProgress?.Invoke(int.Parse(args[0].ToString()));
-                    if (args[0].ToString() == "100")
+                    if (int.TryParse(args[0]?.ToString(), out int pct))
                     {
-                        Flash.Call("SetTitle", $"GrimCodex Ruffle {Program.Version}");
+                        LastSwfLoadProgress = pct;
+                        SwfLoadProgress?.Invoke(pct);
+                        if (pct >= 100)
+                        {
+                            Flash.Call("SetTitle", $"GrimCodex Ruffle {Program.Version}");
+                        }
                     }
                     break;
 
@@ -472,18 +489,17 @@ namespace Grimoire.Tools
                         array[i] = new Server
                         {
                             IsChatRestricted = server.GetValue("iChat")?.ToString() == "0",
-                            PlayerCount = int.Parse(server.GetValue("iCount")?.ToString()),
+                            PlayerCount = int.TryParse(server.GetValue("iCount")?.ToString(), out int cnt) ? cnt : 0,
                             IsMemberOnly = server.GetValue("bUpg")?.ToString() == "1",
                             IsOnline = server.GetValue("bOnline")?.ToString() == "1",
                             Name = server.GetValue("sName")?.ToString(),
-                            Port = int.Parse(server.GetValue("iPort")?.ToString()),
+                            Port = int.TryParse(server.GetValue("iPort")?.ToString(), out int prt) ? prt : 5588,
                             Ip = server.GetValue("sIP")?.ToString()
                         };
                         server["sIP"] = server["sIP"];
                         server["iPort"] = server["iPort"].ToString();
                     }
-                    BotManager.Instance.OnServersLoaded(array);
-                    PacketInterceptor.Instance.OnServersLoaded(array);
+                    NotifyServersLoaded(array);
                     break;
 
                 case "packetFromClient":
@@ -774,6 +790,8 @@ namespace Grimoire.Tools
 
                         AuraManager.SelfAura.Update();
                         AuraManager.resetMonsterAura();
+                        CodexSkillForm.NotifyAreaChanged();
+                        CodexEnrageForm.NotifyAreaChanged();
                         break;
 
                     case "clearAuras":
@@ -802,7 +820,7 @@ namespace Grimoire.Tools
                         {
                             if (World.AvailableMonsters(false).Any(x => x.MonMapID == MonID))
                             {
-								delayedTask(50);
+                                _ = delayedTask(50);
                                 // OptionsManager.SetProvokeMonsters();
                                 // LogForm.Instance.AppendDebug($"Provoked id={MonID} on its respawn");
                             }

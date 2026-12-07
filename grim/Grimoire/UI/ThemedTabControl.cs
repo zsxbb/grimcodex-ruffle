@@ -86,6 +86,7 @@ namespace Grimoire.UI
             try
             {
                 TabPage selected = this.SelectedTab;
+                bool anyChanged = false;
                 for (int i = 0; i < this.TabPages.Count; i++)
                 {
                     TabPage page = this.TabPages[i];
@@ -93,11 +94,11 @@ namespace Grimoire.UI
                     if (page.Visible != isSelected)
                     {
                         page.Visible = isSelected;
+                        anyChanged = true;
                     }
                 }
-                if (selected != null)
+                if (selected != null && anyChanged)
                 {
-                    selected.BringToFront();
                     selected.Invalidate(true);
                 }
             }
