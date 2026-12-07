@@ -1,5 +1,13 @@
 # GrimCodex Ruffle
 
+[![Release](https://img.shields.io/github/v/release/zsxbb/grimcodex-ruffle?style=flat-square&logo=github&label=Release&color=3b82f6)](https://github.com/zsxbb/grimcodex-ruffle/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/zsxbb/grimcodex-ruffle/total?style=flat-square&logo=github&label=Downloads&color=10b981)](https://github.com/zsxbb/grimcodex-ruffle/releases)
+![Platform](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)
+![Engine](https://img.shields.io/badge/Engine-Ruffle%20(Rust)-CE422B?style=flat-square&logo=rust&logoColor=white)
+![Client](https://img.shields.io/badge/Client-.NET%204.7.2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![Graphics](https://img.shields.io/badge/Graphics-DX12%20%7C%20Vulkan-6366f1?style=flat-square)
+[![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=flat-square)](engine/LICENSE)
+
 Desktop client for AQW built on **Grimoire Li x CODEX** and the **Ruffle** engine (Rust x64, DirectX 12 / Vulkan) — no Adobe Flash Player or ActiveX required.
 
 ## Overview
