@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -12,11 +14,66 @@ namespace Grimoire.UI
 {
 	public partial class AboutForm : GrimDarkForm
 	{
+		private const string CodexReleasesUrl = "https://github.com/zsxbb/grimcodex-ruffle/releases";
+		private const string RuffleGithubUrl = "https://github.com/ruffle-rs/ruffle";
+		private Image _tintedGithubIcon;
+
 		public AboutForm()
 		{
 			InitializeComponent();
 			this.appName.Text = $"GrimCodex Ruffle v{CodexBankManager.CURRENT_APP_VERSION}";
 			this.lblVersion.Text = $"v{CodexBankManager.CURRENT_APP_VERSION} ({Program.ReleaseDate})";
+			ApplyVisibleGithubIcons();
+		}
+
+		protected override void OnVisibleChanged(EventArgs e)
+		{
+			base.OnVisibleChanged(e);
+			if (Visible)
+				ApplyVisibleGithubIcons();
+		}
+
+		private void ApplyVisibleGithubIcons()
+		{
+			try
+			{
+				Color tint = UISkinManager.TextColor;
+				_tintedGithubIcon?.Dispose();
+				_tintedGithubIcon = TintIcon(global::Properties.Resources.GitHub, tint);
+				if (_tintedGithubIcon != null)
+				{
+					pbCodexGithub.Image = _tintedGithubIcon;
+					pbRuffleGithub.Image = _tintedGithubIcon;
+					pbsatanGithub.Image = _tintedGithubIcon;
+					pbCatGithub.Image = _tintedGithubIcon;
+				}
+			}
+			catch { }
+		}
+
+		private static Bitmap TintIcon(Image source, Color color)
+		{
+			if (source == null) return null;
+			var bmp = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+			using (var g = Graphics.FromImage(bmp))
+			using (var ia = new ImageAttributes())
+			{
+				float r = color.R / 255f;
+				float gr = color.G / 255f;
+				float b = color.B / 255f;
+				var cm = new ColorMatrix(new float[][]
+				{
+					new float[] { 0, 0, 0, 0, 0 },
+					new float[] { 0, 0, 0, 0, 0 },
+					new float[] { 0, 0, 0, 0, 0 },
+					new float[] { 0, 0, 0, 1, 0 },
+					new float[] { r, gr, b, 0, 1 }
+				});
+				ia.SetColorMatrix(cm);
+				g.DrawImage(source, new Rectangle(0, 0, bmp.Width, bmp.Height),
+					0, 0, source.Width, source.Height, GraphicsUnit.Pixel, ia);
+			}
+			return bmp;
 		}
 
 		private void AboutForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -50,6 +107,26 @@ namespace Grimoire.UI
 		private void lblBuyCoffee_Click(object sender, EventArgs e)
 		{
 			Process.Start("https://sociabuzz.com/sxbb/tribe");
+		}
+
+		private void pbCodexGithub_Click(object sender, EventArgs e)
+		{
+			Process.Start(CodexReleasesUrl);
+		}
+
+		private void lblCodexGithub_Click(object sender, EventArgs e)
+		{
+			Process.Start(CodexReleasesUrl);
+		}
+
+		private void pbRuffleGithub_Click(object sender, EventArgs e)
+		{
+			Process.Start(RuffleGithubUrl);
+		}
+
+		private void lblRuffleGithub_Click(object sender, EventArgs e)
+		{
+			Process.Start(RuffleGithubUrl);
 		}
 
 		private void pbCatGithub_Click(object sender, EventArgs e)

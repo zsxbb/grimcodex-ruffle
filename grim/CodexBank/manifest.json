@@ -1,10 +1,10 @@
 {
-  "app_version":  "1.1.8",
+  "app_version":  "1.1.9",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.8\n- Top Bar & Window Controls Fix: Resolved an issue where the top menu bar and minimize/maximize/close buttons could become unclickable after long sessions while the game remained responsive (fixed leaked AttachThreadInput, auto-released stuck embedded mouse capture, and removed legacy WM_NCHITTEST interference).\n- Bot Manager High-DPI Fix (Misc 2 & Bots): Fixed High-DPI AnchorLayout corruption where the Save/Load panel overlapped Packet Spammer, Bot Delay overlapped Special handlers, and Bots tab summary labels shifted to the top; also eliminated the 1px dark anti-aliasing seam on Codex groupboxes.\n- Toolbar Toggle Polish: Converted Auto Attack into a Codex pill slider toggle and aligned both Start Bot and Auto Attack sliders to match the exact vertical height of the adjacent toolbar boxes.",
+  "changelog": "GrimCodex Ruffle v1.1.9\n- Auto-Updating /join Autocomplete Locations: Added weekly Saturday (13:00 WIB) AQW Wiki incremental sync, lightweight ETag background download on the client, and zero-restart hot-reload in the Ruffle engine (plus latest map additions).\n- Always-On Options Without Starting: Enabled 'Enable options without starting' by default on startup and kept it active across bot stops and .gbot loads, backed by a thread-safe OptionsManager loop that waits cleanly for login.\n- Super Lag Killer Live HUD Overlay: Upgraded the Super Lag Killer screen into an interactive live HUD (player, class, map/cell, HP/MP, target, and tracked inventory/temp items) that pauses automatically while minimized.\n- Top Menu & About Polish: Added auto-close hover behavior and active status indicators for Codex menu tools, plus redesigned the About dialog with theme-tinted icons and updated links.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

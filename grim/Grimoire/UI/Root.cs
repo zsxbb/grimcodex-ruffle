@@ -83,6 +83,9 @@ namespace Grimoire.UI
         private SuperLagKillerOverlay _superLagKillerOverlay;
         private volatile bool _isWindowMinimized;
         private volatile bool _isLowResourceActive;
+        private System.Windows.Forms.Timer _menuAutoCloseTimer;
+        private ToolStripMenuItem _activeMenuDropDownItem;
+        private int _menuOutsideStartTick;
 
         public static Root Instance
         {
@@ -125,6 +128,7 @@ namespace Grimoire.UI
             this.BackColor = UISkinManager.BaseColor;
             InitializeComponent();
             Instance = this;
+            InitializeMenuHoverAutoClose();
             this.Text = title;
             this.SuspendLayout();
             try
@@ -200,12 +204,14 @@ namespace Grimoire.UI
         {
             base.OnResize(e);
             _isWindowMinimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
+            _superLagKillerOverlay?.SetWindowPaused(_isWindowMinimized);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
             _isWindowMinimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
+            _superLagKillerOverlay?.SetWindowPaused(_isWindowMinimized);
         }
 
         public void LayoutToolbarControls()
@@ -307,6 +313,9 @@ namespace Grimoire.UI
                 InitFlashMovie(ClientConfig.GetValue(ClientConfig.C_FLASH));
                 Hotkeys.Instance.LoadHotkeys();
                 LoadPlugins();
+                enableOptionsToolStripMenuItem.Checked = true;
+                botManager.chkEnableSettings.Checked = true;
+                OptionsManager.Start();
             }));
             //auraClearer();
 
@@ -360,6 +369,11 @@ namespace Grimoire.UI
                                 }));
                             }
                         }
+                    }
+                    catch { }
+                    try
+                    {
+                        await CodexBankManager.Instance.SyncLocationsCsvAsync();
                     }
                     catch { }
                     await Task.Delay(TimeSpan.FromMinutes(30));
@@ -792,9 +806,18 @@ namespace Grimoire.UI
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && components != null)
+            if (disposing)
             {
-                components.Dispose();
+                if (_menuAutoCloseTimer != null)
+                {
+                    _menuAutoCloseTimer.Stop();
+                    _menuAutoCloseTimer.Dispose();
+                    _menuAutoCloseTimer = null;
+                }
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -1875,6 +1898,7 @@ namespace Grimoire.UI
                     gameContainer.Controls.Add(_superLagKillerOverlay);
                 }
 
+                _superLagKillerOverlay.SetWindowPaused(_isWindowMinimized);
                 _superLagKillerOverlay.Activate();
             }
             else
@@ -1907,7 +1931,12 @@ namespace Grimoire.UI
 
         private void enableOptionsToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            botManager.chkEnableSettings.Checked = enableOptionsToolStripMenuItem.Checked;
+            bool check = enableOptionsToolStripMenuItem.Checked;
+            botManager.chkEnableSettings.Checked = check;
+            if (check)
+                OptionsManager.Start();
+            else
+                OptionsManager.Stop();
         }
 
         private void walkspeedToolStripMenuItem_Click(object sender, EventArgs e)
@@ -2485,6 +2514,148 @@ namespace Grimoire.UI
                 this.splitContainer1.Visible = true;
                 this.Height += this.splitContainer1.Height;
             }
+        }
+
+        private void InitializeMenuHoverAutoClose()
+        {
+            _menuAutoCloseTimer = new System.Windows.Forms.Timer();
+            _menuAutoCloseTimer.Interval = 50;
+            _menuAutoCloseTimer.Tick += MenuAutoCloseTimer_Tick;
+
+            if (codexStrip != null)
+            {
+                codexStrip.DropDownOpening += codexStrip_DropDownOpening;
+            }
+
+            if (darkMenuStrip1 != null)
+            {
+                foreach (ToolStripItem item in darkMenuStrip1.Items)
+                {
+                    if (item is ToolStripMenuItem menuItem)
+                    {
+                        menuItem.DropDownOpened += TopMenu_DropDownOpened;
+                        menuItem.DropDownClosed += TopMenu_DropDownClosed;
+                    }
+                }
+            }
+        }
+
+        private void TopMenu_DropDownOpened(object sender, EventArgs e)
+        {
+            if (sender is ToolStripMenuItem menuItem)
+            {
+                _activeMenuDropDownItem = menuItem;
+                _menuOutsideStartTick = 0;
+                _menuAutoCloseTimer?.Start();
+            }
+        }
+
+        private void TopMenu_DropDownClosed(object sender, EventArgs e)
+        {
+            if (ReferenceEquals(_activeMenuDropDownItem, sender))
+            {
+                _activeMenuDropDownItem = null;
+                _menuOutsideStartTick = 0;
+                _menuAutoCloseTimer?.Stop();
+                darkMenuStrip1?.Invalidate();
+            }
+        }
+
+        private static bool IsCursorInsideDropDownTree(ToolStripDropDown dropDown, Point cursorScreen)
+        {
+            if (dropDown == null || !dropDown.Visible)
+                return false;
+
+            Rectangle bounds = dropDown.Bounds;
+            bounds.Inflate(6, 6);
+            if (bounds.Contains(cursorScreen))
+                return true;
+
+            foreach (ToolStripItem subItem in dropDown.Items)
+            {
+                if (subItem is ToolStripMenuItem subMenu && subMenu.HasDropDownItems && subMenu.DropDown.Visible)
+                {
+                    if (IsCursorInsideDropDownTree(subMenu.DropDown, cursorScreen))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void MenuAutoCloseTimer_Tick(object sender, EventArgs e)
+        {
+            ToolStripMenuItem active = _activeMenuDropDownItem;
+            if (active == null || active.DropDown == null || !active.DropDown.Visible)
+            {
+                _activeMenuDropDownItem = null;
+                _menuOutsideStartTick = 0;
+                _menuAutoCloseTimer?.Stop();
+                return;
+            }
+
+            // Keep open while user is typing in Walkspeed textbox or interacting with Change Server combobox
+            if ((toolStripTextBox1 != null && toolStripTextBox1.Focused) ||
+                (changeServerList != null && (changeServerList.Focused || changeServerList.DroppedDown)))
+            {
+                _menuOutsideStartTick = 0;
+                return;
+            }
+
+            Point cursor = Cursor.Position;
+            bool insideMenuHeader = false;
+            if (darkMenuStrip1 != null && darkMenuStrip1.IsHandleCreated && !darkMenuStrip1.IsDisposed)
+            {
+                Rectangle headerScreenRect = darkMenuStrip1.RectangleToScreen(active.Bounds);
+                headerScreenRect.Inflate(6, 6);
+                insideMenuHeader = headerScreenRect.Contains(cursor);
+            }
+
+            bool insideDropDown = IsCursorInsideDropDownTree(active.DropDown, cursor);
+            if (insideMenuHeader || insideDropDown)
+            {
+                _menuOutsideStartTick = 0;
+                return;
+            }
+
+            int now = Environment.TickCount;
+            if (_menuOutsideStartTick == 0)
+            {
+                _menuOutsideStartTick = now;
+                return;
+            }
+
+            if (unchecked(now - _menuOutsideStartTick) >= 160)
+            {
+                _menuOutsideStartTick = 0;
+                _menuAutoCloseTimer?.Stop();
+                active.DropDown.Close(ToolStripDropDownCloseReason.AppClicked);
+                darkMenuStrip1?.Invalidate();
+            }
+        }
+
+        public void UpdateCodexMenuChecks()
+        {
+            if (IsDisposed)
+                return;
+
+            if (voiceChatMenuItem != null)
+                voiceChatMenuItem.Checked = VoiceChatManager.Instance.voiceEnabled || VoiceChatManager.Instance.isRunning;
+            if (skillMomentMenuItem != null)
+                skillMomentMenuItem.Checked = CodexSkillForm.IsActive;
+            if (loopEnrageMenuItem != null)
+                loopEnrageMenuItem.Checked = CodexEnrageForm.IsActive;
+            if (bypassMapMenuItem != null)
+                bypassMapMenuItem.Checked = BypassMapForm.IsActive;
+            if (questPinnerMenuItem != null)
+                questPinnerMenuItem.Checked = QuestPinnerForm.IsActive;
+            if (alchemistMenuItem != null)
+                alchemistMenuItem.Checked = AlchemistForm.IsActive;
+        }
+
+        private void codexStrip_DropDownOpening(object sender, EventArgs e)
+        {
+            UpdateCodexMenuChecks();
         }
 
         private void maidStrip_Click(object sender, EventArgs e)

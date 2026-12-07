@@ -108,11 +108,16 @@ namespace Grimoire.Tools
 
         public const string MANIFEST_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/manifest.json";
         public const string RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/";
-        public const string CURRENT_APP_VERSION = "1.1.8";
+        public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
+        public const string CURRENT_APP_VERSION = "1.1.9";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
         public string LocalEnginePath => Path.Combine(Application.StartupPath, "runtime", "grimcodex_engine.dll");
+
+        public string LocalLocationsCsvPath => Path.Combine(Application.StartupPath, "data", "locations_mapnames.csv");
+
+        private string LocalLocationsEtagPath => Path.Combine(Application.StartupPath, "data", "locations_mapnames.etag");
 
         public bool NeedsEngineUpdate(CodexManifest manifest)
         {
@@ -174,6 +179,124 @@ namespace Grimoire.Tools
                 }
 
                 return manifest;
+            }
+        }
+
+        /// <summary>
+        /// Incrementally syncs data/locations_mapnames.csv from GitHub using ETag conditional GET.
+        /// Returns true if the local CSV was created or updated.
+        /// </summary>
+        public async Task<bool> SyncLocationsCsvAsync()
+        {
+            string targetPath = LocalLocationsCsvPath;
+            string etagPath = LocalLocationsEtagPath;
+            string tempPath = targetPath + ".tmp";
+
+            try
+            {
+                using (HttpClient client = CreateHttpClient())
+                using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, LOCATIONS_CSV_URL))
+                {
+                    if (File.Exists(targetPath) && File.Exists(etagPath))
+                    {
+                        string savedEtag = File.ReadAllText(etagPath).Trim();
+                        if (!string.IsNullOrEmpty(savedEtag))
+                        {
+                            request.Headers.TryAddWithoutValidation("If-None-Match", savedEtag);
+                        }
+                    }
+
+                    using (HttpResponseMessage response = await client.SendAsync(request))
+                    {
+                        if (response.StatusCode == HttpStatusCode.NotModified)
+                        {
+                            return false;
+                        }
+
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            return false;
+                        }
+
+                        byte[] data = await response.Content.ReadAsByteArrayAsync();
+                        if (data == null || data.Length < 1024)
+                        {
+                            return false;
+                        }
+
+                        string text = Encoding.UTF8.GetString(data).TrimStart('\uFEFF');
+                        if (!text.StartsWith("map_names", StringComparison.OrdinalIgnoreCase) ||
+                            text.IndexOf("/join ", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            return false;
+                        }
+
+                        int lineCount = 0;
+                        foreach (char ch in text)
+                        {
+                            if (ch == '\n') lineCount++;
+                        }
+                        if (lineCount < 100)
+                        {
+                            return false;
+                        }
+
+                        string dataDir = Path.GetDirectoryName(targetPath);
+                        if (!string.IsNullOrEmpty(dataDir) && !Directory.Exists(dataDir))
+                        {
+                            Directory.CreateDirectory(dataDir);
+                        }
+
+                        string newHash = ComputeBytesSha256(data);
+                        bool contentChanged = !File.Exists(targetPath) ||
+                            !string.Equals(ComputeSha256(targetPath), newHash, StringComparison.OrdinalIgnoreCase);
+
+                        if (contentChanged)
+                        {
+                            File.WriteAllBytes(tempPath, data);
+                            if (File.Exists(targetPath))
+                            {
+                                File.Delete(targetPath);
+                            }
+                            File.Move(tempPath, targetPath);
+                        }
+
+                        string responseEtag = response.Headers.ETag != null ? response.Headers.ETag.ToString() : null;
+                        if (!string.IsNullOrEmpty(responseEtag))
+                        {
+                            File.WriteAllText(etagPath, responseEtag);
+                        }
+
+                        return contentChanged;
+                    }
+                }
+            }
+            catch
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                return false;
+            }
+        }
+
+        private string ComputeBytesSha256(byte[] bytes)
+        {
+            if (bytes == null) return string.Empty;
+            try
+            {
+                using (SHA256 sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(bytes);
+                    StringBuilder sb = new StringBuilder(hash.Length * 2);
+                    foreach (byte b in hash)
+                    {
+                        sb.Append(b.ToString("X2"));
+                    }
+                    return sb.ToString();
+                }
+            }
+            catch
+            {
+                return string.Empty;
             }
         }
 

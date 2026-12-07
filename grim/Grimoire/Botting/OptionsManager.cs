@@ -5,6 +5,7 @@ using Grimoire.Tools;
 using Grimoire.UI;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Timers;
 
@@ -64,7 +65,16 @@ namespace Grimoire.Botting
             set;
         }
 
+        private static readonly object _loopLock = new object();
+        private static CancellationTokenSource _loopCts;
+
         public static bool ProvokeMonsters
+        {
+            get;
+            set;
+        }
+
+        public static bool RespawnProvokeEnabled
         {
             get;
             set;
@@ -178,50 +188,107 @@ namespace Grimoire.Botting
 
         public static void Start()
         {
-            if (!IsRunning)
+            CancellationTokenSource cts;
+            lock (_loopLock)
             {
-                _ = ApplySettings();
+                if (_isRunning && _loopCts != null && !_loopCts.IsCancellationRequested)
+                    return;
+
+                if (_loopCts != null)
+                {
+                    try { _loopCts.Cancel(); } catch { }
+                }
+
+                _loopCts = new CancellationTokenSource();
+                cts = _loopCts;
+                _isRunning = true;
             }
+
+            StateChanged?.Invoke(true);
+            _ = Task.Run(() => ApplySettings(cts));
         }
 
         public static void Stop()
         {
-            IsRunning = false;
+            bool changed = false;
+            lock (_loopLock)
+            {
+                if (_isRunning)
+                {
+                    _isRunning = false;
+                    changed = true;
+                }
+                if (_loopCts != null)
+                {
+                    try { _loopCts.Cancel(); } catch { }
+                    _loopCts = null;
+                }
+            }
+
+            if (changed)
+                StateChanged?.Invoke(false);
         }
 
         public static bool RespawnProvoke => IsRunning &&
-            BotManager.Instance.chkRespawnProvoke.Checked &&
+            RespawnProvokeEnabled &&
             BotData.notBusy && Player.IsAlive;
 
-        private static async Task ApplySettings()
+        private static async Task ApplySettings(CancellationTokenSource cts)
         {
-            IsRunning = true;
-            int timer = 0;
-            BotData.BotState = BotData.State.Combat;
-            while (IsRunning && Player.IsLoggedIn)
+            CancellationToken ct = cts.Token;
+            try
             {
-                /*if (!Player.IsLoggedIn)
+                int timer = 0;
+                BotData.BotState = BotData.State.Combat;
+                while (!ct.IsCancellationRequested && IsRunning)
                 {
-                    return;
-                }*/ //Commented due to redundant
-                bool flagprovoke = ProvokeMonsters && BotData.notBusy && Player.IsAlive
-                                   && !BotManager.Instance.chkRespawnProvoke.Checked;
-                if (flagprovoke)
-                    SetProvokeMonsters();
-                await Task.Delay(millisecondsDelay: Timer);
-                timer += Timer;
-                if (!IsRunning || timer < 2000)
-                    continue;
-                timer = 0;
-                if (EnemyMagnet && Player.IsAlive)
-                    SetEnemyMagnet();
-                if (SkipCutscenes)
-                    SetSkipCutscenes();
-                if (HidePlayers)
-                    DestroyPlayers();
-                SetLagKiller(LagKiller);
+                    if (!Player.IsLoggedIn)
+                    {
+                        await Task.Delay(1000, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    bool flagprovoke = ProvokeMonsters && BotData.notBusy && Player.IsAlive
+                                       && !RespawnProvokeEnabled;
+                    if (flagprovoke)
+                        SetProvokeMonsters();
+
+                    int delay = Math.Max(100, Timer);
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    timer += delay;
+                    if (ct.IsCancellationRequested || !IsRunning || timer < 2000)
+                        continue;
+                    timer = 0;
+                    if (EnemyMagnet && Player.IsAlive)
+                        SetEnemyMagnet();
+                    if (SkipCutscenes)
+                        SetSkipCutscenes();
+                    if (HidePlayers)
+                        DestroyPlayers();
+                    SetLagKiller(LagKiller);
+                }
             }
-            //IsRunning = false; //To ensure it can be started again after disconnected
+            catch (OperationCanceledException) { }
+            catch { }
+            finally
+            {
+                bool notifyStopped = false;
+                lock (_loopLock)
+                {
+                    if (ReferenceEquals(_loopCts, cts))
+                    {
+                        _loopCts = null;
+                        if (_isRunning)
+                        {
+                            _isRunning = false;
+                            notifyStopped = true;
+                        }
+                    }
+                }
+                if (notifyStopped)
+                    StateChanged?.Invoke(false);
+                try { cts.Dispose(); } catch { }
+            }
         }
 
         private static IJsonMessageHandler HandlerDisableAnimations

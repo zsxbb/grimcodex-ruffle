@@ -15,6 +15,8 @@ namespace Grimoire.UI
     {
         public static QuestPinnerForm Instance { get; } = new QuestPinnerForm();
 
+        public static bool IsActive { get; private set; }
+
         private readonly string filePath = Path.Combine(Application.StartupPath, "PinnedQuests.json");
 
         private List<PinnedQuest> pinnedQuests = new List<PinnedQuest>();
@@ -336,6 +338,7 @@ namespace Grimoire.UI
                 }
 
                 _isAutoTurnInActive = true;
+                IsActive = true;
                 btnAutoTurnIn.Text = "Off Turn In Selected";
                 btnAutoTurnIn.Checked = true;
                 _autoTurnInTimer.Start();
@@ -349,6 +352,7 @@ namespace Grimoire.UI
         private void StopAutoTurnIn()
         {
             _isAutoTurnInActive = false;
+            IsActive = false;
             _autoTurnInTimer?.Stop();
             _autoTurnInQuestIds.Clear();
             if (btnAutoTurnIn != null)

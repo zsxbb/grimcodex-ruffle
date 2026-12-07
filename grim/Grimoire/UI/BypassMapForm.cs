@@ -13,6 +13,8 @@ namespace Grimoire.UI
     {
         public static BypassMapForm Instance { get; } = new BypassMapForm();
 
+        public static bool IsActive { get; set; }
+
         private BypassMapForm()
         {
             InitializeComponent();
@@ -43,6 +45,7 @@ namespace Grimoire.UI
                 string ambatu = Flash.GetGameObject(sekai + key).Replace("\"", "");
                 Flash.SetGameObject(sekai + key, new String('Z', ambatu.Length));
             }
+            IsActive = true;
             MessageBox.Show(
                 "All MAP and STORYLINES have been bypassed.\n* Storylines Unlocked\n* Monsters are now visible\n\nNote: This is client-side only. If you want to restore your account's original progress, please relog.", 
                 "Success",

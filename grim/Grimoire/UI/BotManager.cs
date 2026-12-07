@@ -268,6 +268,7 @@ namespace Grimoire.UI
             _statementCommands = JsonConvert.DeserializeObject<List<StatementCommand>>(Resources.statementcmds, _serializerSettings);
             _defaultControlText = JsonConvert.DeserializeObject<Dictionary<string, string>>(Resources.defaulttext, _serializerSettings);
             OptionsManager.StateChanged += OnOptionsStateChanged;
+            chkEnableSettings.Checked = OptionsManager.IsRunning;
             Config c = Config.Load(Application.StartupPath + "\\config.cfg");
             string font = c.Get("font");
             //float fontSize = float.Parse(Config.Load(Application.StartupPath + "\\config.cfg").Get("fontSize") ?? "8.25", System.Globalization.CultureInfo.InvariantCulture.NumberFormat);
@@ -1518,7 +1519,6 @@ namespace Grimoire.UI
                 {
                     ApplyConfiguration(config);
                     GetAllCommands<CmdLabel>(lbLabels);
-                    OptionsManager.Stop();
                 }
             }
         }
@@ -1794,7 +1794,6 @@ namespace Grimoire.UI
                     return;
                 }
                 ApplyConfiguration(config);
-                OptionsManager.Stop();
             }
             lblCommands.Text = $"Number of{Environment.NewLine}Commands: {lstCommands.Items.Count}";
             lblSkills.Text = $"Skills: {lstSkills.Items.Count}";
@@ -3723,7 +3722,8 @@ namespace Grimoire.UI
 
         private async void chkEnableSettings_CheckedChanged(object sender, EventArgs e)
         {
-            Root.Instance.enableOptionsToolStripMenuItem.Checked = chkEnableSettings.Checked;
+            if (Root.Instance != null && Root.Instance.enableOptionsToolStripMenuItem != null)
+                Root.Instance.enableOptionsToolStripMenuItem.Checked = chkEnableSettings.Checked;
             tbFollowPlayer2.Enabled = !chkEnableSettings.Checked;
             chkFollowOnly.Enabled = !chkEnableSettings.Checked;
             await setFollowHandler();
@@ -3936,6 +3936,7 @@ namespace Grimoire.UI
 
         private void chkRespawnProvoke_CheckedChanged(object sender, EventArgs e)
         {
+            OptionsManager.RespawnProvokeEnabled = chkRespawnProvoke.Checked;
             BotData.BotState = BotData.State.Combat;
         }
 

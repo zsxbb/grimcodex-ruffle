@@ -16,6 +16,8 @@ namespace Grimoire.UI
     {
         public static AlchemistForm Instance { get; } = new AlchemistForm();
 
+        public static bool IsActive { get; private set; }
+
         private const string SearchPlaceholder = "Search...";
         private CancellationTokenSource _cts;
         private bool _isBrewing = false;
@@ -426,6 +428,7 @@ namespace Grimoire.UI
             }
 
             _isBrewing = true;
+            IsActive = true;
             btnStartStop.Text = "STOP BREWING";
             btnStartStop.ForeColor = Color.FromArgb(255, 120, 120);
             txtSearch.Enabled = false;
@@ -695,6 +698,7 @@ namespace Grimoire.UI
                 SafeInvoke(() =>
                 {
                     _isBrewing = false;
+                    IsActive = false;
                     btnStartStop.Text = "START BREWING";
                     btnStartStop.ForeColor = Color.FromArgb(220, 220, 220);
                     txtSearch.Enabled = true;

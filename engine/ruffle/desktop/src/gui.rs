@@ -307,39 +307,4 @@ fn draw_low_resource_overlay(egui_ctx: &egui::Context) {
         Id::new("grimcodex_super_lag_killer"),
     ));
     painter.rect_filled(screen, CornerRadius::ZERO, Color32::from_rgb(16, 18, 24));
-
-    let center = screen.center();
-    let card_w = 340.0_f32.min((screen.width() - 24.0).max(180.0));
-    let card_h = 78.0_f32;
-    let card = Rect::from_center_size(center, vec2(card_w, card_h));
-
-    painter.rect_filled(card, CornerRadius::same(8), Color32::from_rgb(24, 27, 36));
-    painter.rect_stroke(
-        card,
-        CornerRadius::same(8),
-        Stroke::new(1.0, Color32::from_rgb(54, 61, 78)),
-        StrokeKind::Inside,
-    );
-
-    let title = painter.layout_no_wrap(
-        "Super Lag Killer".to_string(),
-        FontId::proportional(15.0),
-        Color32::from_rgb(96, 165, 250),
-    );
-    let sub = painter.layout_no_wrap(
-        "Chill! your ingame still running with CODEX.".to_string(),
-        FontId::proportional(12.0),
-        Color32::from_rgb(225, 229, 238),
-    );
-
-    painter.galley(
-        pos2(center.x - title.size().x * 0.5, card.top() + 17.0),
-        title,
-        Color32::from_rgb(96, 165, 250),
-    );
-    painter.galley(
-        pos2(center.x - sub.size().x * 0.5, card.top() + 44.0),
-        sub,
-        Color32::from_rgb(225, 229, 238),
-    );
 }

@@ -443,6 +443,7 @@ namespace Grimoire.Tools
                             PacketTamperer.EnableSfcDebug();
                             break;
                         case "OnConnectionLost":
+                            BypassMapForm.IsActive = false;
                             Root.Instance.LoadCharSelect();
                             break;
                     }

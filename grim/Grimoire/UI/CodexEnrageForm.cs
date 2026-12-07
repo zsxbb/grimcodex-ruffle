@@ -15,6 +15,8 @@ namespace Grimoire.UI
     {
         public static CodexEnrageForm Instance { get; } = new CodexEnrageForm();
 
+        public static bool IsActive { get; private set; }
+
         private const string TauntSkill = "5";
         private const string TargetAura = "Focus";
         private const double TriggerSeconds = 5.0;
@@ -55,6 +57,7 @@ namespace Grimoire.UI
 
         private void chkEnableLoopEnrage_CheckedChanged(object sender, EventArgs e)
         {
+            IsActive = chkEnableLoopEnrage.Checked;
             Flash.FlashCall2 -= LoopTauntPacketHandler;
             if (chkEnableLoopEnrage.Checked)
             {

@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Grimoire.Game;
+using Grimoire.Game.Data;
 using Grimoire.Tools;
 
 namespace Grimoire.UI
@@ -32,9 +35,62 @@ namespace Grimoire.UI
             public int TargetHpMax;
         }
 
+        private sealed class TrackedItem : IEquatable<TrackedItem>
+        {
+            public int Id;
+            public string Name;
+            public int Quantity;
+            public int MaxStack;
+            public bool IsTemp;
+            public bool IsEquipped;
+            public string Category;
+
+            public bool Equals(TrackedItem other)
+            {
+                if (other == null) return false;
+                return Id == other.Id
+                    && Quantity == other.Quantity
+                    && MaxStack == other.MaxStack
+                    && IsTemp == other.IsTemp
+                    && IsEquipped == other.IsEquipped
+                    && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            }
+        }
+
+        private sealed class SmoothItemListBox : ListBox
+        {
+            public SmoothItemListBox()
+            {
+                DoubleBuffered = true;
+            }
+        }
+
+        private const string SearchPlaceholder = "Search inventory or temp item...";
+
         private volatile HudSnapshot _snapshot = new HudSnapshot();
+        private volatile List<TrackedItem> _allItems = new List<TrackedItem>();
+        private List<TrackedItem> _displayedItems = new List<TrackedItem>();
         private CancellationTokenSource _pollCts;
+        private readonly SemaphoreSlim _wakeSignal = new SemaphoreSlim(0, 1);
+        private volatile bool _pausedByWindow;
+        private volatile bool _inventoryFetchRequested;
+
         private readonly Button _btnDisable;
+        private readonly Panel _searchHost;
+        private readonly TextBox _txtSearch;
+        private readonly Button _btnClearSearch;
+        private readonly SmoothItemListBox _lstItems;
+
+        private bool _isPlaceholderActive = true;
+        private volatile string _searchQuery = "";
+        private string _inventorySummaryText = "Idle";
+        private Rectangle _inventoryCardRect;
+        private Rectangle _searchBoxRect;
+
+        private Font _rowNameFont;
+        private Font _rowQtyFont;
+        private Font _rowTagFont;
+        private Font _searchFont;
 
         public SuperLagKillerOverlay()
         {
@@ -49,6 +105,68 @@ namespace Grimoire.UI
             Dock = DockStyle.Fill;
             BackColor = UISkinManager.BaseColor;
             Visible = false;
+
+            _searchHost = new Panel
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = UISkinManager.NormalColor,
+                Cursor = Cursors.IBeam
+            };
+
+            _txtSearch = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = UISkinManager.NormalColor,
+                ForeColor = UISkinManager.SecondaryTextColor,
+                Text = SearchPlaceholder,
+                TabStop = true
+            };
+            _txtSearch.GotFocus += TxtSearch_GotFocus;
+            _txtSearch.LostFocus += TxtSearch_LostFocus;
+            _txtSearch.TextChanged += TxtSearch_TextChanged;
+            _txtSearch.KeyDown += TxtSearch_KeyDown;
+
+            _btnClearSearch = new Button
+            {
+                Text = "×",
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+                Visible = false,
+                BackColor = UISkinManager.NormalColor,
+                ForeColor = UISkinManager.SecondaryTextColor
+            };
+            _btnClearSearch.FlatAppearance.BorderSize = 0;
+            _btnClearSearch.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
+            _btnClearSearch.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
+            _btnClearSearch.Click += (s, e) =>
+            {
+                _searchQuery = "";
+                _isPlaceholderActive = false;
+                _allItems = new List<TrackedItem>();
+                _inventoryFetchRequested = false;
+                _btnClearSearch.Visible = false;
+                _txtSearch.Text = "";
+                LayoutSearchInnerControls();
+                _txtSearch.Focus();
+                RefreshFilteredList(forceRedraw: true);
+            };
+
+            _searchHost.Controls.Add(_txtSearch);
+            _searchHost.Controls.Add(_btnClearSearch);
+            _searchHost.Click += (s, e) => _txtSearch.Focus();
+
+            _lstItems = new SmoothItemListBox
+            {
+                BorderStyle = BorderStyle.None,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                IntegralHeight = false,
+                SelectionMode = SelectionMode.One,
+                TabStop = false,
+                BackColor = CodexThemeEngine.GetCardSurfaceColor(),
+                ForeColor = UISkinManager.TextColor
+            };
+            _lstItems.DrawItem += LstItems_DrawItem;
 
             _btnDisable = new Button
             {
@@ -65,18 +183,106 @@ namespace Grimoire.UI
             _btnDisable.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
             _btnDisable.Click += (s, e) => DisableRequested?.Invoke(this, EventArgs.Empty);
 
+            Controls.Add(_searchHost);
+            Controls.Add(_lstItems);
             Controls.Add(_btnDisable);
-            Resize += (s, e) => PositionDisableButton();
+
+            Resize += (s, e) => LayoutOverlayControls();
+        }
+
+        private void TxtSearch_GotFocus(object sender, EventArgs e)
+        {
+            if (_isPlaceholderActive)
+            {
+                _isPlaceholderActive = false;
+                _txtSearch.Text = "";
+                _txtSearch.ForeColor = UISkinManager.TextColor;
+            }
+        }
+
+        private void TxtSearch_LostFocus(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(_txtSearch.Text))
+            {
+                _isPlaceholderActive = true;
+                _txtSearch.ForeColor = UISkinManager.SecondaryTextColor;
+                _txtSearch.Text = SearchPlaceholder;
+            }
+        }
+
+        private void TxtSearch_TextChanged(object sender, EventArgs e)
+        {
+            if (_isPlaceholderActive)
+                return;
+
+            string query = (_txtSearch.Text ?? "").Trim();
+            if (string.Equals(_searchQuery, query, StringComparison.Ordinal))
+                return;
+
+            bool hadQuery = !string.IsNullOrEmpty(_searchQuery);
+            _searchQuery = query;
+            _btnClearSearch.Visible = query.Length > 0;
+            LayoutSearchInnerControls();
+
+            if (query.Length == 0)
+            {
+                _allItems = new List<TrackedItem>();
+                _inventoryFetchRequested = false;
+                RefreshFilteredList(forceRedraw: true);
+                return;
+            }
+
+            if (!hadQuery || _allItems.Count == 0)
+            {
+                _inventoryFetchRequested = true;
+                SignalPollWake();
+            }
+
+            RefreshFilteredList(forceRedraw: true);
+        }
+
+        private void TxtSearch_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape && !_isPlaceholderActive && _txtSearch.Text.Length > 0)
+            {
+                _txtSearch.Text = "";
+                e.SuppressKeyPress = true;
+            }
+        }
+
+        public void SetWindowPaused(bool paused)
+        {
+            bool wasPaused = _pausedByWindow;
+            _pausedByWindow = paused;
+            if (wasPaused && !paused && Visible)
+            {
+                if (!string.IsNullOrEmpty(_searchQuery))
+                    _inventoryFetchRequested = true;
+                SignalPollWake();
+            }
+        }
+
+        private void SignalPollWake()
+        {
+            try
+            {
+                if (_wakeSignal.CurrentCount == 0)
+                    _wakeSignal.Release();
+            }
+            catch { }
         }
 
         public void Activate()
         {
             StopPolling();
             BackColor = UISkinManager.BaseColor;
-            ApplyButtonTheme();
+            ApplyControlThemes();
             Visible = true;
             BringToFront();
-            PositionDisableButton();
+            LayoutOverlayControls();
+            if (!string.IsNullOrEmpty(_searchQuery))
+                _inventoryFetchRequested = true;
+            RefreshFilteredList(forceRedraw: true);
             Invalidate();
 
             _pollCts = new CancellationTokenSource();
@@ -124,58 +330,215 @@ namespace Grimoire.UI
         private static string _hudFontFamily;
         private static string HudFontFamily => _hudFontFamily ?? (_hudFontFamily = ResolveSfProFont());
 
-        private void ApplyButtonTheme()
+        private void EnsureCachedFonts(float dpi)
+        {
+            _rowNameFont?.Dispose();
+            _rowQtyFont?.Dispose();
+            _rowTagFont?.Dispose();
+            _searchFont?.Dispose();
+
+            _rowNameFont = new Font(HudFontFamily, 8.25f, FontStyle.Regular);
+            _rowQtyFont = new Font(HudFontFamily, 8.25f, FontStyle.Bold);
+            _rowTagFont = new Font(HudFontFamily, 6.75f, FontStyle.Bold);
+            _searchFont = new Font(HudFontFamily, 8.5f, FontStyle.Regular);
+        }
+
+        private void ApplyControlThemes()
         {
             float dpi = CodexThemeEngine.GetDpiScale(this);
-            _btnDisable.BackColor = UISkinManager.NormalColor;
+            EnsureCachedFonts(dpi);
+
+            Color cardBg = CodexThemeEngine.GetCardSurfaceColor();
+            Color inputBg = UISkinManager.NormalColor;
+
+            _btnDisable.BackColor = inputBg;
             _btnDisable.ForeColor = UISkinManager.TextColor;
             _btnDisable.FlatAppearance.BorderColor = UISkinManager.BorderColor;
             _btnDisable.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
             _btnDisable.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
             _btnDisable.Font = new Font(HudFontFamily, 8.5f, FontStyle.Bold);
             _btnDisable.Size = new Size((int)Math.Round(168f * dpi), (int)Math.Round(26f * dpi));
+
+            _searchHost.BackColor = inputBg;
+            _txtSearch.BackColor = inputBg;
+            _txtSearch.ForeColor = _isPlaceholderActive ? UISkinManager.SecondaryTextColor : UISkinManager.TextColor;
+            _txtSearch.Font = _searchFont;
+
+            _btnClearSearch.BackColor = inputBg;
+            _btnClearSearch.ForeColor = UISkinManager.SecondaryTextColor;
+            _btnClearSearch.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
+            _btnClearSearch.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
+            _btnClearSearch.Font = _rowQtyFont;
+
+            _lstItems.BackColor = cardBg;
+            _lstItems.ForeColor = UISkinManager.TextColor;
+            _lstItems.ItemHeight = Math.Max(20, (int)Math.Round(22f * dpi));
         }
 
-        private void PositionDisableButton()
-        {
-            if (_btnDisable == null || _btnDisable.IsDisposed)
-                return;
-
-            float dpi = CodexThemeEngine.GetDpiScale(this);
-            int totalH = GetContentHeight(dpi);
-            int topY = Math.Max((int)Math.Round(12f * dpi), (ClientSize.Height - totalH) / 2);
-            int btnY = topY + totalH - _btnDisable.Height;
-            int btnX = (ClientSize.Width - _btnDisable.Width) / 2;
-            _btnDisable.Location = new Point(Math.Max(8, btnX), Math.Max(8, btnY));
-        }
-
-        private int GetContentHeight(float dpi)
+        private int ComputeInventoryCardHeight(float dpi)
         {
             int headerH = (int)Math.Round(20f * dpi);
             int gap = (int)Math.Round(8f * dpi);
             int playerCardH = (int)Math.Round(104f * dpi);
             int targetCardH = (int)Math.Round(70f * dpi);
+            int btnGap = (int)Math.Round(12f * dpi);
             int btnH = (int)Math.Round(26f * dpi);
-            return headerH + gap + playerCardH + gap + targetCardH + (int)Math.Round(12f * dpi) + btnH;
+            int verticalMargin = (int)Math.Round(28f * dpi);
+
+            int fixedH = headerH + gap + playerCardH + gap + targetCardH + gap + btnGap + btnH + verticalMargin;
+            int available = ClientSize.Height - fixedH;
+            int minH = (int)Math.Round(116f * dpi);
+            int maxH = (int)Math.Round(210f * dpi);
+            return Math.Max(minH, Math.Min(maxH, available));
+        }
+
+        private int GetContentHeight(float dpi, out int invCardH)
+        {
+            int headerH = (int)Math.Round(20f * dpi);
+            int gap = (int)Math.Round(8f * dpi);
+            int playerCardH = (int)Math.Round(104f * dpi);
+            int targetCardH = (int)Math.Round(70f * dpi);
+            invCardH = ComputeInventoryCardHeight(dpi);
+            int btnGap = (int)Math.Round(12f * dpi);
+            int btnH = (int)Math.Round(26f * dpi);
+            return headerH + gap + playerCardH + gap + targetCardH + gap + invCardH + btnGap + btnH;
+        }
+
+        private void LayoutOverlayControls()
+        {
+            if (_btnDisable == null || _btnDisable.IsDisposed)
+                return;
+
+            float dpi = CodexThemeEngine.GetDpiScale(this);
+            int cardW = Math.Min(ClientSize.Width - (int)Math.Round(28f * dpi), (int)Math.Round(380f * dpi));
+            if (cardW < 240) cardW = Math.Max(190, ClientSize.Width - 16);
+
+            int totalH = GetContentHeight(dpi, out int invCardH);
+            int startX = (ClientSize.Width - cardW) / 2;
+            int topY = Math.Max((int)Math.Round(10f * dpi), (ClientSize.Height - totalH) / 2);
+
+            int headerH = (int)Math.Round(20f * dpi);
+            int gap = (int)Math.Round(8f * dpi);
+            int playerCardH = (int)Math.Round(104f * dpi);
+            int targetCardH = (int)Math.Round(70f * dpi);
+
+            int invY = topY + headerH + gap + playerCardH + gap + targetCardH + gap;
+            _inventoryCardRect = new Rectangle(startX, invY, cardW, invCardH);
+
+            int pad = (int)Math.Round(11f * dpi);
+            int innerW = Math.Max(80, cardW - pad * 2);
+            int searchY = invY + (int)Math.Round(26f * dpi);
+            int searchH = (int)Math.Round(24f * dpi);
+            _searchBoxRect = new Rectangle(startX + pad, searchY, innerW, searchH);
+
+            _searchHost.SetBounds(
+                _searchBoxRect.X + 1,
+                _searchBoxRect.Y + 1,
+                Math.Max(40, _searchBoxRect.Width - 2),
+                Math.Max(16, _searchBoxRect.Height - 2));
+            LayoutSearchInnerControls();
+
+            int listY = _searchBoxRect.Bottom + (int)Math.Round(6f * dpi);
+            int listH = Math.Max(36, _inventoryCardRect.Bottom - listY - (int)Math.Round(8f * dpi));
+            _lstItems.SetBounds(startX + pad, listY, innerW, listH);
+
+            int btnY = topY + totalH - _btnDisable.Height;
+            int btnX = (ClientSize.Width - _btnDisable.Width) / 2;
+            _btnDisable.Location = new Point(Math.Max(8, btnX), Math.Max(8, btnY));
+        }
+
+        private void LayoutSearchInnerControls()
+        {
+            if (_searchHost == null || _searchHost.IsDisposed)
+                return;
+
+            float dpi = CodexThemeEngine.GetDpiScale(this);
+            int hPad = (int)Math.Round(6f * dpi);
+            int clearW = _btnClearSearch.Visible ? (int)Math.Round(20f * dpi) : 0;
+            int txtH = _txtSearch.PreferredHeight;
+            int txtY = Math.Max(1, (_searchHost.Height - txtH) / 2);
+
+            _txtSearch.SetBounds(
+                hPad,
+                txtY,
+                Math.Max(24, _searchHost.Width - hPad * 2 - clearW),
+                txtH);
+
+            if (_btnClearSearch.Visible)
+            {
+                _btnClearSearch.SetBounds(
+                    _searchHost.Width - clearW - 1,
+                    1,
+                    clearW,
+                    Math.Max(14, _searchHost.Height - 2));
+            }
         }
 
         private async Task PollLoopAsync(CancellationToken ct)
         {
+            int invTick = 0;
             while (!ct.IsCancellationRequested)
             {
+                if (_pausedByWindow)
+                {
+                    try
+                    {
+                        await _wakeSignal.WaitAsync(1000, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch { }
+                    continue;
+                }
+
                 try
                 {
                     var next = ReadSnapshot();
                     _snapshot = next;
 
+                    bool hasQuery = !string.IsNullOrEmpty(_searchQuery);
+                    bool inventoryUpdated = false;
+
+                    if (next.IsLoggedIn && hasQuery)
+                    {
+                        bool forceFetch = _inventoryFetchRequested;
+                        if (forceFetch || invTick % 2 == 0)
+                        {
+                            _inventoryFetchRequested = false;
+                            var fetched = ReadTrackedItems();
+                            if (fetched != null)
+                            {
+                                _allItems = fetched;
+                                inventoryUpdated = true;
+                            }
+                        }
+                        invTick++;
+                    }
+                    else
+                    {
+                        invTick = 0;
+                        _inventoryFetchRequested = false;
+                        if (_allItems.Count > 0)
+                        {
+                            _allItems = new List<TrackedItem>();
+                            inventoryUpdated = true;
+                        }
+                    }
+
                     if (!IsDisposed && IsHandleCreated && Visible)
                     {
+                        bool shouldUpdateList = inventoryUpdated;
                         try
                         {
                             BeginInvoke(new Action(() =>
                             {
-                                if (!IsDisposed && Visible)
-                                    Invalidate();
+                                if (IsDisposed || !Visible)
+                                    return;
+                                if (shouldUpdateList)
+                                    RefreshFilteredList(forceRedraw: false);
+                                Invalidate();
                             }));
                         }
                         catch { }
@@ -185,12 +548,237 @@ namespace Grimoire.UI
 
                 try
                 {
-                    await Task.Delay(1000, ct).ConfigureAwait(false);
+                    await _wakeSignal.WaitAsync(1000, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
                     break;
                 }
+                catch { }
+            }
+        }
+
+        private static List<TrackedItem> ReadTrackedItems()
+        {
+            var result = new List<TrackedItem>();
+            try
+            {
+                List<TempItem> tempItems = Player.TempInventory?.Items;
+                if (tempItems != null)
+                {
+                    foreach (var t in tempItems)
+                    {
+                        if (t == null || string.IsNullOrWhiteSpace(t.Name))
+                            continue;
+                        result.Add(new TrackedItem
+                        {
+                            Id = t.Id,
+                            Name = t.Name.Trim(),
+                            Quantity = Math.Max(0, t.Quantity),
+                            MaxStack = Math.Max(1, t.MaxStack),
+                            IsTemp = true,
+                            IsEquipped = false,
+                            Category = t.Type ?? "Temp"
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                List<InventoryItem> invItems = Player.Inventory?.Items;
+                if (invItems != null)
+                {
+                    foreach (var it in invItems)
+                    {
+                        if (it == null || string.IsNullOrWhiteSpace(it.Name))
+                            continue;
+                        result.Add(new TrackedItem
+                        {
+                            Id = it.Id,
+                            Name = it.Name.Trim(),
+                            Quantity = Math.Max(0, it.Quantity),
+                            MaxStack = Math.Max(1, it.MaxStack),
+                            IsTemp = false,
+                            IsEquipped = it.IsEquipped,
+                            Category = it.Category ?? ""
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            return result;
+        }
+
+        private void RefreshFilteredList(bool forceRedraw)
+        {
+            if (_lstItems == null || _lstItems.IsDisposed)
+                return;
+
+            List<TrackedItem> source = _allItems ?? new List<TrackedItem>();
+            string query = _searchQuery;
+
+            List<TrackedItem> filtered;
+            string nextSummary;
+            if (string.IsNullOrEmpty(query))
+            {
+                filtered = new List<TrackedItem>();
+                nextSummary = "Idle";
+            }
+            else
+            {
+                filtered = source
+                    .Where(x => x.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .OrderByDescending(x => x.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(x => x.IsTemp)
+                    .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                nextSummary = _inventoryFetchRequested && source.Count == 0
+                    ? "Searching..."
+                    : $"{filtered.Count} match{(filtered.Count == 1 ? "" : "es")}";
+            }
+
+            bool changed = forceRedraw
+                || !string.Equals(_inventorySummaryText, nextSummary, StringComparison.Ordinal)
+                || filtered.Count != _displayedItems.Count;
+
+            if (!changed)
+            {
+                for (int i = 0; i < filtered.Count; i++)
+                {
+                    if (!filtered[i].Equals(_displayedItems[i]))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!changed)
+                return;
+
+            _inventorySummaryText = nextSummary;
+            _displayedItems = filtered;
+
+            int prevTopIndex = _lstItems.TopIndex;
+            TrackedItem prevSelected = _lstItems.SelectedItem as TrackedItem;
+
+            _lstItems.BeginUpdate();
+            try
+            {
+                _lstItems.Items.Clear();
+                foreach (var item in filtered)
+                {
+                    _lstItems.Items.Add(item);
+                }
+
+                if (prevSelected != null)
+                {
+                    int idx = filtered.FindIndex(x => x.Id == prevSelected.Id && x.IsTemp == prevSelected.IsTemp && string.Equals(x.Name, prevSelected.Name, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0)
+                        _lstItems.SelectedIndex = idx;
+                }
+
+                if (prevTopIndex >= 0 && prevTopIndex < _lstItems.Items.Count)
+                    _lstItems.TopIndex = prevTopIndex;
+            }
+            finally
+            {
+                _lstItems.EndUpdate();
+            }
+
+            _lstItems.Visible = filtered.Count > 0;
+            Invalidate(_inventoryCardRect);
+        }
+
+        private void LstItems_DrawItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _lstItems.Items.Count)
+                return;
+
+            var item = _lstItems.Items[e.Index] as TrackedItem;
+            if (item == null)
+                return;
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float dpi = CodexThemeEngine.GetDpiScale(this);
+
+            bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            Color cardBg = CodexThemeEngine.GetCardSurfaceColor();
+            Color rowBg = selected ? UISkinManager.HoverColor : cardBg;
+            Color textColor = UISkinManager.TextColor;
+            Color subColor = UISkinManager.SecondaryTextColor;
+            Color accent = UISkinManager.AccentColor;
+
+            using (var bgBrush = new SolidBrush(rowBg))
+                g.FillRectangle(bgBrush, e.Bounds);
+
+            if (selected)
+            {
+                Rectangle pill = new Rectangle(e.Bounds.X + 1, e.Bounds.Y + 1, Math.Max(4, e.Bounds.Width - 2), Math.Max(4, e.Bounds.Height - 2));
+                DrawRoundedFill(g, pill, UISkinManager.HoverColor, (int)Math.Round(4f * dpi));
+            }
+
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            Font nameFont = _rowNameFont ?? Font;
+            Font qtyFont = _rowQtyFont ?? Font;
+            Font tagFont = _rowTagFont ?? Font;
+
+            string qtyText = item.MaxStack > 1
+                ? $"{item.Quantity.ToString("N0", CultureInfo.InvariantCulture)} / {item.MaxStack.ToString("N0", CultureInfo.InvariantCulture)}"
+                : $"x{item.Quantity.ToString("N0", CultureInfo.InvariantCulture)}";
+
+            bool isMaxed = item.MaxStack > 1 && item.Quantity >= item.MaxStack;
+            Color qtyColor = isMaxed
+                ? Color.FromArgb(72, 199, 116)
+                : item.IsTemp
+                    ? Color.FromArgb(242, 201, 76)
+                    : accent;
+
+            int padX = (int)Math.Round(6f * dpi);
+            Size qtySize = TextRenderer.MeasureText(g, qtyText, qtyFont, Size.Empty, flags);
+            Rectangle qtyRect = new Rectangle(
+                e.Bounds.Right - padX - qtySize.Width,
+                e.Bounds.Y,
+                qtySize.Width,
+                e.Bounds.Height);
+            TextRenderer.DrawText(g, qtyText, qtyFont, qtyRect, qtyColor, flags);
+
+            int rightLimit = qtyRect.Left - (int)Math.Round(8f * dpi);
+            int leftX = e.Bounds.X + padX;
+
+            if (item.IsTemp || item.IsEquipped)
+            {
+                string tag = item.IsTemp ? "TEMP" : "EQ";
+                Color tagBg = item.IsTemp
+                    ? Color.FromArgb(68, 56, 26)
+                    : Color.FromArgb(24, 52, 82);
+                Color tagFg = item.IsTemp
+                    ? Color.FromArgb(242, 201, 76)
+                    : accent;
+
+                Size tagSize = TextRenderer.MeasureText(g, tag, tagFont, Size.Empty, flags);
+                int tw = tagSize.Width + (int)Math.Round(8f * dpi);
+                int th = Math.Min(e.Bounds.Height - 4, tagSize.Height + (int)Math.Round(2f * dpi));
+                Rectangle tagRect = new Rectangle(leftX, e.Bounds.Y + (e.Bounds.Height - th) / 2, tw, th);
+                DrawRoundedFill(g, tagRect, tagBg, (int)Math.Round(3f * dpi));
+                TextRenderer.DrawText(g, tag, tagFont, tagRect, tagFg, flags | TextFormatFlags.HorizontalCenter);
+                leftX = tagRect.Right + (int)Math.Round(6f * dpi);
+            }
+
+            int nameW = Math.Max(20, rightLimit - leftX);
+            Rectangle nameRect = new Rectangle(leftX, e.Bounds.Y, nameW, e.Bounds.Height);
+            TextRenderer.DrawText(g, item.Name, nameFont, nameRect, textColor, flags | TextFormatFlags.EndEllipsis);
+
+            // Subtle bottom row separator
+            if (e.Index < _lstItems.Items.Count - 1)
+            {
+                using (var sepPen = new Pen(Color.FromArgb(32, subColor), 1f))
+                    g.DrawLine(sepPen, e.Bounds.X + padX, e.Bounds.Bottom - 1, e.Bounds.Right - padX, e.Bounds.Bottom - 1);
             }
         }
 
@@ -270,12 +858,12 @@ namespace Grimoire.UI
                 g.FillRectangle(bgBrush, ClientRectangle);
 
             float dpi = CodexThemeEngine.GetDpiScale(this);
-            int cardW = Math.Min(ClientSize.Width - (int)Math.Round(28f * dpi), (int)Math.Round(356f * dpi));
+            int cardW = Math.Min(ClientSize.Width - (int)Math.Round(28f * dpi), (int)Math.Round(380f * dpi));
             if (cardW < 240) cardW = Math.Max(190, ClientSize.Width - 16);
 
-            int totalH = GetContentHeight(dpi);
+            int totalH = GetContentHeight(dpi, out int invCardH);
             int startX = (ClientSize.Width - cardW) / 2;
-            int y = Math.Max((int)Math.Round(12f * dpi), (ClientSize.Height - totalH) / 2);
+            int y = Math.Max((int)Math.Round(10f * dpi), (ClientSize.Height - totalH) / 2);
 
             string fontFamily = HudFontFamily;
             HudSnapshot snap = _snapshot;
@@ -392,6 +980,44 @@ namespace Grimoire.UI
                 }
 
                 DrawStatBar(g, targetRect.X + pad, ty, innerW, dpi, "HP", targetHpText, targetRatio, targetColor, text, subText, barLabelFont, barValueFont);
+
+                y += targetCardH + (int)Math.Round(8f * dpi);
+
+                // Inventory Search + Live Qty Card
+                Rectangle invRect = new Rectangle(startX, y, cardW, invCardH);
+                DrawRoundedCard(g, invRect, cardBg, border, (int)Math.Round(7f * dpi));
+
+                int iy = invRect.Y + (int)Math.Round(8f * dpi);
+                TextRenderer.DrawText(g, "INVENTORY", sectionFont, new Point(invRect.X + pad, iy), subText, textFlags);
+
+                string summaryText = snap.IsLoggedIn ? _inventorySummaryText : "Offline";
+                Size sumSz = TextRenderer.MeasureText(g, summaryText, sectionFont, Size.Empty, textFlags);
+                TextRenderer.DrawText(g, summaryText, sectionFont, new Point(invRect.Right - pad - sumSz.Width, iy), subText, textFlags);
+
+                // Search input border
+                if (_searchBoxRect.Width > 0 && _searchBoxRect.Height > 0)
+                {
+                    DrawRoundedCard(g, _searchBoxRect, UISkinManager.NormalColor, border, (int)Math.Round(5f * dpi));
+                }
+
+                // Empty state inside inventory card
+                if (_lstItems.Items.Count == 0 && _lstItems.Height > 20)
+                {
+                    string emptyText = !snap.IsLoggedIn
+                        ? "Login to search inventory items"
+                        : string.IsNullOrEmpty(_searchQuery)
+                            ? "Type item name to track live qty"
+                            : _inventoryFetchRequested && _allItems.Count == 0
+                                ? "Searching inventory..."
+                                : "No matching items";
+                    TextRenderer.DrawText(
+                        g,
+                        emptyText,
+                        subFont,
+                        _lstItems.Bounds,
+                        subText,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
             }
         }
 
@@ -475,9 +1101,15 @@ namespace Grimoire.UI
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 StopPolling();
+                try { _wakeSignal.Dispose(); } catch { }
+                _rowNameFont?.Dispose();
+                _rowQtyFont?.Dispose();
+                _rowTagFont?.Dispose();
+                _searchFont?.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
 }
-

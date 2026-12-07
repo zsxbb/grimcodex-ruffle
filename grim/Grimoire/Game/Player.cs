@@ -25,6 +25,7 @@ namespace Grimoire.Game
         public static void initLogin()
         {
             _cachedUserID = 0;
+            BypassMapForm.IsActive = false;
             Quests.QuestTreeRefresh();
             DropUi.instance.clearDrop();
 			AuraManager.SelfAura.ClearAllAura(true);

@@ -197,7 +197,6 @@ namespace Grimoire.Botting
             Player.Quests.QuestCompleted -= OnQuestCompleted;
             _questDelayCounter.Stop();
             _boostDelayCounter.Stop();
-            OptionsManager.Stop();
             StopBackGroundSpammer();
             IsRunning = false;
             _onCompletingQuest = false;
@@ -206,7 +205,7 @@ namespace Grimoire.Botting
             _ = Player.ExitCombat();
             this.StopCommands();
             TauntCycle.Reset();
-            OptionsManager.SetLagKiller(Configuration.Instance.keepLagKiller);
+            OptionsManager.SetLagKiller(Configuration.Instance.keepLagKiller || OptionsManager.LagKiller);
         }
         public bool paused
         {

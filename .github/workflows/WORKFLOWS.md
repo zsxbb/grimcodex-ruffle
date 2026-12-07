@@ -141,3 +141,13 @@ Hasil paket siap upload akan berada di folder `release-artifacts\` (diabaikan ol
 2. **Rust (`rustup`)** sesuai versi pada `engine/RUST_VERSION` (`rustup toolchain install <versi>`).
 3. **JDK 21** (Eclipse Temurin 21 di `PATH` / `JAVA_HOME`, atau portable di `%LOCALAPPDATA%\Programs\temurin-21`) untuk kompilasi `playerglobal` pada engine Rust.
 
+---
+
+## 5. Auto-Update Daftar Lokasi `/join` (`update-locations.yml`)
+
+Workflow [`.github/workflows/update-locations.yml`](update-locations.yml) berjalan otomatis setiap **Sabtu pukul 13:00 WIB** (`0 6 * * 6` UTC) dan bisa dipicu manual lewat **Actions → workflow_dispatch**:
+- Menjalankan `python3 scripts/update_locations.py` secara **incremental** terhadap `https://aqwwiki.wikidot.com/locations` (hanya mengambil halaman lokasi baru yang belum ada di `data/locations_mapnames.csv`).
+- Jika ada map baru, workflow otomatis commit ke `main` (`[skip ci]`).
+- Aplikasi client otomatis menyinkronkan `data/locations_mapnames.csv` ke folder lokal `data\locations_mapnames.csv` (menggunakan `ETag` / `304 Not Modified`) dan engine Rust me-reload otomatis tanpa perlu restart.
+
+

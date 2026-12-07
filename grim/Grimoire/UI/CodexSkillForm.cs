@@ -17,6 +17,8 @@ namespace Grimoire.UI
     {
         public static CodexSkillForm Instance { get; } = new CodexSkillForm();
 
+        public static bool IsActive { get; private set; }
+
         private List<SkillMomentRule> _rules = new List<SkillMomentRule>();
 
         private CodexSkillForm()
@@ -38,6 +40,7 @@ namespace Grimoire.UI
 
         private void chkEnableSkillMoment_CheckedChanged(object sender, EventArgs e)
         {
+            IsActive = chkEnableSkillMoment.Checked;
             Flash.FlashCall2 -= SkillMomentAnimsHandler;
             if (chkEnableSkillMoment.Checked)
             {
