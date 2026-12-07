@@ -15,7 +15,7 @@ Workflow [`.github/workflows/release.yml`](release.yml) berjalan otomatis setiap
    - `grim/Grimoire/Program.cs` (`Version` & `ReleaseDate`)
    - `engine/ruffle/desktop/src/grimcodex.rs` (`VERSION`)
    - `engine/ruffle/desktop/Cargo.toml` (`ProductVersion` & `FileVersion`)
-   - `grim/CodexBank/manifest.json` (`app_version`)
+   - *(Catatan: `app_version` dan `engine_dll_sha256` di `grim/CodexBank/manifest.json` sengaja baru diperbarui otomatis oleh CI pada langkah akhir **setelah** artefak rilis terbit, agar pengguna tidak mendapat pop-up update prematur selama build CI berlangsung.)*
 2. **Kompilasi Optimal (`-Profile dist -UsePgo`):**
    - Mengompilasi engine Rust x64 (`runtime\grimcodex_engine.dll`) menggunakan cache `Swatinem/rust-cache` + profil PGO (`engine/pgo/aqw.profdata.zip`).
    - Mengompilasi aplikasi C# x64 (`grim/Project Grimlite.sln` + `GrimCodex Ruffle.exe.config`).

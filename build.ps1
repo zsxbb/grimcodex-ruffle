@@ -86,12 +86,10 @@ if (Test-Path $desktopCargoPath) {
     $null = Update-FileIfChanged $desktopCargoPath $c
 }
 
-$manifestPath = Join-Path $repoRoot 'grim\CodexBank\manifest.json'
-if (Test-Path $manifestPath) {
-    $c = [System.IO.File]::ReadAllText($manifestPath)
-    $c = $c -replace '"app_version":\s*"[^"]+"', "`"app_version`":  `"$cleanVer`""
-    $null = Update-FileIfChanged $manifestPath $c
-}
+# Note: grim\CodexBank\manifest.json's `app_version` is intentionally NOT bumped here.
+# GitHub Actions (release.yml) updates `app_version` together with the newly built
+# `engine_dll_sha256` ONLY after GitHub Release artifacts are published, preventing
+# users from receiving a premature update prompt while CI is still building.
 
 Get-Process -Name "GrimCodex Ruffle", "grimcodex-engine", "ruffle-engine" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
