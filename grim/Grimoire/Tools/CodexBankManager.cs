@@ -109,7 +109,7 @@ namespace Grimoire.Tools
         public const string MANIFEST_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/manifest.json";
         public const string RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/";
         public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
-        public const string CURRENT_APP_VERSION = "1.1.9";
+        public const string CURRENT_APP_VERSION = "1.2.0";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 

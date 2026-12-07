@@ -200,18 +200,26 @@ namespace Grimoire.UI
             LayoutToolbarControls();
         }
 
+        private void UpdateWindowMinimizedState()
+        {
+            bool minimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
+            if (_isWindowMinimized == minimized)
+                return;
+            _isWindowMinimized = minimized;
+            _superLagKillerOverlay?.SetWindowPaused(minimized);
+            FlashBridge?.SetMinimized(minimized);
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            _isWindowMinimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
-            _superLagKillerOverlay?.SetWindowPaused(_isWindowMinimized);
+            UpdateWindowMinimizedState();
         }
 
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            _isWindowMinimized = (this.WindowState == FormWindowState.Minimized || !this.Visible);
-            _superLagKillerOverlay?.SetWindowPaused(_isWindowMinimized);
+            UpdateWindowMinimizedState();
         }
 
         public void LayoutToolbarControls()
@@ -331,6 +339,7 @@ namespace Grimoire.UI
                         continue;
                     try
                     {
+                        FlashBridge?.FreeMemory(thorough: true);
                         GC.Collect();
                         GC.WaitForPendingFinalizers();
                         if (Environment.OSVersion.Platform == PlatformID.Win32NT)

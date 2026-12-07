@@ -494,9 +494,9 @@ namespace Grimoire.Tools
                     break;
 
                 case "packetFromServer":
-                    args[0] = TryDecompressBase64(args[0]?.ToString() ?? "");
-                    Proxy.Instance.OnServerMessage(args[0].ToString());
-                    args[0] = ProcessPacketFromServer((string)args[0]);
+                    string serverRaw = TryDecompressBase64(args[0]?.ToString() ?? "");
+                    Message serverMsg = Proxy.Instance.DispatchServerMessage(serverRaw);
+                    args[0] = ProcessPacketFromServer(serverRaw, serverMsg as JsonMessage);
                     FlashCall2?.Invoke(name, args[0]);
                     FlashCall?.Invoke(Bridge, name, args[0]);
                     break;
@@ -511,12 +511,16 @@ namespace Grimoire.Tools
             return null;
         }
 		
-		static async void delayedTask(int delay,bool refresh = false)
+		static async Task delayedTask(int delay, bool refresh = false)
 		{
-			await Task.Delay(delay);
-			if (refresh)
-				World.refreshMonsters();
-			OptionsManager.SetProvokeMonsters();
+			try
+			{
+				await Task.Delay(delay).ConfigureAwait(false);
+				if (refresh)
+					World.refreshMonsters();
+				OptionsManager.SetProvokeMonsters();
+			}
+			catch { }
 		}
 
         private static string ProcessPacketFromClient(string packet)
@@ -530,7 +534,7 @@ namespace Grimoire.Tools
                 case "moveToCell":
                     
                     if (OptionsManager.RespawnProvoke)
-                        delayedTask(80,true);
+                        _ = delayedTask(80, true);
                     if (OptionsManager.WalkSpeed != 8)
                         OptionsManager.SetWalkSpeed();
                     break;
@@ -626,17 +630,23 @@ namespace Grimoire.Tools
             return input;
         }
 
-        private static string ProcessPacketFromServer(string packet)
+        private static string ProcessPacketFromServer(string packet, JsonMessage preParsed = null)
         {
             if (string.IsNullOrEmpty(packet))
                 return packet;
 
             try
             {
-                string trimmed = packet.TrimStart();
-                if (trimmed.StartsWith("{"))
+                JObject ptext = preParsed?.Object as JObject;
+                if (ptext == null && preParsed == null)
                 {
-                    JObject ptext = JObject.Parse(trimmed);
+                    string trimmed = packet.TrimStart();
+                    if (trimmed.StartsWith("{"))
+                        ptext = JObject.Parse(trimmed);
+                }
+
+                if (ptext != null)
+                {
                     JObject bigObject = ptext["b"]?["o"] as JObject;
                     if (bigObject != null)
                     {
@@ -703,7 +713,7 @@ namespace Grimoire.Tools
                                     string msg = (string)(aura?["msgOn"]);
                                     if (string.IsNullOrEmpty(msg))
                                         continue;
-                                    Configuration.LastAuraMessages.Add(msg);
+                                    Configuration.AddAuraMessage(msg);
                                     Configuration.AnimationTriggered = true;
                                 }
                             }

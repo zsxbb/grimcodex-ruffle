@@ -72,6 +72,23 @@ namespace Grimoire.UI
             Flash.FlashCall += FlashUtil_FlashCall;
         }
 
+        private const int MaxPacketTextLength = 200000;
+
+        private void AppendPacket(string packet)
+        {
+            if (txtPackets == null || txtPackets.IsDisposed)
+                return;
+            if (txtPackets.TextLength > MaxPacketTextLength)
+            {
+                string current = txtPackets.Text;
+                int cut = current.Length / 2;
+                int nl = current.IndexOf('\n', cut);
+                txtPackets.Text = nl >= 0 && nl + 1 < current.Length ? current.Substring(nl + 1) : string.Empty;
+                txtPackets.SelectionStart = txtPackets.TextLength;
+            }
+            txtPackets.AppendText(packet + Environment.NewLine);
+        }
+
         private void FlashUtil_FlashCall(object flash, string function, params object[] args)
         {
             if (args == null || args.Length == 0 || args[0] == null)
@@ -84,7 +101,7 @@ namespace Grimoire.UI
                 {
                     txtPackets.BeginInvoke((Action)delegate
                     {
-                        txtPackets.AppendText(packet + Environment.NewLine);
+                        AppendPacket(packet);
                     });
                 }
             }
@@ -96,8 +113,7 @@ namespace Grimoire.UI
             {
                 txtPackets.BeginInvoke((Action)delegate
                 {
-                    if (!txtPackets.IsDisposed)
-                        txtPackets.AppendText(msg.RawContent + Environment.NewLine);
+                    AppendPacket(msg.RawContent);
                 });
             }
         }

@@ -44,6 +44,7 @@ namespace Grimoire.Tools.FlashBridge
         private volatile bool _disposed;
         private string _pendingQuality;
         private bool _pendingLowResource;
+        private bool _pendingMinimized;
 
         public string EngineName => "ruffle";
         public bool IsReady => !_disposed && _ready && _engineHandle != IntPtr.Zero;
@@ -161,6 +162,16 @@ namespace Grimoire.Tools.FlashBridge
             byte enabled);
 
         [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_set_minimized(
+            IntPtr handle,
+            byte minimized);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_free_memory(
+            IntPtr handle,
+            byte thorough);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void grim_engine_shutdown(IntPtr handle);
 
         [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
@@ -229,8 +240,7 @@ namespace Grimoire.Tools.FlashBridge
             Task.Run(() => ExternalCallWorkerLoop(_cts.Token));
 
             // Load the DLL off the UI thread, then spawn a single dedicated FFI thread AFTER LoadLibraryW
-            // so Windows initializes grimcodex_engine.dll's static mimalloc TLS on that thread (preventing
-            // 0xC0000005 AccessViolationException and abandoned mimalloc pages from ephemeral ThreadPool threads).
+            // to serialize native calls cleanly without tying up ephemeral ThreadPool threads.
             Task.Run(() => BootstrapEngine(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height));
         }
 
@@ -526,6 +536,8 @@ namespace Grimoire.Tools.FlashBridge
                     SetQuality(_pendingQuality);
                 if (_pendingLowResource)
                     SetLowResourceMode(true);
+                if (_pendingMinimized)
+                    SetMinimized(true);
             }
             catch { }
         }
@@ -638,10 +650,9 @@ namespace Grimoire.Tools.FlashBridge
         }
 
         /// <summary>
-        /// Runs <see cref="grim_engine_call"/> on the dedicated post-LoadLibraryW FFI thread so that
-        /// mimalloc TLS is always initialized and no ephemeral ThreadPool threads abandon heap pages.
-        /// When called from the WinForms UI thread, waits with <c>QS_SENDMESSAGE</c> pumping to avoid
-        /// cross-thread <c>WS_CHILD</c> HWND deadlocks.
+        /// Runs <see cref="grim_engine_call"/> on the dedicated FFI thread to keep native calls
+        /// serialized off the ThreadPool. When called from the WinForms UI thread, waits with
+        /// <c>QS_SENDMESSAGE</c> pumping to avoid cross-thread <c>WS_CHILD</c> HWND deadlocks.
         /// </summary>
         private string InvokeEngineCallOnFfiThread(IntPtr handle, string functionName, string argsJson, bool pumpSendMessage)
         {
@@ -821,6 +832,45 @@ namespace Grimoire.Tools.FlashBridge
             });
         }
 
+        public void SetMinimized(bool minimized)
+        {
+            _pendingMinimized = minimized;
+            if (GetLiveHandle() == IntPtr.Zero)
+                return;
+
+            EnqueueFfiWork(() =>
+            {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                try
+                {
+                    grim_engine_set_minimized(handle, (byte)(minimized ? 1 : 0));
+                }
+                catch { }
+            });
+        }
+
+        public void FreeMemory(bool thorough = true)
+        {
+            if (GetLiveHandle() == IntPtr.Zero)
+                return;
+
+            EnqueueFfiWork(() =>
+            {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                try
+                {
+                    grim_engine_free_memory(handle, (byte)(thorough ? 1 : 0));
+                }
+                catch { }
+            });
+        }
+
         public void Resize(int width, int height)
         {
             if (width <= 0 || height <= 0)
@@ -900,6 +950,11 @@ namespace Grimoire.Tools.FlashBridge
         {
             if (rawArgs == null || rawArgs.Count == 0)
                 return new object[0];
+
+            // Fast path: almost all AQW ExternalInterface calls pass a single string argument
+            // (packetFromServer, packetFromClient, pext, progress, etc.); skip XML round-trip.
+            if (rawArgs.Count == 1 && rawArgs[0] != null && rawArgs[0].Type == JTokenType.String)
+                return new object[] { SanitizeXmlText(rawArgs[0].Value<string>()) };
 
             var sb = new StringBuilder();
             sb.Append("<arguments>");

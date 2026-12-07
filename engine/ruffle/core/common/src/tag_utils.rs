@@ -8,6 +8,56 @@ use std::sync::Arc;
 use swf::{Fixed8, HeaderExt, Rectangle, Twips};
 use url::Url;
 
+mod shared_movie_data {
+    use fnv::{FnvHashMap, FnvHasher};
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::Hasher;
+    use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+    type Key = (u64, u64, usize);
+
+    struct Pool {
+        entries: FnvHashMap<Key, Weak<Vec<u8>>>,
+        next_prune: usize,
+    }
+
+    fn key(bytes: &[u8]) -> Key {
+        let mut sip = DefaultHasher::new();
+        sip.write(bytes);
+        let mut fnv = FnvHasher::default();
+        fnv.write(bytes);
+        (sip.finish(), fnv.finish(), bytes.len())
+    }
+
+    pub(super) fn intern(data: Vec<u8>) -> Arc<Vec<u8>> {
+        if data.is_empty() {
+            static EMPTY: OnceLock<Arc<Vec<u8>>> = OnceLock::new();
+            return EMPTY.get_or_init(|| Arc::new(Vec::new())).clone();
+        }
+        static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
+        let key = key(&data);
+        let pool_lock = POOL.get_or_init(|| {
+            Mutex::new(Pool {
+                entries: FnvHashMap::default(),
+                next_prune: 256,
+            })
+        });
+        let mut pool = pool_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = pool.entries.get(&key).and_then(Weak::upgrade)
+            && existing.as_slice() == data.as_slice()
+        {
+            return existing;
+        }
+        if pool.entries.len() >= pool.next_prune {
+            pool.entries.retain(|_, weak| weak.strong_count() > 0);
+            pool.next_prune = (pool.entries.len() * 2).max(256);
+        }
+        let shared = Arc::new(data);
+        pool.entries.insert(key, Arc::downgrade(&shared));
+        shared
+    }
+}
+
 pub type SwfStream<'a> = swf::read::Reader<'a>;
 
 /// A shared pointer to a `SwfMovieData`.
@@ -249,7 +299,7 @@ impl SwfMovieData {
 
         let mut movie = Self {
             header: swf_buf.header,
-            data: Arc::new(swf_buf.data),
+            data: shared_movie_data::intern(swf_buf.data),
             url,
             loader_url,
             parameters: Vec::new(),
@@ -570,4 +620,29 @@ impl SwfSlice {
 #[derive(Clone, Copy)]
 pub struct LoadBytesInfo {
     pub loader_sandbox_type: SandboxType,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shared_movie_data;
+    use std::sync::Arc;
+
+    #[test]
+    fn shared_movie_data_deduplicates_identical_buffers() {
+        let a = shared_movie_data::intern(vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        let b = shared_movie_data::intern(vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        let c = shared_movie_data::intern(vec![8, 7, 6, 5, 4, 3, 2, 1]);
+        assert!(Arc::ptr_eq(&a, &b));
+        assert!(!Arc::ptr_eq(&a, &c));
+        assert_eq!(a.as_slice(), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn shared_movie_data_releases_when_unused() {
+        let weak = {
+            let buf = shared_movie_data::intern(vec![42; 64]);
+            Arc::downgrade(&buf)
+        };
+        assert!(weak.upgrade().is_none());
+    }
 }

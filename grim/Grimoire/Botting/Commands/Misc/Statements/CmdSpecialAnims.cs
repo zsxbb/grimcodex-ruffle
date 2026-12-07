@@ -149,8 +149,9 @@ namespace Grimoire.Botting.Commands.Misc.Statements
                      .ToArray();
 
             bool matched = !string.IsNullOrEmpty(lastMessage) && message.Length > 0 && Array.Exists(message, t => lastMessage.Contains(t));
-            bool auramatch = Array.Exists(message, t => 
-            Configuration.LastAuraMessages.Any(auramsg => t.Contains(auramsg)));
+            string[] auraMessages = Configuration.SnapshotAuraMessages();
+            bool auramatch = auraMessages.Length > 0 && Array.Exists(message, t =>
+                Array.Exists(auraMessages, auramsg => t.Contains(auramsg)));
             // Debug so we can see what the statement sees
             // LogForm.Instance.AppendDebug($"[SpecialAnims] last='{lastMessage}' targets=[{string.Join(",", message)}] matched={matched}");
 
@@ -196,7 +197,7 @@ namespace Grimoire.Botting.Commands.Misc.Statements
 
                     if (auramatch)
                     {
-                        Configuration.LastAuraMessages.Clear();
+                        Configuration.ClearAuraMessages();
                         LogForm.Instance.devDebug($"Msg {string.Join(",",message)}detected from Aura : Starting delay");
                     }
                     // Consume the last message so we don't keep matching the same text forever

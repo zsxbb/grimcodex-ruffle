@@ -207,8 +207,20 @@ namespace Grimoire.UI
             }
         }
 
+        private const int MaxPacketTextLength = 200000;
+
         private void Append(string text)
         {
+            if (txtReceive == null || txtReceive.IsDisposed)
+                return;
+            if (txtReceive.TextLength > MaxPacketTextLength)
+            {
+                string current = txtReceive.Text;
+                int cut = current.Length / 2;
+                int nl = current.IndexOf('\n', cut);
+                txtReceive.Text = nl >= 0 && nl + 1 < current.Length ? current.Substring(nl + 1) : string.Empty;
+                txtReceive.SelectionStart = txtReceive.TextLength;
+            }
             txtReceive.AppendText(text + Environment.NewLine + Environment.NewLine);
         }
 

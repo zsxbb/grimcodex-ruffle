@@ -33,37 +33,68 @@ namespace Grimoire.Networking
 			this.ReceivedFromClient += this.ProcessMessage;
 		}
 
+		private readonly object _handlersLock = new object();
+
 		public void RegisterHandler(IJsonMessageHandler handler)
 		{
-			this._handlersJson.Add(handler);
+			if (handler == null) return;
+			lock (_handlersLock)
+			{
+				if (!this._handlersJson.Contains(handler))
+					this._handlersJson.Add(handler);
+			}
 		}
-        public bool IsHandlerRegistered(IJsonMessageHandler handler)
-        {
-            return _handlersJson.Contains(handler);
-        }
-        public void RegisterHandler(IXmlMessageHandler handler)
+
+		public bool IsHandlerRegistered(IJsonMessageHandler handler)
 		{
-			this._handlersXml.Add(handler);
+			lock (_handlersLock)
+			{
+				return _handlersJson.Contains(handler);
+			}
+		}
+
+		public void RegisterHandler(IXmlMessageHandler handler)
+		{
+			if (handler == null) return;
+			lock (_handlersLock)
+			{
+				if (!this._handlersXml.Contains(handler))
+					this._handlersXml.Add(handler);
+			}
 		}
 
 		public void RegisterHandler(IXtMessageHandler handler)
 		{
-			this._handlersXt.Add(handler);
+			if (handler == null) return;
+			lock (_handlersLock)
+			{
+				if (!this._handlersXt.Contains(handler))
+					this._handlersXt.Add(handler);
+			}
 		}
 
 		public void UnregisterHandler(IJsonMessageHandler handler)
 		{
-			this._handlersJson.Remove(handler);
+			lock (_handlersLock)
+			{
+				this._handlersJson.Remove(handler);
+			}
 		}
 
 		public void UnregisterHandler(IXmlMessageHandler handler)
 		{
-			this._handlersXml.Remove(handler);
+			lock (_handlersLock)
+			{
+				this._handlersXml.Remove(handler);
+			}
 		}
 
 		public void UnregisterHandler(IXtMessageHandler handler)
 		{
-			this._handlersXt.Remove(handler);
+			lock (_handlersLock)
+			{
+				this._handlersXt.Remove(handler);
+			}
 		}
 
 		public void Start()
@@ -166,18 +197,15 @@ namespace Grimoire.Networking
 
 		public void OnServerMessage(string message)
 		{
-			if (AppClosingToken.IsCancellationRequested) return;
-			ReceivedFromServer?.Invoke(this.CreateMessage(message));
+			DispatchServerMessage(message);
+		}
 
-			/*Receive receivedFromServer = this.ReceivedFromServer;
-			if (receivedFromServer != null)
-			{
-				receivedFromServer(message2);
-			}
-			if (message2.Send)
-			{
-				SendToClient(message2.ToString());
-			}*/
+		public Message DispatchServerMessage(string message)
+		{
+			if (AppClosingToken.IsCancellationRequested) return null;
+			Message parsed = this.CreateMessage(message);
+			ReceivedFromServer?.Invoke(parsed);
+			return parsed;
 		}
 
 		private void ProcessMessage(Message message)
@@ -187,23 +215,41 @@ namespace Grimoire.Networking
 				switch (message)
 				{
 					case XtMessage xtMessage:
-						foreach (IXtMessageHandler item in _handlersXt.Where((IXtMessageHandler h) => h.HandledCommands.Contains(xtMessage.Command)))
+						IXtMessageHandler[] xtSnapshot;
+						lock (_handlersLock)
 						{
-							item.Handle(xtMessage);
+							xtSnapshot = _handlersXt.ToArray();
+						}
+						foreach (IXtMessageHandler item in xtSnapshot)
+						{
+							if (item.HandledCommands != null && item.HandledCommands.Contains(xtMessage.Command))
+								item.Handle(xtMessage);
 						}
 						break;
 
 					case JsonMessage jsonMessage:
-						foreach (IJsonMessageHandler item in _handlersJson.Where((IJsonMessageHandler h) => h.HandledCommands.Contains(jsonMessage.Command)))
+						IJsonMessageHandler[] jsonSnapshot;
+						lock (_handlersLock)
 						{
-							item.Handle(jsonMessage);
+							jsonSnapshot = _handlersJson.ToArray();
+						}
+						foreach (IJsonMessageHandler item in jsonSnapshot)
+						{
+							if (item.HandledCommands != null && item.HandledCommands.Contains(jsonMessage.Command))
+								item.Handle(jsonMessage);
 						}
 						break;
 
 					case XmlMessage xmlMessage:
-						foreach (IXmlMessageHandler item in _handlersXml.Where((IXmlMessageHandler h) => h.HandledCommands.Contains(xmlMessage.Command)))
+						IXmlMessageHandler[] xmlSnapshot;
+						lock (_handlersLock)
 						{
-							item.Handle(xmlMessage);
+							xmlSnapshot = _handlersXml.ToArray();
+						}
+						foreach (IXmlMessageHandler item in xmlSnapshot)
+						{
+							if (item.HandledCommands != null && item.HandledCommands.Contains(xmlMessage.Command))
+								item.Handle(xmlMessage);
 						}
 						break;
 				}

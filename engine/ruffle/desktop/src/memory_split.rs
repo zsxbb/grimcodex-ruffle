@@ -1,65 +1,7 @@
-//! AQW build (diagnostic): what the process's committed memory is made of, for the perf
-//! log's memory line.
-//!
-//! "process commit" is everything Windows has promised the process, and "rust heap" is what
-//! the player's own code has allocated and not freed. In between sit: what the allocator
-//! (mimalloc) holds beyond the live bytes (a freed block stays in a page of the thread that
-//! made it, and blocks made on one thread and freed on another spread the same bytes over
-//! more pages), the Windows heaps (what the graphics driver and the system libraries
-//! allocate), and what is mapped for the graphics chip. In one session of the real game with
-//! the render thread and uncapped pacing the commit reached 7.5 GB with 0.6 GB of heap and
-//! 1.9 GB of video memory, and the offline rooms do not show it: these numbers say which of
-//! the three it is.
-//!
-//! With a `heap-collect` file next to the exe (or `RUFFLE_HEAP_COLLECT`), the allocator is
-//! also asked to give back what it can after every memory line, and what that returned is
-//! logged: a test of whether the allocator's share can be returned, not a fix (it takes a
-//! few milliseconds of the main thread once a minute).
+//! AQW build: Windows heap inspection (for perf diagnostics) and heap compaction /
+//! working-set trimming (for "Clean RAM", Super Lag Killer, and Memory Limit).
 
-/// One named count of mimalloc's own statistics (`"name": { "total": .., "peak": ..,
-/// "current": .. }`, one per line in its JSON): the current and the peak value.
-fn count(json: &str, name: &str) -> Option<(u64, u64)> {
-    let key = format!("\"{name}\":");
-    let line = json
-        .lines()
-        .find(|line| line.trim_start().starts_with(&key))?;
-    let field = |field: &str| -> Option<u64> {
-        let at = line.find(field)? + field.len();
-        let digits: String = line[at..]
-            .trim_start()
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '-')
-            .collect();
-        // A count can read below zero for a moment (blocks freed by another thread than the
-        // one that counted them): that is none.
-        digits.parse::<i64>().ok().map(|value| value.max(0) as u64)
-    };
-    Some((field("\"current\":")?, field("\"peak\":")?))
-}
-
-/// Allocator statistics (unused when using the Windows System allocator).
-fn allocator_json() -> Option<String> {
-    None
-}
-
-/// mimalloc's statistics as one line, for the log (after "Free memory now": every count it
-/// keeps, to see where what it holds beyond the live bytes sits: its bins of block sizes,
-/// its pages, what it has purged).
-pub fn allocator_json_line() -> String {
-    allocator_json()
-        .map(|json| json.split_whitespace().collect::<Vec<_>>().join(" "))
-        .unwrap_or_else(|| "none".to_string())
-}
-
-/// Bytes the allocator has committed now, if it says.
-#[allow(dead_code)]
-fn allocator_committed() -> Option<u64> {
-    count(&allocator_json()?, "committed").map(|(current, _)| current)
-}
-
-/// Committed bytes of the process's Windows heaps, and how many heaps there are: the player's
-/// own allocations are not in them (they are mimalloc's), so this is the graphics driver's
-/// and the system libraries' share.
+/// Committed bytes of the process's Windows heaps, and how many heaps there are.
 #[cfg(windows)]
 fn windows_heaps() -> Option<(u64, usize)> {
     use windows_sys::Win32::System::Memory::{GetProcessHeaps, HEAP_SUMMARY, HeapSummary};
@@ -88,58 +30,69 @@ fn windows_heaps() -> Option<(u64, usize)> {
     None
 }
 
-/// The memory line's part about the allocator and the Windows heaps (empty when neither
-/// says anything).
+/// The memory line's part about Windows heaps (for diagnostic perf logs).
 pub fn report() -> String {
     const MB: u64 = 1 << 20;
-    let mut parts = Vec::new();
-    if let Some(json) = allocator_json() {
-        let current = |name: &str| count(&json, name).map_or(0, |(current, _)| current);
-        let (committed, peak) = count(&json, "committed").unwrap_or_default();
-        parts.push(format!(
-            "allocator: {} MB committed (peak {}) in {} pages ({} abandoned), {} MB reserved",
-            committed / MB,
-            peak / MB,
-            current("pages"),
-            current("pages_abandoned"),
-            current("reserved") / MB,
-        ));
-    }
     if let Some((committed, heaps)) = windows_heaps() {
-        parts.push(format!(
-            "windows heaps: {} MB committed in {heaps}",
-            committed / MB
-        ));
+        format!("windows heaps: {} MB committed in {heaps}", committed / MB)
+    } else {
+        "windows heaps: unavailable".to_string()
     }
-    if parts.is_empty() {
-        return "allocator: no statistics".to_string();
-    }
-    parts.join("; ")
 }
 
-/// With the `heap-collect` switch: asks the allocator to give back what it can (the calling
-/// thread's heap and the shared arenas), and logs what the process and the allocator held
-/// before and after.
-pub fn collect_if_flagged(_process_commit: impl Fn() -> u64) {}
+/// Compacts all Windows process heaps so freed pages can be coalesced and returned to the OS.
+/// When `trim_working_set` is true (manual Clean RAM, entering Super Lag Killer, or periodic
+/// background trim while minimized), also trims the process working set.
+/// Returns the number of heaps inspected.
+#[cfg(windows)]
+pub fn compact_heaps(trim_working_set: bool) -> usize {
+    use windows_sys::Win32::System::Memory::{GetProcessHeaps, HeapCompact};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn SetProcessWorkingSetSize(
+            h_process: *mut std::ffi::c_void,
+            dw_minimum_working_set_size: usize,
+            dw_maximum_working_set_size: usize,
+        ) -> i32;
+    }
+
+    let mut heaps = [std::ptr::null_mut(); 256];
+    let compacted = unsafe {
+        let found = GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) as usize;
+        let count = found.min(heaps.len());
+        for &heap in &heaps[..count] {
+            if !heap.is_null() {
+                HeapCompact(heap, 0);
+            }
+        }
+        count
+    };
+
+    if trim_working_set {
+        // SAFETY: Passing usize::MAX (-1) for both min and max asks Windows to trim
+        // unused pages from the current process working set.
+        unsafe {
+            SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+    }
+
+    compacted
+}
+
+#[cfg(not(windows))]
+pub fn compact_heaps(_trim_working_set: bool) -> usize {
+    0
+}
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn counts_are_read_from_the_allocators_text() {
-        let json = "{\n  \"stat_version\": 2,\n  \"pages\": { \"total\": 90, \"peak\": 40, \"current\": 31 },\n  \"committed\": { \"total\": 900, \"peak\": 800, \"current\": 700 },\n  \"page_committed\": { \"total\": 5, \"peak\": 4, \"current\": -3 },\n  \"pages_abandoned\": { \"total\": 9, \"peak\": 8, \"current\": 7 },\n}\n";
-        assert_eq!(super::count(json, "pages"), Some((31, 40)));
-        assert_eq!(super::count(json, "committed"), Some((700, 800)));
-        assert_eq!(super::count(json, "page_committed"), Some((0, 4)));
-        assert_eq!(super::count(json, "pages_abandoned"), Some((7, 8)));
-        assert_eq!(super::count(json, "reserved"), None);
-    }
-
-    #[test]
-    fn the_allocator_answers() {
-        // The text has to be there and to hold the counts the memory line reads.
-        let json = super::allocator_json().expect("mimalloc gives its statistics");
-        assert!(super::count(&json, "committed").is_some(), "{json}");
-        assert!(super::count(&json, "pages").is_some(), "{json}");
-        assert!(super::count(&json, "pages_abandoned").is_some(), "{json}");
+    fn report_and_compact_work() {
+        let text = super::report();
+        assert!(!text.is_empty());
+        #[cfg(windows)]
+        assert!(super::compact_heaps(false) > 0);
     }
 }

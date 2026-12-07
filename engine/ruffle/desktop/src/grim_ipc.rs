@@ -41,6 +41,12 @@ pub enum GrimIpcCommand {
     SetLowResource {
         enabled: bool,
     },
+    SetMinimized {
+        minimized: bool,
+    },
+    FreeMemory {
+        thorough: bool,
+    },
     Shutdown,
 }
 
@@ -374,6 +380,24 @@ fn handle_host_message(
                 .unwrap_or(false);
             let _ = event_loop.send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetLowResource {
                 enabled,
+            }));
+        }
+        "set_minimized" => {
+            let minimized = msg
+                .get("minimized")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let _ = event_loop.send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetMinimized {
+                minimized,
+            }));
+        }
+        "free_memory" => {
+            let thorough = msg
+                .get("thorough")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let _ = event_loop.send_event(RuffleEvent::GrimIpc(GrimIpcCommand::FreeMemory {
+                thorough,
             }));
         }
         "shutdown" => {

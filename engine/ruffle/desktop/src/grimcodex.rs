@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-pub const VERSION: &str = "1.1.9";
+pub const VERSION: &str = "1.2.0";
 
 // --- Window title -------------------------------------------------------------------------
 
@@ -1678,19 +1678,20 @@ mod tests {
 
     #[test]
     fn performance_mode_is_read_back_as_it_was_saved() {
-        use super::Performance;
-        assert_eq!(Performance::from_saved("fast\n"), Performance::Fast);
-        assert_eq!(Performance::from_saved("balanced"), Performance::Balanced);
-        // Anything else is off: an empty file, a level a later version might add.
-        assert_eq!(Performance::from_saved(""), Performance::Off);
-        assert_eq!(Performance::from_saved("fastest"), Performance::Off);
+        use super::{DEFAULT_SCALE_PERCENT, Performance, parse_saved_scale_percent};
+        assert_eq!(parse_saved_scale_percent("fast\n"), 70);
+        assert_eq!(parse_saved_scale_percent("balanced"), 85);
+        assert_eq!(parse_saved_scale_percent("off"), 100);
+        assert_eq!(parse_saved_scale_percent("82%"), 82);
+        // Anything else falls back to the default scale percentage.
+        assert_eq!(parse_saved_scale_percent(""), DEFAULT_SCALE_PERCENT);
+        assert_eq!(parse_saved_scale_percent("fastest"), DEFAULT_SCALE_PERCENT);
         for level in [Performance::Off, Performance::Balanced, Performance::Fast] {
-            assert_eq!(Performance::from_index(level as u8), level);
+            assert_eq!(Performance::from_percent(level.percent()), level);
         }
-        // Off draws every pixel; each level draws fewer than the one before.
-        assert_eq!(Performance::Off.scale(), 1.0);
-        assert!(Performance::Balanced.scale() < 1.0);
-        assert!(Performance::Fast.scale() < Performance::Balanced.scale());
+        assert_eq!(Performance::Off.percent(), 100);
+        assert!(Performance::Balanced.percent() < Performance::Off.percent());
+        assert!(Performance::Fast.percent() < Performance::Balanced.percent());
     }
 
     #[test]

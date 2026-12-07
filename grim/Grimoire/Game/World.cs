@@ -23,7 +23,10 @@ namespace Grimoire.Game
                     var dict = JsonConvert.DeserializeObject<Dictionary<string, PlayerInfo>>(json);
                     if (dict != null && dict.Count > 0)
                     {
-                        _players = dict;
+                        lock (_playersLock)
+                        {
+                            _players = dict;
+                        }
                         return;
                     }
                 }
@@ -93,7 +96,10 @@ namespace Grimoire.Game
 
                 if (dict.Count > 0)
                 {
-                    _players = dict;
+                    lock (_playersLock)
+                    {
+                        _players = dict;
+                    }
                 }
             }
             catch { }

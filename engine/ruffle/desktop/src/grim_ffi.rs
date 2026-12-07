@@ -64,10 +64,13 @@ fn init_in_process_logging(preferences: &GlobalPreferences) {
     let (non_blocking_file, file_guard) = tracing_appender::non_blocking(file);
 
     let verbose_log = crate::grimcodex::exe_flag("verbose-log");
+    let perf_log = crate::grimcodex::exe_flag("perf-log");
     let default_filter = if verbose_log {
-        "warn,ruffle=info,grimcodex_engine=info,avm_trace=info"
-    } else {
+        "warn,ruffle=info,grimcodex_engine=info,ruffle_aqw_perf=info,avm_trace=info"
+    } else if perf_log {
         "warn,ruffle_desktop=info,grimcodex_engine=info,ruffle_aqw_perf=info,ruffle_core=warn,ruffle_core::avm2=off,ruffle_core::stub=off,avm_trace=off"
+    } else {
+        "warn,ruffle_desktop=info,grimcodex_engine=info,ruffle_aqw_perf=warn,ruffle_core=warn,ruffle_core::avm2=off,ruffle_core::stub=off,avm_trace=off"
     };
     let env_filter = tracing_subscriber::EnvFilter::builder()
         .parse_lossy(std::env::var("RUST_LOG").as_deref().unwrap_or(default_filter));
@@ -354,6 +357,56 @@ pub unsafe extern "C" fn grim_engine_set_low_resource(
                 .proxy
                 .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetLowResource {
                     enabled: enabled != 0,
+                }))
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Notifies the embedded engine whether the host window is minimized or hidden to tray,
+/// pausing rendering cleanly without relying on a zero-sized `WS_CHILD` resize.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_set_minimized(
+    handle: *mut GrimEngineHandle,
+    minimized: u8,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::SetMinimized {
+                    minimized: minimized != 0,
+                }))
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Requests the engine to free unused SWF libraries (when `thorough != 0`), unused shape
+/// tessellations, idle GPU textures, and compact Windows process heaps.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_free_memory(
+    handle: *mut GrimEngineHandle,
+    thorough: u8,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::FreeMemory {
+                    thorough: thorough != 0,
                 }))
                 .is_ok(),
         )

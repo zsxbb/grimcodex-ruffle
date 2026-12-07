@@ -242,6 +242,20 @@ namespace Grimoire.Botting
                 BotData.BotState = BotData.State.Combat;
                 while (!ct.IsCancellationRequested && IsRunning)
                 {
+                    bool needsLoopWork = (ProvokeMonsters && !RespawnProvokeEnabled)
+                        || EnemyMagnet
+                        || SkipCutscenes
+                        || HidePlayers
+                        || LagKiller
+                        || (_lastLagKillerState.HasValue && _lastLagKillerState.Value != LagKiller);
+
+                    if (!needsLoopWork)
+                    {
+                        timer = 0;
+                        await Task.Delay(1000, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
                     if (!Player.IsLoggedIn)
                     {
                         await Task.Delay(1000, ct).ConfigureAwait(false);

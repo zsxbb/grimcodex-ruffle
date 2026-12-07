@@ -1,10 +1,10 @@
 {
-  "app_version": "1.1.9",
+  "app_version":  "1.2.0",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.1.9\n- Auto-Updating /join Autocomplete Locations: Added weekly Saturday (13:00 WIB) AQW Wiki incremental sync, lightweight ETag background download on the client, and zero-restart hot-reload in the Ruffle engine (plus latest map additions).\n- Always-On Options Without Starting: Enabled 'Enable options without starting' by default on startup and kept it active across bot stops and .gbot loads, backed by a thread-safe OptionsManager loop that waits cleanly for login.\n- Super Lag Killer Live HUD Overlay: Upgraded the Super Lag Killer screen into an interactive live HUD (player, class, map/cell, HP/MP, target, and tracked inventory/temp items) that pauses automatically while minimized.\n- Top Menu & About Polish: Added auto-close hover behavior and active status indicators for Codex menu tools, plus redesigned the About dialog with theme-tinted icons and updated links.",
+  "changelog": "GrimCodex Ruffle v1.2.0\n- Engine RAM & GPU Optimization: Added SWF buffer deduplication across identical loaded assets, real Windows heap compaction & working-set trimming on Clean RAM / Super Lag Killer / minimized background trim, and instant memory cleanup when entering Super Lag Killer.\n- Embedded Minimize Render Pause: Forwarded WinForms minimize/tray visibility state to the in-process Ruffle engine so GPU rendering and frame interpolation fully pause while minimized.\n- Leaner Runtime Diagnostics: Disabled verbose 5-second perf log spam and 60-second full display-tree/heap scans by default (still available via a 'perf-log' or 'verbose-log' flag file next to the executable).\n- Client Stability & Anti-Leak Fixes: Made Proxy packet handlers and World player maps thread-safe, capped aura message and Packet Tamperer/Logger buffers, eliminated double JSON parsing & XML round-trips on incoming server packets, fixed async void exception safety, and skipped idle OptionsManager FFI polling when no options are active.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

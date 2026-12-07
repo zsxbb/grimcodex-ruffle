@@ -1,5 +1,6 @@
 using Grimoire.Game.Data;
 using Grimoire.Networking;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -333,7 +334,41 @@ namespace Grimoire.Botting
             set;
         } = string.Empty;
 
+        private const int MaxAuraMessages = 64;
+        private static readonly object _auraMessagesLock = new object();
+
         public static List<string> LastAuraMessages { get; set; } = new List<string>();
+
+        public static void AddAuraMessage(string msg)
+        {
+            if (string.IsNullOrEmpty(msg))
+                return;
+
+            lock (_auraMessagesLock)
+            {
+                if (LastAuraMessages.Count >= MaxAuraMessages)
+                    LastAuraMessages.RemoveRange(0, LastAuraMessages.Count - MaxAuraMessages + 1);
+                LastAuraMessages.Add(msg);
+            }
+        }
+
+        public static string[] SnapshotAuraMessages()
+        {
+            lock (_auraMessagesLock)
+            {
+                return LastAuraMessages.Count == 0
+                    ? Array.Empty<string>()
+                    : LastAuraMessages.ToArray();
+            }
+        }
+
+        public static void ClearAuraMessages()
+        {
+            lock (_auraMessagesLock)
+            {
+                LastAuraMessages.Clear();
+            }
+        }
 
         public static Dictionary<string, int> Tempvalues = new Dictionary<string, int>();
         public static Dictionary<string, string> Tempvariable = new Dictionary<string, string>();

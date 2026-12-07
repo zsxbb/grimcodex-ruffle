@@ -28,6 +28,9 @@ struct MainWindow {
     gui: GuiController,
     player: PlayerController,
     minimized: bool,
+    /// Host window minimize/tray state reported via FFI (`grim_engine_set_minimized`) when
+    /// embedded as a `WS_CHILD` window, since WinForms does not resize the child HWND to 0x0.
+    host_minimized: bool,
     /// Set from `WindowEvent::Occluded`, which winit only reports on macOS and X11
     /// (and on X11 only without a compositor). Always false elsewhere.
     occluded: bool,
@@ -183,6 +186,19 @@ impl PerfStats {
     /// 40 and again past 120, a retention report showing what keeps them alive.
     fn log_object_counts(&mut self, player: &mut ruffle_core::Player) {
         self.windows_logged += 1;
+        let perf_log_enabled = tracing::enabled!(target: "ruffle_aqw_perf", tracing::Level::INFO);
+        static RETENTION_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let retention_enabled = *RETENTION_ENABLED
+            .get_or_init(|| std::env::var_os("RUFFLE_RETENTION_REPORTS").is_some());
+        static CENSUS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let census_enabled = *CENSUS.get_or_init(|| crate::grimcodex::exe_flag("heap-census"));
+        let retention_test = self.windows_logged == 1
+            && std::env::var_os("RUFFLE_RETENTION_TEST").is_some();
+
+        if !perf_log_enabled && !retention_enabled && !census_enabled && !retention_test {
+            return;
+        }
+
         // TEST SWITCH: `RUFFLE_TEST_MEMORY_EVERY=<n>` logs every n-th window (5 s each)
         // instead of every 12th, so a memory test needs half a minute, not two.
         static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -197,47 +213,48 @@ impl PerfStats {
             return;
         }
         let (orphans, on_stage, under_orphans, classes) = player.display_object_counts();
-        tracing::info!(
-            target: "ruffle_aqw_perf",
-            "objects: {on_stage} on stage, {orphans} orphans holding {under_orphans} more; weak listeners registered: {:?} (method, anonymous); top orphan classes: {classes:?}",
-            ruffle_core::Player::weak_listener_counts()
-        );
-        let renderer_report = ruffle_render_wgpu::render_thread::with_wgpu_backend(
-            player.renderer_mut(),
-            |r: &mut ruffle_render_wgpu::backend::WgpuRenderBackend<crate::gui::MovieView>| {
-                r.aqw_memory_report()
-            },
-        )
-        .unwrap_or_default();
-        let (encoder_backlog, in_flight) = wgpu_core::aqw_stats();
-        let (working_set, commit) = process_memory_mb();
-        // AQW build: what Windows counts against the graphics chip's memory (see
-        // `grimcodex::video_memory`).
-        let video_memory = crate::grimcodex::video_memory()
-            .map(|(budget, usage)| {
-                format!(
-                    "video memory {} / {} MB budget (transient textures apart: {}); ",
-                    usage >> 20,
-                    budget >> 20,
-                    if ruffle_render_wgpu::transient_textures_enabled() { "on" } else { "off" }
-                )
-            })
-            .unwrap_or_default();
-        tracing::info!(
-            target: "ruffle_aqw_perf",
-            "memory: {video_memory}{}; {renderer_report}; process commit {commit} MB, working set {working_set} MB, rust heap {} MB, {}; wgpu: {encoder_backlog} encoders waiting to drop, {in_flight} submissions in flight",
-            player.aqw_memory_report(),
-            crate::HEAP_BYTES.load(std::sync::atomic::Ordering::Relaxed) / (1 << 20),
-            crate::memory_split::report(),
-        );
-        if let Some((copies, draws)) = ruffle_core::Player::sharp_snapshot_counts() {
+        if perf_log_enabled {
             tracing::info!(
                 target: "ruffle_aqw_perf",
-                "sharp snapshots: {copies} made, {draws} draws so far"
+                "objects: {on_stage} on stage, {orphans} orphans holding {under_orphans} more; weak listeners registered: {:?} (method, anonymous); top orphan classes: {classes:?}",
+                ruffle_core::Player::weak_listener_counts()
             );
+            let renderer_report = ruffle_render_wgpu::render_thread::with_wgpu_backend(
+                player.renderer_mut(),
+                |r: &mut ruffle_render_wgpu::backend::WgpuRenderBackend<crate::gui::MovieView>| {
+                    r.aqw_memory_report()
+                },
+            )
+            .unwrap_or_default();
+            let (encoder_backlog, in_flight) = wgpu_core::aqw_stats();
+            let (working_set, commit) = process_memory_mb();
+            // AQW build: what Windows counts against the graphics chip's memory (see
+            // `grimcodex::video_memory`).
+            let video_memory = crate::grimcodex::video_memory()
+                .map(|(budget, usage)| {
+                    format!(
+                        "video memory {} / {} MB budget (transient textures apart: {}); ",
+                        usage >> 20,
+                        budget >> 20,
+                        if ruffle_render_wgpu::transient_textures_enabled() { "on" } else { "off" }
+                    )
+                })
+                .unwrap_or_default();
+            tracing::info!(
+                target: "ruffle_aqw_perf",
+                "memory: {video_memory}{}; {renderer_report}; process commit {commit} MB, working set {working_set} MB, rust heap {} MB, {}; wgpu: {encoder_backlog} encoders waiting to drop, {in_flight} submissions in flight",
+                player.aqw_memory_report(),
+                crate::HEAP_BYTES.load(std::sync::atomic::Ordering::Relaxed) / (1 << 20),
+                crate::memory_split::report(),
+            );
+            if let Some((copies, draws)) = ruffle_core::Player::sharp_snapshot_counts() {
+                tracing::info!(
+                    target: "ruffle_aqw_perf",
+                    "sharp snapshots: {copies} made, {draws} draws so far"
+                );
+            }
+            crate::heap_census::report();
         }
-        crate::memory_split::collect_if_flagged(|| process_memory_mb().1 << 20);
-        crate::heap_census::report();
         // `RUFFLE_RETENTION_TEST=<class>` runs one report at startup, to check the tool itself.
         if self.windows_logged == 1
             && let Ok(class) = std::env::var("RUFFLE_RETENTION_TEST")
@@ -250,12 +267,9 @@ impl PerfStats {
             .map_or(0, |(_, n)| *n);
         // The report walks the whole heap (a noticeable pause), so it only runs when asked for
         // with `RUFFLE_RETENTION_REPORTS` (it found the avatar leak; kept for future leaks).
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let enabled =
-            *ENABLED.get_or_init(|| std::env::var_os("RUFFLE_RETENTION_REPORTS").is_some());
         let threshold = [40, 120]
             .into_iter()
-            .filter(|_| enabled)
+            .filter(|_| retention_enabled)
             .find(|&t| self.retention_reports_at < t && avatars >= t);
         if let Some(threshold) = threshold {
             self.retention_reports_at = threshold;
@@ -263,8 +277,7 @@ impl PerfStats {
         }
         // A `heap-census` file next to the exe: what's in memory, at 2 minutes and then every
         // 30 (a short pause each), to find what grows in long sessions.
-        static CENSUS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *CENSUS.get_or_init(|| crate::grimcodex::exe_flag("heap-census"))
+        if census_enabled
             && (self.windows_logged == 25 || self.windows_logged % 360 == 1 && self.windows_logged > 1)
         {
             player.log_heap_census(40);
@@ -275,6 +288,36 @@ impl PerfStats {
     fn maybe_log(&mut self, now: Instant) -> bool {
         use ruffle_render_wgpu::perf_counters::timers;
         let start = *self.window_start.get_or_insert(now);
+        let secs = now.duration_since(start).as_secs_f64();
+        if secs < 5.0 {
+            return false;
+        }
+        let perf_log_enabled = tracing::enabled!(target: "ruffle_aqw_perf", tracing::Level::INFO);
+        let apply_switches = perf_log_enabled || self.windows_logged == 0;
+
+        if !perf_log_enabled {
+            if apply_switches {
+                ruffle_render_wgpu::set_atlas_enabled(!crate::grimcodex::exe_flag("no-atlas"));
+                ruffle_core::set_cache_size_steps(!crate::grimcodex::exe_flag("no-cache-steps"));
+                ruffle_render_wgpu::set_cache_batch_enabled(!crate::grimcodex::exe_flag("no-glow-batch"));
+                ruffle_render_wgpu::layer_cache::set_enabled(!crate::grimcodex::exe_flag("no-layer-cache"));
+                ruffle_core::interpolation_replay::set_enabled(!crate::grimcodex::exe_flag("no-replay"));
+            }
+            let _ = ruffle_render_wgpu::perf_counters::take();
+            *self = PerfStats {
+                window_start: Some(now),
+                last_frame: self.last_frame,
+                windows_logged: self.windows_logged,
+                retention_reports_at: self.retention_reports_at,
+                last_drawn_fps: self.renders as f64 / secs,
+                interpolation_rate: self.interpolation_rate,
+                interpolation_costs: self.interpolation_costs,
+                interpolation_uncapped: self.interpolation_uncapped,
+                ..Default::default()
+            };
+            return true;
+        }
+
         let timers_at = *self
             .timers_at
             .get_or_insert_with(timers::snapshot);
@@ -282,10 +325,6 @@ impl PerfStats {
         let replay_at = *self
             .replay_at
             .get_or_insert_with(ruffle_core::interpolation_replay::stats);
-        let secs = now.duration_since(start).as_secs_f64();
-        if secs < 5.0 {
-            return false;
-        }
         let avg = |sum: f64, n: u32| if n == 0 { 0.0 } else { sum / n as f64 };
         tracing::info!(
             target: "ruffle_aqw_perf",
@@ -421,11 +460,12 @@ struct Freed {
     before: (u64, u64),
     after: (u64, u64),
     /// How long the three steps took on this thread, in ms: the shapes, the spare textures,
-    /// the heap pages.
+    /// the Windows heap compaction / working-set trim.
     took_ms: [f32; 3],
-    /// Whether the heap's unused pages were returned on this thread (`after` has them) or
-    /// are being returned in the background (a log line of its own says when and how much).
-    heap_waited: bool,
+    /// Number of Windows heaps compacted.
+    heaps_compacted: usize,
+    /// Whether the process working set was also trimmed (`thorough` mode).
+    trimmed_ws: bool,
     /// The thorough way only: (loaded SWFs nothing used any more, now freed; the
     /// milliseconds that took).
     libraries: Option<(usize, f64)>,
@@ -436,14 +476,15 @@ impl std::fmt::Display for Freed {
         let [shapes, textures, heap] = self.took_ms;
         write!(
             f,
-            "{} -> {} MB committed (working set {} -> {} MB); {} shapes not drawn in the last 30 s, the spare textures and unused heap pages freed in {:.1} ms (shapes {shapes:.1}, textures {textures:.1}, heap pages {heap:.1}){}",
+            "{} -> {} MB committed (working set {} -> {} MB); {} shapes not drawn in the last 30 s, spare textures and {} Windows heaps compacted{} in {:.1} ms (shapes {shapes:.1}, textures {textures:.1}, heaps {heap:.1})",
             self.before.1,
             self.after.1,
             self.before.0,
             self.after.0,
             self.shapes,
+            self.heaps_compacted,
+            if self.trimmed_ws { " + working set trimmed" } else { "" },
             shapes + textures + heap,
-            if self.heap_waited { "" } else { "; the heap's pages go back in the background" },
         )?;
         if let Some((libraries, ms)) = self.libraries {
             write!(f, "; before that, {libraries} loaded SWFs nothing used any more freed in {ms:.0} ms")?;
@@ -452,36 +493,14 @@ impl std::fmt::Display for Freed {
     }
 }
 
-/// TEST SWITCH: `RUFFLE_HEAP_RETURN=wait`: freeing memory returns the heap's unused pages on
-/// the main thread and waits for every worker, as it did (for comparisons).
-fn heap_return_waits() -> bool {
-    static WAITS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *WAITS.get_or_init(|| std::env::var("RUFFLE_HEAP_RETURN").is_ok_and(|value| value == "wait"))
-}
-
-/// AQW build: frees everything that can be freed without the picture changing: the shapes
-/// not drawn in the last 30 seconds (what is on screen is drawn in every picture), the spare
-/// textures and the layer cache, and the allocator's free pages. For the memory limit and
-/// "Free memory now".
-///
-/// The heap's pages were returned here, with a forced collect on this thread and on every
-/// worker, waited for: 10-16 ms in a test room, but 27-33 ms of a 37-42 ms freeing in a real
-/// session with a 3 GB limit (8 thousand pages, 5 thousand of them abandoned by their
-/// threads): a game frame late every time the limit worked. Returning memory to the system
-/// is the allocator's business for the whole process, not this thread's: now every thread
-/// only hands its own free pages back to the allocator (cheap; the workers when they are next
-/// free), and a thread started for it does the forced collect that gives them to the system.
-///
-/// That returns less: measured in a test room, the working set fell by 30-55 MB instead of
-/// 110-140 (only a forced collect on the main thread takes back the pages other threads
-/// abandoned), while the committed memory, which is mostly shapes and textures, fell as
-/// before. So the memory limit, which works by itself during play, frees this way, and
-/// "Free memory now", a click in the menu where a pause of 40 ms is not seen, frees the
-/// `thorough` way: forced, on this thread and every worker, waited for.
+/// AQW build: frees everything that can be freed without changing the visible scene:
+/// unused shape tessellations (>30 s), idle GPU textures & layer cache, and compacted
+/// Windows process heaps. In `thorough` mode (manual "Clean RAM", entering Super Lag Killer,
+/// or periodic background trim while minimized), also runs a full two-cycle GC sweep of
+/// unused SWF libraries and trims the Windows working set.
 fn free_memory(player: &mut ruffle_core::Player, thorough: bool) -> Freed {
     let before = process_memory_mb();
-    // (A click only: every loaded SWF nothing uses any more goes now, not within the next
-    // GC cycles: two whole cycles in one go, a pause the limit's own freeing must not make.)
+    // Full SWF library GC takes tens of ms (two cycles), so only run in thorough mode.
     let libraries = thorough.then(|| player.free_unused_libraries_now());
     let started = Instant::now();
     let shapes = ruffle_core::evict_unused_shapes(30);
@@ -493,8 +512,7 @@ fn free_memory(player: &mut ruffle_core::Player, thorough: bool) -> Freed {
         },
     );
     let textures_done = Instant::now();
-    let heap_waited = thorough || heap_return_waits();
-    let _ = heap_waited;
+    let heaps_compacted = crate::memory_split::compact_heaps(thorough);
     let heap_done = Instant::now();
     let ms = |from: Instant, to: Instant| (to - from).as_secs_f32() * 1000.0;
     Freed {
@@ -506,7 +524,8 @@ fn free_memory(player: &mut ruffle_core::Player, thorough: bool) -> Freed {
             ms(shapes_done, textures_done),
             ms(textures_done, heap_done),
         ],
-        heap_waited,
+        heaps_compacted,
+        trimmed_ws: thorough,
         libraries,
     }
 }
@@ -757,10 +776,15 @@ fn timer_parts(before: &[u64; ruffle_render_wgpu::perf_counters::timers::LEN]) -
 }
 
 impl MainWindow {
+    #[inline]
+    fn is_minimized(&self) -> bool {
+        self.minimized || self.host_minimized
+    }
+
     pub fn window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         if matches!(event, WindowEvent::RedrawRequested) {
             if self.low_resource {
-                if !self.minimized && !self.occluded {
+                if !self.is_minimized() && !self.occluded {
                     // Always honor genuine RedrawRequested (initial enable, resize, WM_PAINT after
                     // menu closes) without running player.render(). `check_redraw` stops requesting
                     // new frames once both swapchain buffers have been painted (0% GPU while idle).
@@ -776,7 +800,7 @@ impl MainWindow {
             // Don't render when nobody can see the result: while minimized, the
             // surface also keeps the size it had before, as `GuiController::resize`
             // refuses to reconfigure it to a zero size.
-            if !self.minimized && !self.occluded {
+            if !self.is_minimized() && !self.occluded {
                 let started = Instant::now();
                 let timers_before = ruffle_render_wgpu::perf_counters::timers::snapshot();
                 let walk_before = ruffle_core::render_walk_micros();
@@ -1385,13 +1409,7 @@ impl MainWindow {
                 if let Some(mut player) = self.player.get() {
                     // (A click in the menu: the pause of the thorough way is not seen.)
                     let freed = free_memory(&mut player, true);
-                    tracing::info!(target: "ruffle_aqw_perf", "free memory now: {freed}");
-                    // (Diagnostic: what the allocator holds right after, in full.)
-                    tracing::info!(
-                        target: "ruffle_aqw_perf",
-                        "allocator statistics after it: {}",
-                        crate::memory_split::allocator_json_line()
-                    );
+                    tracing::info!("free memory now: {freed}");
                 }
                 self.gui.window().request_redraw();
             }
@@ -1710,9 +1728,10 @@ impl MainWindow {
                     if perf.maybe_log(new_time) {
                         // AQW build: with the render thread, the calls that had to wait for
                         // a picture being recorded since the last report.
-                        if let Some(waits) = ruffle_render_wgpu::render_thread::waits_report::<
-                            crate::gui::MovieView,
-                        >(player.renderer_mut())
+                        if tracing::enabled!(target: "ruffle_aqw_perf", tracing::Level::INFO)
+                            && let Some(waits) = ruffle_render_wgpu::render_thread::waits_report::<
+                                crate::gui::MovieView,
+                            >(player.renderer_mut())
                         {
                             tracing::info!(
                                 target: "ruffle_aqw_perf",
@@ -1747,7 +1766,7 @@ impl MainWindow {
     fn pace_interpolation(&mut self) {
         self.next_draw_time = None;
         self.uncapped = false;
-        if self.minimized || self.occluded || self.low_resource {
+        if self.is_minimized() || self.occluded || self.low_resource {
             // (A step on trial cannot be judged while nothing is shown: it stands.)
             self.limit_trial = None;
             return;
@@ -2068,7 +2087,7 @@ impl MainWindow {
     }
 
     fn check_redraw(&self) {
-        if self.minimized || self.occluded {
+        if self.is_minimized() || self.occluded {
             return;
         }
         if self.low_resource {
@@ -2326,6 +2345,7 @@ impl ApplicationHandler<RuffleEvent> for App {
                 start_fullscreen,
                 loaded,
                 minimized: false,
+                host_minimized: false,
                 occluded: false,
                 mouse_pos: PhysicalPosition::new(0.0, 0.0),
                 mouse_move_pending: false,
@@ -2563,7 +2583,13 @@ impl ApplicationHandler<RuffleEvent> for App {
                         main_window.low_resource = enabled;
                         main_window.low_resource_frames_drawn = 0;
                         main_window.gui.set_low_resource(enabled);
-                        if !enabled {
+                        if enabled {
+                            main_window.next_draw_time = None;
+                            if let Some(mut player) = main_window.player.get() {
+                                let freed = free_memory(&mut player, true);
+                                tracing::info!("Super Lag Killer memory cleanup: {freed}");
+                            }
+                        } else {
                             main_window.frame_since_render = true;
                         }
                         main_window.gui.window().request_redraw();
@@ -2571,6 +2597,24 @@ impl ApplicationHandler<RuffleEvent> for App {
                             "Super Lag Killer {}",
                             if enabled { "enabled (Flash GPU render suspended)" } else { "disabled (render resumed)" }
                         );
+                    }
+                    GrimIpcCommand::SetMinimized { minimized } => {
+                        if main_window.host_minimized != minimized {
+                            main_window.host_minimized = minimized;
+                            if minimized {
+                                main_window.next_draw_time = None;
+                            } else {
+                                main_window.frame_since_render = true;
+                                main_window.low_resource_frames_drawn = 0;
+                                main_window.gui.window().request_redraw();
+                            }
+                        }
+                    }
+                    GrimIpcCommand::FreeMemory { thorough } => {
+                        if let Some(mut player) = main_window.player.get() {
+                            let freed = free_memory(&mut player, thorough);
+                            tracing::info!("host memory cleanup (thorough={thorough}): {freed}");
+                        }
                     }
                     GrimIpcCommand::Shutdown => {
                         event_loop.exit();
