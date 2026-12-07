@@ -43,6 +43,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for technical details.
 
 ## Credits
 
+- **GrimLi CODEX** — https://github.com/zsxbb/grimli-codex
 - **Grimoire Li (Grimlite-Li)**
   - https://github.com/Froztt13/Grimlite-Li
   - https://github.com/jib-akbr/Grimlite-Li
