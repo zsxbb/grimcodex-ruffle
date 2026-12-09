@@ -387,6 +387,7 @@ namespace Grimoire.UI.Maid
             private DarkTextBox _txtMasterIgn;
             private DarkButton _btnUseMainIgn;
             private DarkComboBox _cmbServer;
+            private DarkButton _btnUseMainServer;
             private DarkTextBox _txtSkillCombo;
             private DarkCheckBox _chkWaitSkill;
             private DarkTextBox _txtJoinMap;
@@ -395,7 +396,9 @@ namespace Grimoire.UI.Maid
             private DarkCheckBox _chkEnableMaid;
             private DarkButton _btnApplyLive;
 
+            private TableLayoutPanel _statusBar;
             private DarkLabel _lblStatus;
+            private Label _lblClearLogs;
             private TextBox _txtLog;
             private readonly Queue<string> _logLines = new Queue<string>();
             private const int MaxLogLines = 12;
@@ -509,14 +512,9 @@ namespace Grimoire.UI.Maid
 
                 // Row 2: Class (by name)
                 var lblClass = CreateFieldLabel("Class");
-                var classAutoComplete = new AutoCompleteStringCollection();
-                classAutoComplete.AddRange(MaidCodexStore.PopularClasses);
                 _txtClass = new DarkTextBox
                 {
                     Dock = DockStyle.Fill,
-                    AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-                    AutoCompleteSource = AutoCompleteSource.CustomSource,
-                    AutoCompleteCustomSource = classAutoComplete,
                     Margin = new Padding(0, 3, 0, 4)
                 };
                 _txtClass.TextChanged += (s, e) =>
@@ -571,11 +569,6 @@ namespace Grimoire.UI.Maid
                 {
                     try { SendMessage(_txtJoinMap.Handle, EM_SETCUEBANNER, (IntPtr)1, "mapname-1945"); } catch { }
                 };
-                _txtJoinMap.TextChanged += (s, e) =>
-                {
-                    Config.JoinMap = _txtJoinMap.Text.Trim();
-                    _onConfigChanged?.Invoke();
-                };
 
                 _btnJoinMap = CreateCompactButton("Join", 60);
                 _btnJoinMap.Enabled = false;
@@ -589,8 +582,6 @@ namespace Grimoire.UI.Maid
                         AppendLog("Enter map-room first (e.g. mapname-1945).");
                         return;
                     }
-                    Config.JoinMap = target;
-                    _onConfigChanged?.Invoke();
                     MaidCodexSocketClient client;
                     lock (_clientLock) client = _client;
                     client?.RequestManualJoin(target);
@@ -600,8 +591,8 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(_txtJoinMap, 1, 4);
                 _fieldsGrid.Controls.Add(_btnJoinMap, 2, 4);
 
-                // Row 5: Master IGN + Main
-                var lblMaster = CreateFieldLabel("Master IGN");
+                // Row 5: Master Name + Me
+                var lblMaster = CreateFieldLabel("Master Name");
                 _txtMasterIgn = new DarkTextBox
                 {
                     Dock = DockStyle.Fill,
@@ -613,7 +604,7 @@ namespace Grimoire.UI.Maid
                     _onConfigChanged?.Invoke();
                 };
 
-                _btnUseMainIgn = CreateCompactButton("Main", 60);
+                _btnUseMainIgn = CreateCompactButton("Me", 60);
                 _btnUseMainIgn.Margin = new Padding(0, 2, 0, 3);
                 _btnUseMainIgn.Click += (s, e) =>
                 {
@@ -636,13 +627,13 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(_txtMasterIgn, 1, 5);
                 _fieldsGrid.Controls.Add(_btnUseMainIgn, 2, 5);
 
-                // Row 6: Server (auto-detected from Main client, no "With Master" label)
+                // Row 6: Server + Me (detects current server from Main client)
                 var lblServer = CreateFieldLabel("Server");
                 _cmbServer = new DarkComboBox
                 {
                     Dock = DockStyle.Fill,
                     DropDownStyle = ComboBoxStyle.DropDownList,
-                    Margin = new Padding(0, 3, 0, 4)
+                    Margin = new Padding(0, 3, 6, 4)
                 };
                 PopulateServerList();
                 _cmbServer.SelectedIndexChanged += (s, e) =>
@@ -652,9 +643,36 @@ namespace Grimoire.UI.Maid
                     Config.ServerName = _cmbServer.SelectedItem?.ToString() ?? (_resolveMainServer?.Invoke() ?? "Yorumi");
                     _onConfigChanged?.Invoke();
                 };
+                _btnUseMainServer = CreateCompactButton("Me", 60);
+                _btnUseMainServer.Margin = new Padding(0, 2, 0, 3);
+                _btnUseMainServer.Click += (s, e) =>
+                {
+                    if (_isRunning) return;
+                    try
+                    {
+                        if (!Player.IsLoggedIn)
+                        {
+                            AppendLog("Main account is not logged in.");
+                            return;
+                        }
+                        string detected = _resolveMainServer?.Invoke();
+                        if (!string.IsNullOrWhiteSpace(detected))
+                        {
+                            _userPickedServer = false;
+                            SelectServerInDropdown(detected);
+                            Config.ServerName = detected;
+                            _onConfigChanged?.Invoke();
+                        }
+                        else
+                        {
+                            AppendLog("Could not detect Main client server.");
+                        }
+                    }
+                    catch { }
+                };
                 _fieldsGrid.Controls.Add(lblServer, 0, 6);
                 _fieldsGrid.Controls.Add(_cmbServer, 1, 6);
-                _fieldsGrid.SetColumnSpan(_cmbServer, 2);
+                _fieldsGrid.Controls.Add(_btnUseMainServer, 2, 6);
 
                 // 2. Action bar: Enable Maid (Codex Pill Switch) + Apply (full headless, no Show Window)
                 _actionBar = new TableLayoutPanel
@@ -705,15 +723,52 @@ namespace Grimoire.UI.Maid
                 _actionBar.Controls.Add(_chkEnableMaid, 0, 0);
                 _actionBar.Controls.Add(_btnApplyLive, 2, 0);
 
-                // 3. Compact status line
+                // 3. Compact status line + small top-right Clear Logs action
+                _statusBar = new TableLayoutPanel
+                {
+                    Dock = DockStyle.Fill,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    ColumnCount = 2,
+                    RowCount = 1,
+                    Margin = new Padding(0, 2, 0, 4),
+                    Padding = Padding.Empty
+                };
+                _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+                _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                _statusBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
                 _lblStatus = new DarkLabel
                 {
                     Text = "Offline",
                     ForeColor = Color.Silver,
                     AutoSize = true,
-                    Dock = DockStyle.Fill,
-                    Margin = new Padding(2, 2, 2, 6)
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(2, 0, 6, 0)
                 };
+
+                _lblClearLogs = new Label
+                {
+                    Text = "Clear Logs",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Right,
+                    Cursor = Cursors.Hand,
+                    BackColor = Color.Transparent,
+                    ForeColor = Color.FromArgb(148, 156, 170),
+                    Font = new Font("Segoe UI", 7.75f, FontStyle.Regular),
+                    Margin = new Padding(4, 1, 2, 0)
+                };
+                _lblClearLogs.MouseEnter += (s, e) => _lblClearLogs.ForeColor = Color.FromArgb(230, 234, 242);
+                _lblClearLogs.MouseLeave += (s, e) => _lblClearLogs.ForeColor = Color.FromArgb(148, 156, 170);
+                _lblClearLogs.Click += (s, e) =>
+                {
+                    _logLines.Clear();
+                    if (_txtLog != null && !_txtLog.IsDisposed)
+                        _txtLog.Clear();
+                };
+
+                _statusBar.Controls.Add(_lblStatus, 0, 0);
+                _statusBar.Controls.Add(_lblClearLogs, 1, 0);
 
                 // 4. Activity log
                 _txtLog = new TextBox
@@ -731,7 +786,7 @@ namespace Grimoire.UI.Maid
 
                 _rootLayout.Controls.Add(_fieldsGrid, 0, 0);
                 _rootLayout.Controls.Add(_actionBar, 0, 1);
-                _rootLayout.Controls.Add(_lblStatus, 0, 2);
+                _rootLayout.Controls.Add(_statusBar, 0, 2);
                 _rootLayout.Controls.Add(_txtLog, 0, 3);
 
                 this.Controls.Add(_rootLayout);
@@ -763,6 +818,13 @@ namespace Grimoire.UI.Maid
                         _txtLog.BackColor = Color.FromArgb(22, 22, 28);
                         _txtLog.ForeColor = Color.FromArgb(198, 204, 214);
                         _txtLog.Font = new Font("Consolas", 8.25f);
+                    }
+
+                    if (_lblClearLogs != null && !_lblClearLogs.IsDisposed)
+                    {
+                        _lblClearLogs.BackColor = Color.Transparent;
+                        _lblClearLogs.ForeColor = Color.FromArgb(148, 156, 170);
+                        _lblClearLogs.Font = new Font("Segoe UI", 7.75f, FontStyle.Regular);
                     }
                 }
                 catch { }
@@ -815,7 +877,7 @@ namespace Grimoire.UI.Maid
                     ? MaidCodexAccountConfig.DefaultSkillCombo
                     : Config.SkillCombo;
                 _chkWaitSkill.Checked = Config.WaitSkill;
-                _txtJoinMap.Text = Config.JoinMap ?? "";
+                _txtJoinMap.Text = "";
                 Config.StartHidden = true;
 
                 string srv = MaidCodexAccountConfig.IsWithMasterServer(Config.ServerName)
@@ -1076,6 +1138,7 @@ namespace Grimoire.UI.Maid
                     _txtUsername.Enabled = !running;
                     _txtPassword.Enabled = !running;
                     _cmbServer.Enabled = !running;
+                    _btnUseMainServer.Enabled = !running;
                     _btnApplyLive.Enabled = running;
                     _btnJoinMap.Enabled = running;
                 });

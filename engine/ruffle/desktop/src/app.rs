@@ -1352,6 +1352,13 @@ impl MainWindow {
             Setting::Interpolation(on) => {
                 ruffle_core::frame_interpolation::set_enabled(on);
                 grimcodex::save_interpolation(on);
+                if on {
+                    self.draw_divisor = 1;
+                    self.divisor_up_since = None;
+                    self.divisor_down_since = None;
+                    self.pipeline_limit = None;
+                    self.saturated_since = None;
+                }
                 tracing::info!("Frame interpolation turned {}", if on { "on" } else { "off" });
                 // The render thread comes with interpolation, but only from the start.
                 self.gui
@@ -1904,6 +1911,16 @@ impl MainWindow {
             .as_ref()
             .filter(|limit| now.duration_since(limit.learned) < limit.hold)
             .map(|limit| limit.per_thread_ms);
+        let once_per_frame =
+            (self.refresh_interval * self.draw_divisor).as_secs_f64() * 1.5 > 1.0 / frame_rate;
+        // While stuck in once_per_frame (e.g. draw_divisor >= 2 on a 60 Hz display), no
+        // in-between pictures run so `self.between_cost_ms` would stay frozen at its old spike
+        // value forever. Cap it by the live `draw_cost_ms` so recovery isn't blocked.
+        let effective_between_ms = if once_per_frame {
+            self.between_cost_ms.min(self.draw_cost_ms)
+        } else {
+            self.between_cost_ms
+        };
         let divisor_for = |draw_cost_ms: f64,
                            between_cost_ms: f64,
                            thread_cost_ms: f64,
@@ -1917,12 +1934,13 @@ impl MainWindow {
                         .min(PIPELINE_BUDGET_MS / (thread_cost_ms * per_thread_ms).max(0.5));
                 }
             }
-            (refresh_hz / per_second).ceil().clamp(1.0, 16.0) as u32
+            // Small tolerance (-0.08) avoids snapping 60 Hz -> divisor 2 (24 FPS) on a 1-7% dip.
+            (refresh_hz / per_second - 0.08).ceil().clamp(1.0, 16.0) as u32
         };
-        let needed = divisor_for(self.draw_cost_ms, self.between_cost_ms, thread_cost_ms, None);
+        let needed = divisor_for(self.draw_cost_ms, effective_between_ms, thread_cost_ms, None);
         let fitting = divisor_for(
             self.draw_cost_ms,
-            self.between_cost_ms,
+            effective_between_ms,
             thread_cost_ms,
             pipeline,
         );
@@ -1933,14 +1951,15 @@ impl MainWindow {
             }
             now.duration_since(*since.get_or_insert(now)).as_secs_f64() >= secs
         };
+        // Use gentler hysteresis (1.12x) when recovering out of once_per_frame so 60 Hz laptops
+        // don't stay permanently trapped at 24 FPS after a temporary loading/translation spike.
+        let recovery_margin = if once_per_frame { 1.12 } else { 1.3 };
         let affordable = divisor_for(
-            self.draw_cost_ms * 1.3,
-            self.between_cost_ms * 1.3,
-            thread_cost_ms * 1.3,
+            self.draw_cost_ms * recovery_margin,
+            effective_between_ms * recovery_margin,
+            thread_cost_ms * recovery_margin,
             pipeline,
         );
-        let once_per_frame =
-            (self.refresh_interval * self.draw_divisor).as_secs_f64() * 1.5 > 1.0 / frame_rate;
         let big_step = once_per_frame || affordable * 2 <= self.draw_divisor;
         // With the render thread: the pictures follow each other slower than aimed for, and
         // this thread spends much of the time between them waiting for the render thread
@@ -2459,6 +2478,15 @@ impl ApplicationHandler<RuffleEvent> for App {
 
             (Some(main_window), RuffleEvent::GrimCodexNotice(notice)) => {
                 main_window.gui.show_notice(notice);
+            }
+
+            (Some(main_window), RuffleEvent::TranslationUpdated) => {
+                if let Some(mut player) = main_window.player.get()
+                    && player.refresh_translations() > 0
+                {
+                    main_window.frame_since_render = true;
+                    main_window.gui.window().request_redraw();
+                }
             }
 
             (Some(main_window), RuffleEvent::BrowseAndOpen(options, open_type)) => {

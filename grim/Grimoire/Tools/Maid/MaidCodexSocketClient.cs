@@ -122,9 +122,7 @@ namespace Grimoire.Tools.Maid
         private string _skillComboText;
         private List<string> _skillComboRefs;
         private bool _waitSkill;
-        private string _joinMap;
         private string _pendingJoinMap;
-        private int _lastManualJoinTick;
 
         private CancellationTokenSource _cts;
         private TcpClient _tcp;
@@ -200,7 +198,6 @@ namespace Grimoire.Tools.Maid
                 : skillCombo.Trim();
             _skillComboRefs = ParseSkillCombo(_skillComboText);
             _waitSkill = waitSkill;
-            _joinMap = NormalizeMapSpec(joinMap);
             _onStatus = onStatus;
             _onLog = onLog;
             _classNeedsEquip = !string.IsNullOrWhiteSpace(_className);
@@ -226,7 +223,6 @@ namespace Grimoire.Tools.Maid
 
             lock (_configLock)
             {
-                _joinMap = normalized;
                 _pendingJoinMap = normalized;
             }
             Log($"Joining {normalized}...");
@@ -295,7 +291,6 @@ namespace Grimoire.Tools.Maid
             string newCombo = string.IsNullOrWhiteSpace(skillCombo)
                 ? MaidCodexAccountConfig.DefaultSkillCombo
                 : skillCombo.Trim();
-            string newJoinMap = NormalizeMapSpec(joinMap);
             bool classChanged = false;
 
             lock (_configLock)
@@ -309,7 +304,6 @@ namespace Grimoire.Tools.Maid
                 _skillComboText = newCombo;
                 _skillComboRefs = ParseSkillCombo(newCombo);
                 _waitSkill = waitSkill;
-                _joinMap = newJoinMap;
             }
 
             if (classChanged && !string.IsNullOrWhiteSpace(newClass))
@@ -457,7 +451,6 @@ namespace Grimoire.Tools.Maid
             _bankLoadingStarted = false;
             _isAlive = true;
             _pendingJoinMap = null;
-            _lastManualJoinTick = 0;
             _deathTimeUtc = DateTime.MinValue;
             _sfsUserId = 0;
             _charId = 0;
@@ -1167,25 +1160,6 @@ namespace Grimoire.Tools.Maid
                             {
                                 _spamBackoffMs = Math.Min(_spamBackoffMs + 250, 2000);
                                 _lastSpamTimeUtc = DateTime.UtcNow;
-                            }
-                            else if (warn.IndexOf("locked zone", StringComparison.OrdinalIgnoreCase) >= 0)
-                            {
-                                string configuredMap;
-                                lock (_configLock) configuredMap = _joinMap;
-                                if (!string.IsNullOrWhiteSpace(configuredMap))
-                                {
-                                    int nowTick = Environment.TickCount;
-                                    if (_lastManualJoinTick == 0 || unchecked(nowTick - _lastManualJoinTick) >= 3500)
-                                    {
-                                        _lastManualJoinTick = nowTick;
-                                        lock (_configLock) _pendingJoinMap = configuredMap;
-                                        Log($"Locked zone -> joining {configuredMap}...");
-                                    }
-                                }
-                                else
-                                {
-                                    LogWarningThrottled("Locked zone! Fill 'Join Map' (e.g. mapname-1945) & click Join.");
-                                }
                             }
                             else
                             {
@@ -1933,7 +1907,7 @@ namespace Grimoire.Tools.Maid
                         continue;
                     }
 
-                    // 2.5 Manual / Locked-Zone Map Join (e.g. mapname-1945)
+                    // 2.5 One-shot Manual Map Join (triggered only when clicking Join)
                     string pendingMap = null;
                     lock (_configLock)
                     {
@@ -1945,43 +1919,21 @@ namespace Grimoire.Tools.Maid
                     }
                     if (!string.IsNullOrWhiteSpace(pendingMap))
                     {
-                        string baseMap = pendingMap.Contains("-") ? pendingMap.Split('-')[0].Trim() : pendingMap;
-                        if (!baseMap.Equals(_mapName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            EmitStatus("Joining", pendingMap);
-                            // Exit combat cleanly before room transfer (exact aqw-python join_map sequence)
-                            MoveToCell(_myCell, _myPad);
-                            await SafeDelay(600, ct).ConfigureAwait(false);
-                            string userForTfer = string.IsNullOrWhiteSpace(_canonicalUsername) ? _username : _canonicalUsername;
-                            SendRaw($"%xt%zm%cmd%1%tfer%{userForTfer}%{pendingMap}%");
-                            _lastManualJoinTick = Environment.TickCount;
-                            await SafeDelay(1200, ct).ConfigureAwait(false);
-                            continue;
-                        }
+                        EmitStatus("Joining", pendingMap);
+                        // Exit combat cleanly before room transfer (exact aqw-python join_map sequence)
+                        MoveToCell(_myCell, _myPad);
+                        await SafeDelay(600, ct).ConfigureAwait(false);
+                        string userForTfer = string.IsNullOrWhiteSpace(_canonicalUsername) ? _username : _canonicalUsername;
+                        SendRaw($"%xt%zm%cmd%1%tfer%{userForTfer}%{pendingMap}%");
+                        await SafeDelay(1200, ct).ConfigureAwait(false);
+                        continue;
                     }
 
-                    // 3. Follow Master IGN (map + cell)
+                    // 3. Follow Master Name (map + cell)
                     string masterIgn;
-                    string configuredJoinMap;
                     lock (_configLock)
                     {
                         masterIgn = _masterIgn;
-                        configuredJoinMap = _joinMap;
-                    }
-
-                    if (string.IsNullOrWhiteSpace(masterIgn) && !string.IsNullOrWhiteSpace(configuredJoinMap))
-                    {
-                        string baseMap = configuredJoinMap.Contains("-") ? configuredJoinMap.Split('-')[0].Trim() : configuredJoinMap;
-                        if (!baseMap.Equals(_mapName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            int nowTick = Environment.TickCount;
-                            if (_lastManualJoinTick == 0 || unchecked(nowTick - _lastManualJoinTick) >= 3500)
-                            {
-                                _lastManualJoinTick = nowTick;
-                                lock (_configLock) _pendingJoinMap = configuredJoinMap;
-                                continue;
-                            }
-                        }
                     }
 
                     if (!string.IsNullOrWhiteSpace(masterIgn) &&

@@ -17,6 +17,7 @@ namespace Grimoire.Tools.Maid
         public string MasterIgn { get; set; } = "";
         public string ServerName { get; set; } = "";
         public string SkillCombo { get; set; } = DefaultSkillCombo;
+        [JsonIgnore]
         public string JoinMap { get; set; } = "";
         public bool WaitSkill { get; set; } = false;
         public bool StartHidden { get; set; } = true;
@@ -139,8 +140,7 @@ namespace Grimoire.Tools.Maid
                                     item.ServerName = "";
                                 if (string.IsNullOrWhiteSpace(item.SkillCombo))
                                     item.SkillCombo = MaidCodexAccountConfig.DefaultSkillCombo;
-                                if (item.JoinMap == null)
-                                    item.JoinMap = "";
+                                item.JoinMap = "";
                                 item.StartHidden = true;
                             }
 

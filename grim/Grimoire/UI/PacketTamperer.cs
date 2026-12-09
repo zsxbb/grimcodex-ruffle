@@ -109,7 +109,7 @@ namespace Grimoire.UI
 
         private void FlashUtil_FlashCallServer(string function, params object[] args)
 		{
-			if (function == "packetFromServer" || function == "pext")
+			if (function == "packetFromServer")
             {
                 if (args == null || args.Length == 0 || args[0] == null)
                     return;

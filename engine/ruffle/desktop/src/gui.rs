@@ -1,6 +1,8 @@
 pub(crate) mod context_menu;
 mod controller;
 pub mod dialogs;
+pub(crate) mod death_overlay;
+pub(crate) mod emoji_overlay;
 pub(crate) mod join_autocomplete;
 mod locale;
 mod menu_bar;
@@ -25,6 +27,8 @@ pub use theme::ThemePreference;
 
 use crate::custom_event::RuffleEvent;
 use crate::gui::context_menu::ContextMenu;
+use crate::gui::death_overlay::DeathOverlay;
+use crate::gui::emoji_overlay::EmojiOverlay;
 use crate::gui::join_autocomplete::{JoinAutocomplete, KeyAction as JoinAutocompleteKeyAction};
 use crate::gui::prompt::{Action, Prompt};
 use crate::player::LaunchOptions;
@@ -52,6 +56,10 @@ pub struct RuffleGui {
     prompts: Vec<Prompt>,
     /// AQW build: floating `/join` map autocomplete above the chatbox.
     join_autocomplete: JoinAutocomplete,
+    /// AQW build: animated `:emoji:` overlay (chat log + speech bubbles) & green `:` autocomplete.
+    emoji_overlay: EmojiOverlay,
+    /// AQW build: minimalist Elden Ring-inspired tarnished gold death & respawn overlay.
+    death_overlay: DeathOverlay,
     /// AQW build: Low Resource Mode (Flash GPU rendering suspended while bots & network stay live).
     low_resource: bool,
     dialogs: Dialogs,
@@ -75,6 +83,8 @@ impl RuffleGui {
             context_menu: None,
             prompts: Vec::new(),
             join_autocomplete: JoinAutocomplete::new(),
+            emoji_overlay: EmojiOverlay::new(),
+            death_overlay: DeathOverlay::new(),
             low_resource: false,
             dialogs: Dialogs::new(
                 preferences.clone(),
@@ -162,10 +172,24 @@ impl RuffleGui {
             if self.context_menu.is_none()
                 && self
                     .join_autocomplete
-                    .show(egui_ctx, player, movie_to_window)
+                    .show(egui_ctx, player, &movie_to_window)
             {
                 movie_mutated = true;
             }
+
+            let allow_emoji_popup =
+                self.context_menu.is_none() && !self.join_autocomplete.is_visible();
+            if self.emoji_overlay.show(
+                egui_ctx,
+                player,
+                self.low_resource,
+                allow_emoji_popup,
+                &movie_to_window,
+            ) {
+                movie_mutated = true;
+            }
+
+            self.death_overlay.show(egui_ctx, self.low_resource);
         };
 
         if let Some(prompt) = self.prompts.first()
@@ -247,10 +271,13 @@ impl RuffleGui {
 
     pub fn is_join_autocomplete_visible(&self) -> bool {
         self.join_autocomplete.is_visible()
+            || self.emoji_overlay.has_visible_content(self.low_resource)
+            || self.death_overlay.has_visible_content(self.low_resource)
     }
 
     pub fn sync_join_autocomplete(&mut self, player: &mut Player) {
         self.join_autocomplete.sync_from_player(player);
+        self.emoji_overlay.sync_from_player(player);
     }
 
     pub fn handle_join_autocomplete_key(
@@ -258,11 +285,16 @@ impl RuffleGui {
         logical_key: &winit::keyboard::Key,
         player: &mut Player,
     ) -> JoinAutocompleteKeyAction {
-        self.join_autocomplete.handle_key_pressed(logical_key, player)
+        let join_res = self.join_autocomplete.handle_key_pressed(logical_key, player);
+        if join_res != JoinAutocompleteKeyAction::NotHandled {
+            return join_res;
+        }
+        self.emoji_overlay.handle_key_pressed(logical_key, player)
     }
 
     pub fn take_join_autocomplete_consumed_nav_key(&mut self) -> bool {
         self.join_autocomplete.take_consumed_nav_key()
+            || self.emoji_overlay.take_consumed_nav_key()
     }
 
     pub fn set_low_resource(&mut self, enabled: bool) {

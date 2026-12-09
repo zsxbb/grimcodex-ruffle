@@ -77,6 +77,7 @@ grimcodex-*.txt
 ## Scratch, logs & backups
 scratch/
 *.tmp
+*.etag
 *.log
 *.bak
 *.backup

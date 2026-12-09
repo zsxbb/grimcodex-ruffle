@@ -1,0 +1,77 @@
+name: Update In-Game Emoji Index
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'data/emoji/**/*.gif'
+      - 'data/emoji/**/*.png'
+      - 'data/emoji/*.gif'
+      - 'data/emoji/*.png'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-emoji-index
+  cancel-in-progress: false
+
+jobs:
+  update-emoji-index:
+    name: Regenerate data/emoji/index.json
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate data/emoji/index.json
+        run: |
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+
+          emoji_dir = Path("data/emoji")
+          entries = []
+          for p in sorted(emoji_dir.iterdir(), key=lambda x: x.name.lower()):
+              if not p.is_file():
+                  continue
+              if p.suffix.lower() not in (".gif", ".png"):
+                  continue
+              raw = p.read_bytes()
+              entries.append({
+                  "name": p.name,
+                  "sha256": hashlib.sha256(raw).hexdigest(),
+                  "size": len(raw),
+              })
+
+          out = json.dumps({"files": entries}, indent=2) + "\n"
+          (emoji_dir / "index.json").write_text(out, encoding="utf-8", newline="\n")
+          print(f"Wrote data/emoji/index.json with {len(entries)} entries.")
+          PY
+
+      - name: Commit & push updated emoji index
+        run: |
+          if git diff --quiet -- data/emoji/index.json; then
+            echo "No changes to data/emoji/index.json."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add data/emoji/index.json
+          git commit -m "chore(emoji): sync data/emoji/index.json [skip ci]"
+          git pull --rebase origin main
+          git push origin main
+

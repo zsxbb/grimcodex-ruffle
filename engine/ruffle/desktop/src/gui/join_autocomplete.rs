@@ -10,7 +10,7 @@ use winit::keyboard::{Key, NamedKey};
 const EMBEDDED_MAP_CSV: &str = include_str!("../../../../../data/locations_mapnames.csv");
 const RELOAD_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 
-const MAX_VISIBLE: usize = 4;
+const MAX_VISIBLE: usize = 5;
 const POPUP_MIN_WIDTH: f32 = 210.0;
 const POPUP_MAX_WIDTH: f32 = 275.0;
 const ROW_HEIGHT: f32 = 18.0;

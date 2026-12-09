@@ -46,6 +46,11 @@ namespace Grimoire.Tools
         public static volatile int LastSwfLoadProgress;
         public static event Action<Server[]> ServersLoaded;
 
+        private static int _respawnSeq;
+        private static int _areaChangeSeq;
+        public static int RespawnSeq => Volatile.Read(ref _respawnSeq);
+        public static int AreaChangeSeq => Volatile.Read(ref _areaChangeSeq);
+
         /// <summary>
         /// Sends the specified packet to the server.
         /// </summary>
@@ -563,6 +568,7 @@ namespace Grimoire.Tools
 					}
 					break;*/
                 case "resPlayerTimed":
+                    Interlocked.Increment(ref _respawnSeq);
                     //Ensure remove all auras when respawn (aura might stuck when received packet loss)
                     Flash.Call("ResetAura", new string[0]);
                     break;
@@ -781,6 +787,7 @@ namespace Grimoire.Tools
                         break;
 
                     case "moveToArea":
+                        Interlocked.Increment(ref _areaChangeSeq);
                         //data.areaName = $"{BotManager.Instance.tbMapSpoof.Text}";
                         World.realmap = data.areaName.ToString();
                         if (BotManager.Instance.chkMapSpoofer.Checked)

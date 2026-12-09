@@ -14,6 +14,12 @@ namespace Grimoire.Tools.FlashBridge
         /// </summary>
         event Func<string, object[], string> ExternalCallReceived;
 
+        /// <summary>
+        /// Fired asynchronously on a background thread when an eligible display-only SWF text field
+        /// misses the engine's in-memory text override store (ctx: 0 = Ui, 1 = ChatLog, 2 = ProperNoun).
+        /// </summary>
+        event Action<string, int> TextOverrideMiss;
+
         void LoadSwf(string swfPath, Control hostContainer);
         string CallFunctionXml(string xmlRequest);
         string CallFunction(string functionName, params object[] args);
@@ -24,5 +30,12 @@ namespace Grimoire.Tools.FlashBridge
         void SetMinimized(bool minimized);
         void FreeMemory(bool thorough = true);
         void Resize(int width, int height);
+
+        /// <summary>
+        /// Generic display-only SWF EditText override controls (used by localization/UI plugins).
+        /// </summary>
+        void SetTextOverrideEnabled(bool enabled);
+        void LoadTextOverrides(string payloadJson, bool clearExisting);
+        void ClearTextOverrides();
     }
 }

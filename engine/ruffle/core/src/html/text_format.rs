@@ -1248,6 +1248,14 @@ impl FormatSpans {
         }
     }
 
+    /// AQW build: scales every span's font size by `scale` (clamped to a readable minimum)
+    /// so longer translated button/label strings fit their fixed SWF boxes cleanly.
+    pub fn scale_font_sizes(&mut self, scale: f64) {
+        for span in &mut self.spans {
+            span.font.size = (span.font.size * scale).max(7.5);
+        }
+    }
+
     /// Retrieve the text span at a particular index.
     ///
     /// Text span indices are ephemeral and can change arbitrarily any time the

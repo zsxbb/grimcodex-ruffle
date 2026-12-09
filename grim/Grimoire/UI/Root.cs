@@ -409,6 +409,11 @@ namespace Grimoire.UI
                         await CodexBankManager.Instance.SyncLocationsCsvAsync();
                     }
                     catch { }
+                    try
+                    {
+                        await CodexBankManager.Instance.SyncEmojisAsync();
+                    }
+                    catch { }
                     await Task.Delay(TimeSpan.FromMinutes(30));
                 }
             });
@@ -453,7 +458,8 @@ namespace Grimoire.UI
 
         private void LoadPlugins()
         {
-            Program.PluginsManager.LoadRange(Directory.GetFiles(Program.PluginsPath));
+            if (Directory.Exists(Program.PluginsPath))
+                Program.PluginsManager.LoadRange(Directory.GetFiles(Program.PluginsPath, "*.dll"));
         }
 
         class CharInfo
@@ -1859,6 +1865,8 @@ namespace Grimoire.UI
         {
             if (IsRunning)
             {
+                if (chkAutoAttack != null && chkAutoAttack.Checked)
+                    chkAutoAttack.Checked = false;
                 startToolStripMenuItem.Enabled = false;
                 stopToolStripMenuItem.Enabled = true;
             }
@@ -2215,6 +2223,7 @@ namespace Grimoire.UI
             if (cell != null)
             {
                 string pad = (string)this.cbPads.SelectedItem;
+                Interlocked.Increment(ref _manualCellJumpSeq);
                 Player.MoveToCell(cell, pad ?? "Spawn");
             }
             ReturnFocusToGame();
@@ -2226,6 +2235,7 @@ namespace Grimoire.UI
             if (pad != null)
             {
                 string cell = (string)this.cbCells.SelectedItem;
+                Interlocked.Increment(ref _manualCellJumpSeq);
                 Player.MoveToCell(cell ?? Player.Cell, pad);
             }
             ReturnFocusToGame();
@@ -2307,6 +2317,7 @@ namespace Grimoire.UI
         }
 
         private CancellationTokenSource _autoAttackCts;
+        private int _manualCellJumpSeq;
 
         private async void chkAutoAttack_CheckedChanged(object sender, EventArgs e)
         {
@@ -2318,7 +2329,7 @@ namespace Grimoire.UI
                 return;
             }
 
-            if (!Player.IsLoggedIn || chkStartBot.Checked)
+            if (!Player.IsLoggedIn || chkStartBot.Checked || BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
             {
                 chkAutoAttack.Checked = false;
                 return;
@@ -2361,27 +2372,115 @@ namespace Grimoire.UI
                     string lastCell = "";
                     string lastPad = "Spawn";
                     bool wasDead = false;
+                    bool pendingRespawnReturn = false;
+                    bool respawnGraceActive = false;
+                    int respawnGraceUntilTick = 0;
+                    int respawnReturnRetries = 0;
+                    int lastRespawnSeq = Flash.RespawnSeq;
+                    int lastAreaSeq = Flash.AreaChangeSeq;
+                    int lastManualJumpSeq = Volatile.Read(ref _manualCellJumpSeq);
                     int lastCellCheckTick = 0;
 
-                    while (!ct.IsCancellationRequested && Player.IsLoggedIn)
+                    while (!ct.IsCancellationRequested && Player.IsLoggedIn && BotManager.Instance?.ActiveBotEngine?.IsRunning != true)
                     {
+                        int curAreaSeq = Flash.AreaChangeSeq;
+                        if (curAreaSeq != lastAreaSeq)
+                        {
+                            lastAreaSeq = curAreaSeq;
+                            lastCell = "";
+                            lastPad = "Spawn";
+                            wasDead = false;
+                            pendingRespawnReturn = false;
+                            respawnGraceActive = false;
+                            respawnReturnRetries = 0;
+                            lastCellCheckTick = 0;
+                        }
+
+                        int curManualJumpSeq = Volatile.Read(ref _manualCellJumpSeq);
+                        if (curManualJumpSeq != lastManualJumpSeq)
+                        {
+                            lastManualJumpSeq = curManualJumpSeq;
+                            pendingRespawnReturn = false;
+                            respawnGraceActive = false;
+                            respawnReturnRetries = 0;
+                            lastCellCheckTick = 0;
+                        }
+
+                        int curRespawnSeq = Flash.RespawnSeq;
+                        if (curRespawnSeq != lastRespawnSeq)
+                        {
+                            lastRespawnSeq = curRespawnSeq;
+                            if (!string.IsNullOrEmpty(lastCell) && lastCell != "null")
+                            {
+                                pendingRespawnReturn = true;
+                                respawnGraceActive = true;
+                                respawnGraceUntilTick = unchecked(Environment.TickCount + 3000);
+                                respawnReturnRetries = 0;
+                            }
+                        }
+
                         if (!Player.IsAlive)
                         {
                             wasDead = true;
-                            await Task.Delay(1000, ct).ConfigureAwait(false);
+                            if (!string.IsNullOrEmpty(lastCell) && lastCell != "null")
+                            {
+                                pendingRespawnReturn = true;
+                                respawnReturnRetries = 0;
+                            }
+                            await Task.Delay(500, ct).ConfigureAwait(false);
                             continue;
                         }
 
-                        if (wasDead)
+                        if (pendingRespawnReturn)
                         {
-                            if (!string.IsNullOrEmpty(lastCell) && lastCell != "null")
+                            if (wasDead)
                             {
-                                LogForm.Instance.AppendDebug($"[AutoAttack] Respawning back to cell: {lastCell}, pad: {lastPad}\r\n");
-                                Player.MoveToCell(lastCell, lastPad);
-                                await Task.Delay(1000, ct).ConfigureAwait(false);
+                                wasDead = false;
+                                respawnGraceActive = true;
+                                respawnGraceUntilTick = unchecked(Environment.TickCount + 3000);
+                                await Task.Delay(600, ct).ConfigureAwait(false);
+                                if (!Player.IsAlive ||
+                                    Flash.AreaChangeSeq != lastAreaSeq ||
+                                    Volatile.Read(ref _manualCellJumpSeq) != lastManualJumpSeq ||
+                                    BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+                                    continue;
                             }
-                            wasDead = false;
-                            lastCellCheckTick = 0;
+
+                            if (string.IsNullOrEmpty(lastCell) || lastCell == "null")
+                            {
+                                pendingRespawnReturn = false;
+                                respawnGraceActive = false;
+                                respawnReturnRetries = 0;
+                            }
+                            else
+                            {
+                                string currentCell = Player.Cell;
+                                if (string.Equals(currentCell, lastCell, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    Player.SetSpawnPoint();
+                                    pendingRespawnReturn = false;
+                                    respawnReturnRetries = 0;
+                                    lastCellCheckTick = Environment.TickCount;
+                                }
+                                else if (respawnReturnRetries < 8)
+                                {
+                                    respawnReturnRetries++;
+                                    LogForm.Instance.AppendDebug($"[AutoAttack] Respawning back to cell: {lastCell}, pad: {lastPad} (try {respawnReturnRetries})\r\n");
+                                    Player.MoveToCell(lastCell, lastPad);
+                                    respawnGraceActive = true;
+                                    respawnGraceUntilTick = unchecked(Environment.TickCount + 3000);
+                                    await Task.Delay(1000, ct).ConfigureAwait(false);
+                                    continue;
+                                }
+                                else
+                                {
+                                    LogForm.Instance.AppendDebug($"[AutoAttack] Could not return to cell: {lastCell}, adapting to current cell.\r\n");
+                                    pendingRespawnReturn = false;
+                                    respawnGraceActive = false;
+                                    respawnReturnRetries = 0;
+                                    lastCellCheckTick = 0;
+                                }
+                            }
                         }
 
                         int nowTick = Environment.TickCount;
@@ -2392,8 +2491,27 @@ namespace Grimoire.UI
                             string currentPad = Player.Pad;
                             if (!string.IsNullOrEmpty(currentCell) && currentCell != "null")
                             {
-                                lastCell = currentCell;
-                                lastPad = !string.IsNullOrEmpty(currentPad) && currentPad != "null" ? currentPad : "Spawn";
+                                string normalizedPad = !string.IsNullOrEmpty(currentPad) && currentPad != "null" ? currentPad : "Spawn";
+                                bool inGrace = respawnGraceActive && unchecked(respawnGraceUntilTick - nowTick) > 0;
+
+                                if (inGrace && !string.IsNullOrEmpty(lastCell) &&
+                                    !string.Equals(currentCell, lastCell, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    pendingRespawnReturn = true;
+                                    respawnReturnRetries = 0;
+                                    continue;
+                                }
+
+                                if (!inGrace)
+                                    respawnGraceActive = false;
+
+                                if (!string.Equals(currentCell, lastCell, StringComparison.OrdinalIgnoreCase) ||
+                                    !string.Equals(normalizedPad, lastPad, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    lastCell = currentCell;
+                                    lastPad = normalizedPad;
+                                    Player.SetSpawnPoint();
+                                }
                             }
                         }
 
@@ -2424,7 +2542,25 @@ namespace Grimoire.UI
                                 {
                                     int cd = Player.SkillAvailable(listSkill[i].Index);
                                     if (cd > 0)
-                                        await Task.Delay(cd, ct).ConfigureAwait(false);
+                                    {
+                                        int waitUntil = unchecked(Environment.TickCount + cd);
+                                        while (!ct.IsCancellationRequested && unchecked(waitUntil - Environment.TickCount) > 0)
+                                        {
+                                            if (!Player.IsAlive ||
+                                                Flash.RespawnSeq != lastRespawnSeq ||
+                                                Flash.AreaChangeSeq != lastAreaSeq ||
+                                                BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+                                                break;
+
+                                            int remaining = unchecked(waitUntil - Environment.TickCount);
+                                            await Task.Delay(remaining > 250 ? 250 : remaining, ct).ConfigureAwait(false);
+                                        }
+                                        if (!Player.IsAlive ||
+                                            Flash.RespawnSeq != lastRespawnSeq ||
+                                            Flash.AreaChangeSeq != lastAreaSeq ||
+                                            BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+                                            continue;
+                                    }
                                 }
                                 if (listSkill[i].Type != Skill.SkillType.Label && Player.HasTarget)
                                     listSkill[i].ExecuteSkill();

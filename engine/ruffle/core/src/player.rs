@@ -2343,14 +2343,23 @@ impl Player {
         let walk_started = Instant::now();
         let (cache_draws, commands) = self.enter_arena_mut(|gc_context, gc_root, this| {
             let stage = gc_root.stage;
+            // AQW build: read live death-screen visibility & countdown directly from the shallow
+            // UI tree so replay branch reuse and cacheAsBitmap can never drop the state mid-death.
+            crate::display_object::sync_death_screen_from_stage(stage.into());
 
             // AQW build: with frame interpolation, the picture may be drawn from the last one
-            // recorded instead of walking the stage (see `replay`).
+            // recorded instead of walking the stage (see `replay`). While an in-game speech-bubble
+            // emoji is actively on screen, walk the stage so the emoji tracks the walking character
+            // smoothly at full interpolated FPS instead of stepping at 24 FPS.
             use crate::display_object::replay::Plan;
-            let (mut recorder, program) = match gc_root.replay.plan(this.needs_render) {
-                Plan::Walk => (None, None),
-                Plan::Record(recorder) => (Some(recorder), None),
-                Plan::Replay(program) => (None, Some(program)),
+            let (mut recorder, program) = if crate::aqw_emoji::has_active_placements() {
+                (None, None)
+            } else {
+                match gc_root.replay.plan(this.needs_render) {
+                    Plan::Walk => (None, None),
+                    Plan::Record(recorder) => (Some(recorder), None),
+                    Plan::Replay(program) => (None, Some(program)),
+                }
             };
 
             let mut cache_draws = vec![];
@@ -2377,10 +2386,14 @@ impl Player {
                 gc_root
                     .replay
                     .replay(program, &mut render_context, |context| {
-                        stage.render_viewport(context)
+                        crate::aqw_emoji::begin_frame();
+                        stage.render_viewport(context);
+                        crate::aqw_emoji::end_frame();
                     });
             } else {
+                crate::aqw_emoji::begin_frame();
                 stage.render_viewport(&mut render_context);
+                crate::aqw_emoji::end_frame();
             }
             if let Some(recorder) = render_context.recorder.take() {
                 gc_root.replay.recorded(recorder, &render_context.commands);
@@ -4111,6 +4124,43 @@ pub struct FocusedEditTextState {
 }
 
 impl Player {
+    /// AQW build: re-lays out active stage `EditText` objects whose display-only translation state
+    /// is stale (after toggling English/Indonesia or receiving async translations in cache).
+    pub fn refresh_translations(&mut self) -> usize {
+        let lang_gen = crate::aqw_i18n::lang_generation();
+        let cache_gen = crate::aqw_i18n::cache_generation();
+        let mut updated = 0usize;
+        self.mutate_with_update_context(|context| {
+            fn visit<'gc>(
+                object: DisplayObject<'gc>,
+                lang_gen: u64,
+                cache_gen: u64,
+                out: &mut Vec<crate::display_object::EditText<'gc>>,
+            ) {
+                if let Some(et) = object.as_edit_text()
+                    && et.needs_translation_refresh(lang_gen, cache_gen)
+                {
+                    out.push(et);
+                }
+                if let Some(container) = object.as_container() {
+                    for child in container.iter_render_list() {
+                        visit(child, lang_gen, cache_gen, out);
+                    }
+                }
+            }
+            let mut list = Vec::new();
+            visit(context.stage.into(), lang_gen, cache_gen, &mut list);
+            for et in list {
+                et.relayout(context);
+                updated += 1;
+            }
+            if updated > 0 {
+                *context.needs_render = true;
+            }
+        });
+        updated
+    }
+
     /// AQW build: returns the text and movie-space bounds of the focused editable `EditText`.
     pub fn focused_edit_text_state(&mut self) -> Option<FocusedEditTextState> {
         self.mutate_with_update_context(|context| {

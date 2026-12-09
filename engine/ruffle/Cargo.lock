@@ -4850,6 +4850,7 @@ dependencies = [
  "fontconfig",
  "fontdb",
  "futures",
+ "gif",
  "gilrs",
  "image",
  "libmimalloc-sys",

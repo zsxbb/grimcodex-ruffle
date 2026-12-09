@@ -38,6 +38,7 @@ namespace Grimoire.Tools.FlashBridge
         // Keep callback delegates rooted for the entire lifetime of the engine handle.
         private ReadyCallbackDelegate _readyDelegate;
         private ExtCallCallbackDelegate _extCallDelegate;
+        private TextMissCallbackDelegate _textMissDelegate;
 
         private CancellationTokenSource _cts;
         private volatile bool _ready;
@@ -45,6 +46,10 @@ namespace Grimoire.Tools.FlashBridge
         private string _pendingQuality;
         private bool _pendingLowResource;
         private bool _pendingMinimized;
+        private readonly object _textOverrideLock = new object();
+        private bool _pendingTextOverrideEnabled;
+        private string _pendingTextOverridePayload;
+        private bool _pendingTextOverrideClear;
         private int _pendingResizeW;
         private int _pendingResizeH;
         private int _resizeQueued;
@@ -53,11 +58,14 @@ namespace Grimoire.Tools.FlashBridge
         public bool IsReady => !_disposed && _ready && _engineHandle != IntPtr.Zero;
 
         public event Func<string, object[], string> ExternalCallReceived;
+        public event Action<string, int> TextOverrideMiss;
 
         private sealed class ExtCallItem
         {
             public string Name;
             public string ArgsJson;
+            public bool IsTextMiss;
+            public int TextCtx;
         }
 
         #region Native Interop (In-Process grimcodex_engine.dll)
@@ -67,6 +75,9 @@ namespace Grimoire.Tools.FlashBridge
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate IntPtr ExtCallCallbackDelegate(UIntPtr userData, IntPtr namePtr, IntPtr argsJsonPtr, byte needsReturn);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void TextMissCallbackDelegate(UIntPtr userData, IntPtr textPtr, byte ctx);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr LoadLibraryW(string lpFileName);
@@ -175,6 +186,27 @@ namespace Grimoire.Tools.FlashBridge
             byte thorough);
 
         [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_text_override_set_enabled(
+            IntPtr handle,
+            byte enabled);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_text_override_load(
+            IntPtr handle,
+            IntPtr payloadJson,
+            byte clearExisting);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_text_override_clear(
+            IntPtr handle);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int grim_engine_text_override_set_miss_callback(
+            IntPtr handle,
+            TextMissCallbackDelegate callback,
+            UIntPtr userData);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void grim_engine_shutdown(IntPtr handle);
 
         [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
@@ -239,6 +271,7 @@ namespace Grimoire.Tools.FlashBridge
 
             _readyDelegate = OnEngineReady;
             _extCallDelegate = OnEngineExternalCall;
+            _textMissDelegate = OnEngineTextMiss;
 
             Task.Run(() => ExternalCallWorkerLoop(_cts.Token));
 
@@ -374,6 +407,8 @@ namespace Grimoire.Tools.FlashBridge
                 }
                 if (handleToClose != IntPtr.Zero)
                 {
+                    try { grim_engine_text_override_set_miss_callback(handleToClose, null, UIntPtr.Zero); } catch { }
+                    try { grim_engine_text_override_clear(handleToClose); } catch { }
                     try { grim_engine_shutdown(handleToClose); }
                     catch { }
                 }
@@ -456,6 +491,27 @@ namespace Grimoire.Tools.FlashBridge
             return IntPtr.Zero;
         }
 
+        private void OnEngineTextMiss(UIntPtr userData, IntPtr textPtr, byte ctx)
+        {
+            if (_disposed || _extCallQueue.IsAddingCompleted)
+                return;
+
+            string text = ReadUtf8(textPtr);
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            try
+            {
+                _extCallQueue.Add(new ExtCallItem
+                {
+                    Name = text,
+                    IsTextMiss = true,
+                    TextCtx = ctx
+                });
+            }
+            catch { }
+        }
+
         private void ExternalCallWorkerLoop(CancellationToken ct)
         {
             try
@@ -464,6 +520,12 @@ namespace Grimoire.Tools.FlashBridge
                 {
                     try
                     {
+                        if (item.IsTextMiss)
+                        {
+                            TextOverrideMiss?.Invoke(item.Name, item.TextCtx);
+                            continue;
+                        }
+
                         JArray rawArgs = string.IsNullOrEmpty(item.ArgsJson)
                             ? new JArray()
                             : JArray.Parse(item.ArgsJson);
@@ -541,8 +603,147 @@ namespace Grimoire.Tools.FlashBridge
                     SetLowResourceMode(true);
                 if (_pendingMinimized)
                     SetMinimized(true);
+
+                SyncTextOverridesToEngine();
             }
             catch { }
+        }
+
+        private void SyncTextOverridesToEngine()
+        {
+            string pendingPayload;
+            bool pendingClear;
+            bool pendingEnabled;
+            lock (_textOverrideLock)
+            {
+                pendingPayload = _pendingTextOverridePayload;
+                pendingClear = _pendingTextOverrideClear;
+                pendingEnabled = _pendingTextOverrideEnabled;
+            }
+
+            EnqueueFfiWork(() =>
+            {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                try
+                {
+                    grim_engine_text_override_set_miss_callback(handle, _textMissDelegate, UIntPtr.Zero);
+                }
+                catch { }
+
+                if (!string.IsNullOrEmpty(pendingPayload))
+                {
+                    IntPtr ptr = IntPtr.Zero;
+                    try
+                    {
+                        ptr = AllocUtf8(pendingPayload);
+                        grim_engine_text_override_load(handle, ptr, (byte)(pendingClear ? 1 : 0));
+                    }
+                    catch { }
+                    finally
+                    {
+                        FreeUtf8(ptr);
+                    }
+                }
+
+                if (pendingEnabled)
+                {
+                    try
+                    {
+                        grim_engine_text_override_set_enabled(handle, 1);
+                    }
+                    catch { }
+                }
+            });
+        }
+
+        public void SetTextOverrideEnabled(bool enabled)
+        {
+            lock (_textOverrideLock)
+            {
+                _pendingTextOverrideEnabled = enabled;
+            }
+
+            if (GetLiveHandle() == IntPtr.Zero)
+                return;
+
+            EnqueueFfiWork(() =>
+            {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                try
+                {
+                    grim_engine_text_override_set_enabled(handle, (byte)(enabled ? 1 : 0));
+                }
+                catch { }
+            });
+        }
+
+        public void LoadTextOverrides(string payloadJson, bool clearExisting)
+        {
+            if (string.IsNullOrEmpty(payloadJson))
+                return;
+
+            lock (_textOverrideLock)
+            {
+                if (clearExisting || string.IsNullOrEmpty(_pendingTextOverridePayload))
+                {
+                    _pendingTextOverridePayload = payloadJson;
+                    _pendingTextOverrideClear = clearExisting;
+                }
+            }
+
+            if (GetLiveHandle() == IntPtr.Zero)
+                return;
+
+            EnqueueFfiWork(() =>
+            {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                IntPtr ptr = IntPtr.Zero;
+                try
+                {
+                    ptr = AllocUtf8(payloadJson);
+                    grim_engine_text_override_load(handle, ptr, (byte)(clearExisting ? 1 : 0));
+                }
+                catch { }
+                finally
+                {
+                    FreeUtf8(ptr);
+                }
+            });
+        }
+
+        public void ClearTextOverrides()
+        {
+            lock (_textOverrideLock)
+            {
+                _pendingTextOverrideEnabled = false;
+                _pendingTextOverridePayload = null;
+                _pendingTextOverrideClear = false;
+            }
+
+            if (GetLiveHandle() == IntPtr.Zero)
+                return;
+
+            EnqueueFfiWork(() =>
+            {
+                IntPtr handle = GetLiveHandle();
+                if (handle == IntPtr.Zero)
+                    return;
+
+                try
+                {
+                    grim_engine_text_override_clear(handle);
+                }
+                catch { }
+            });
         }
 
         private void EmbedHost_SizeChanged(object sender, EventArgs e)

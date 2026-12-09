@@ -116,6 +116,13 @@ pub struct EditTextData<'gc> {
     /// rendering.
     text_spans: RefCell<FormatSpans>,
 
+    /// AQW build: display-only translated spans used strictly for layout/rendering while
+    /// `text_spans` keeps the original English text intact for AS3 / bots.
+    translated_spans: RefCell<Option<FormatSpans>>,
+    translation_lang_gen: Cell<u64>,
+    translation_cache_gen: Cell<u64>,
+    translation_pending: Cell<bool>,
+
     /// The calculated layout.
     layout: RefLock<Layout<'gc>>,
 
@@ -323,6 +330,10 @@ impl<'gc> EditText<'gc> {
             EditTextData {
                 base: Default::default(),
                 text_spans: RefCell::new(text_spans),
+                translated_spans: RefCell::new(None),
+                translation_lang_gen: Cell::new(0),
+                translation_cache_gen: Cell::new(0),
+                translation_pending: Cell::new(false),
                 shared: Gc::new(
                     context.gc(),
                     EditTextShared {
@@ -872,14 +883,296 @@ impl<'gc> EditText<'gc> {
     /// the text, and no higher-level representation. Specifically, CSS should
     /// have already been calculated and applied to HTML trees lowered into the
     /// text-span representation.
+    /// AQW build: returns true when this `EditText` should be re-laid out because either the
+    /// active UI language changed or a previously pending async translation arrived in cache.
+    pub fn needs_translation_refresh(self, lang_gen: u64, cache_gen: u64) -> bool {
+        if self.is_editable() || self.is_password() {
+            return false;
+        }
+        let spans = self.0.text_spans.borrow();
+        if !has_at_least_two_ascii_letters(spans.text()) {
+            return self.0.translated_spans.borrow().is_some();
+        }
+        if self.0.translation_lang_gen.get() != lang_gen {
+            return true;
+        }
+        self.0.translation_pending.get() && self.0.translation_cache_gen.get() != cache_gen
+    }
+
+    /// AQW build: classifies an `EditText` by inspecting its Flash instance name and ancestors so
+    /// chat logs and proper-noun fields (player/monster/item/map names) never hit online translate.
+    /// Zero heap allocations on the hot path.
+    fn classify_translation_context(self) -> crate::aqw_i18n::FieldContext {
+        use crate::aqw_i18n::FieldContext;
+
+        const CHAT_EXACT_NAMES: &[&str] = &[
+            "nc",
+            "nchistory",
+            "nccannedchat",
+            "ncmodechat",
+            "ncprefix",
+            "nctext",
+        ];
+
+        const PROPER_NOUN_ANCESTORS: &[&str] = &[
+            "pname",
+            "mcname",
+            "mcguild",
+            "mctitle",
+            "mcchar",
+            "playername",
+            "username",
+        ];
+
+        let self_name = self.name();
+        if let Some(ref name) = self_name {
+            if wstr_contains_ascii_ci(name, b"chat")
+                || wstr_contains_ascii_ci(name, b"bubble")
+                || CHAT_EXACT_NAMES
+                    .iter()
+                    .any(|&candidate| wstr_eq_ascii_ci(name, candidate))
+            {
+                return FieldContext::ChatLog;
+            }
+            // AQW classic chat TextFields live directly under `mcInterface` (`tl`, `tt`, `te`).
+            if (wstr_eq_ascii_ci(name, "tl")
+                || wstr_eq_ascii_ci(name, "tt")
+                || wstr_eq_ascii_ci(name, "te"))
+                && let Some(parent) = self.parent()
+                && let Some(parent_name) = parent.name()
+                && wstr_eq_ascii_ci(&parent_name, "mcinterface")
+            {
+                return FieldContext::ChatLog;
+            }
+        }
+
+        let mut ancestor = self.parent();
+        for _ in 0..6 {
+            let Some(parent) = ancestor else { break };
+            if let Some(name) = parent.name() {
+                if wstr_contains_ascii_ci(&name, b"chat")
+                    || wstr_contains_ascii_ci(&name, b"bubble")
+                    || CHAT_EXACT_NAMES
+                        .iter()
+                        .any(|&candidate| wstr_eq_ascii_ci(&name, candidate))
+                {
+                    return FieldContext::ChatLog;
+                }
+                if PROPER_NOUN_ANCESTORS
+                    .iter()
+                    .any(|&candidate| wstr_eq_ascii_ci(&name, candidate))
+                {
+                    return FieldContext::ProperNoun;
+                }
+            }
+            ancestor = parent.parent();
+        }
+
+        if let Some(ref name) = self_name {
+            const PROPER_NOUN_NAMES: &[&str] = &[
+                "pname",
+                "strname",
+                "txtname",
+                "tname",
+                "strguild",
+                "txtguild",
+                "tguild",
+                "mapname",
+                "tmap",
+                "tusername",
+                "txtuser",
+                "txtusername",
+                "strusername",
+                "username",
+                "txtpass",
+                "stritem",
+                "txtitem",
+                "strclass",
+                "tclass",
+                "strmonster",
+                "tmonster",
+                "tplayer",
+                "txtplayer",
+                "strplayer",
+                "tserver",
+                "strserver",
+                "tchar",
+                "strchar",
+                "tfaction",
+                "strfaction",
+                "troom",
+                "ttitle",
+                "strtitle",
+            ];
+            if PROPER_NOUN_NAMES
+                .iter()
+                .any(|&candidate| wstr_eq_ascii_ci(name, candidate))
+            {
+                return FieldContext::ProperNoun;
+            }
+        }
+
+        FieldContext::Ui
+    }
+
+    /// AQW build: returns `true` only for character speech bubbles (`bubble`), so chat log keeps
+    /// normal `:code:` text while player speech bubbles display animated emojis.
+    fn is_speech_bubble_context(self) -> bool {
+        if let Some(name) = self.name()
+            && wstr_contains_ascii_ci(&name, b"bubble")
+        {
+            return true;
+        }
+
+        let mut ancestor = self.parent();
+        for _ in 0..6 {
+            let Some(parent) = ancestor else { break };
+            if let Some(name) = parent.name()
+                && wstr_contains_ascii_ci(&name, b"bubble")
+            {
+                return true;
+            }
+            ancestor = parent.parent();
+        }
+
+        false
+    }
+
+    /// AQW build: builds display-only translated `FormatSpans` preserving exact per-span styling,
+    /// colors, links, whitespace, and line breaks. Returns `(Some(translated), any_pending)`.
+    /// Avoids allocating `WString` / `Vec<TextSpan>` when no segment translates.
+    fn build_translated_spans(
+        original: &FormatSpans,
+        ctx: crate::aqw_i18n::FieldContext,
+    ) -> (Option<FormatSpans>, bool) {
+        use crate::aqw_i18n::{self, TranslateOutcome};
+
+        if !has_at_least_two_ascii_letters(original.text()) {
+            return (None, false);
+        }
+
+        let mut out_text: Option<WString> = None;
+        let mut out_spans: Vec<html::TextSpan> = Vec::new();
+        let mut any_translated = false;
+        let mut any_pending = false;
+        let mut span_idx = 0usize;
+
+        for (_start, _end, span_wstr, span) in original.iter_spans() {
+            if span.image.is_some() || !has_at_least_two_ascii_letters(span_wstr) {
+                if let Some(ref mut text_buf) = out_text {
+                    let mut new_span = span.clone();
+                    new_span.span_length = span_wstr.len();
+                    text_buf.push_str(span_wstr);
+                    out_spans.push(new_span);
+                }
+                span_idx += 1;
+                continue;
+            }
+
+            let utf8 = span_wstr.to_utf8_lossy();
+            let mut span_out: Option<String> = None;
+            let mut pos = 0usize;
+            let bytes = utf8.as_bytes();
+
+            while pos <= bytes.len() {
+                let seg_start = pos;
+                while pos < bytes.len() && bytes[pos] != b'\n' && bytes[pos] != b'\r' {
+                    pos += 1;
+                }
+                let segment = &utf8[seg_start..pos];
+
+                if !segment.is_empty() {
+                    let trimmed = segment.trim();
+                    if str_has_two_ascii_letters(trimmed) {
+                        match aqw_i18n::translate(trimmed, ctx) {
+                            TranslateOutcome::Translated(tr) => {
+                                let buf = span_out.get_or_insert_with(|| {
+                                    let mut s = String::with_capacity(utf8.len() + 16);
+                                    s.push_str(&utf8[..seg_start]);
+                                    s
+                                });
+                                let lead_len = segment.len() - segment.trim_start().len();
+                                let trail_start = segment.trim_end().len();
+                                buf.push_str(&segment[..lead_len]);
+                                buf.push_str(&tr);
+                                buf.push_str(&segment[trail_start..]);
+                                any_translated = true;
+                            }
+                            TranslateOutcome::Pending => {
+                                if let Some(ref mut buf) = span_out {
+                                    buf.push_str(segment);
+                                }
+                                any_pending = true;
+                            }
+                            TranslateOutcome::Skip => {
+                                if let Some(ref mut buf) = span_out {
+                                    buf.push_str(segment);
+                                }
+                            }
+                        }
+                    } else if let Some(ref mut buf) = span_out {
+                        buf.push_str(segment);
+                    }
+                }
+
+                if pos >= bytes.len() {
+                    break;
+                }
+                // Preserve exact line-break characters (\r, \n, \r\n).
+                if let Some(ref mut buf) = span_out {
+                    buf.push(bytes[pos] as char);
+                }
+                pos += 1;
+            }
+
+            if let Some(translated_str) = span_out {
+                // Lazily backfill any earlier unchanged spans the first time a span translates.
+                let text_buf = out_text.get_or_insert_with(|| {
+                    let mut t = WString::new();
+                    for (_, _, prev_wstr, prev_span) in original.iter_spans().take(span_idx) {
+                        let mut s = prev_span.clone();
+                        s.span_length = prev_wstr.len();
+                        t.push_str(prev_wstr);
+                        out_spans.push(s);
+                    }
+                    t
+                });
+                let new_wstr = WString::from_utf8(&translated_str);
+                let mut new_span = span.clone();
+                new_span.span_length = new_wstr.len();
+                text_buf.push_str(&new_wstr);
+                out_spans.push(new_span);
+            } else if let Some(ref mut text_buf) = out_text {
+                let mut new_span = span.clone();
+                new_span.span_length = span_wstr.len();
+                text_buf.push_str(span_wstr);
+                out_spans.push(new_span);
+            }
+            span_idx += 1;
+        }
+
+        if any_translated
+            && let Some(text_buf) = out_text
+        {
+            (
+                Some(FormatSpans::from_str_and_spans(&text_buf, &out_spans)),
+                any_pending,
+            )
+        } else {
+            (None, any_pending)
+        }
+    }
+
     pub fn relayout(self, context: &mut dyn LayoutContext<'gc>) {
         let autosize = self.0.autosize.get();
         let is_word_wrap = self.0.flags.get().contains(EditTextFlag::WORD_WRAP);
         let movie = self.0.shared.swf;
         let padding = Self::GUTTER * 2;
+        let is_password = self.0.flags.get().contains(EditTextFlag::PASSWORD);
+        let is_read_only = self.0.flags.get().contains(EditTextFlag::READ_ONLY);
 
         let mut text_spans = self.0.text_spans.borrow_mut();
-        if self.0.flags.get().contains(EditTextFlag::PASSWORD) {
+        if is_password {
             // If the text is a password, hide the text
             text_spans.hide_text();
         } else if text_spans.has_displayed_text() {
@@ -896,13 +1189,62 @@ impl<'gc> EditText<'gc> {
 
         let layout_params = html::LayoutParams {
             movie,
-            is_input: !self.0.flags.get().contains(EditTextFlag::READ_ONLY),
+            is_input: !is_read_only,
             is_word_wrap,
             font_type: self.0.font_type(),
         };
-        let new_layout =
-            html::lower_from_text_spans(&text_spans, context, layout_params, content_width);
+
+        // AQW build: display-only translation for non-editable, non-password EditText fields.
+        // Fast-reject numeric/empty fields (damage numbers, HP/MP, timers) with zero allocations.
+        let lang_gen = crate::aqw_i18n::lang_generation();
+        let cache_gen = crate::aqw_i18n::cache_generation();
+        let (mut translated_opt, any_pending) = if crate::aqw_i18n::is_enabled()
+            && is_read_only
+            && !is_password
+            && has_at_least_two_ascii_letters(text_spans.text())
+        {
+            let field_ctx = self.classify_translation_context();
+            Self::build_translated_spans(&text_spans, field_ctx)
+        } else {
+            (None, false)
+        };
+
+        let new_layout = if let Some(ref mut translated) = translated_opt {
+            let mut layout = html::lower_from_text_spans(
+                translated,
+                context,
+                layout_params.clone(),
+                content_width,
+            );
+            // If a fixed single-line button/label overflows in Bahasa Indonesia, gently shrink font
+            // size so it fits inside its SWF box without clipping.
+            if !is_word_wrap
+                && autosize == AutoSizeMode::None
+                && let Some(max_w) = content_width
+                && max_w > Twips::ZERO
+            {
+                let text_w = layout.text_size().width();
+                if text_w > max_w {
+                    let ratio = (max_w.get() as f64 / text_w.get() as f64).clamp(0.72, 0.98);
+                    translated.scale_font_sizes(ratio);
+                    layout = html::lower_from_text_spans(
+                        translated,
+                        context,
+                        layout_params,
+                        content_width,
+                    );
+                }
+            }
+            layout
+        } else {
+            html::lower_from_text_spans(&text_spans, context, layout_params, content_width)
+        };
         drop(text_spans);
+
+        *self.0.translated_spans.borrow_mut() = translated_opt;
+        self.0.translation_lang_gen.set(lang_gen);
+        self.0.translation_cache_gen.set(cache_gen);
+        self.0.translation_pending.set(any_pending);
 
         unlock!(Gc::write(context.gc(), self.0), EditTextData, layout).replace(new_layout);
         // reset scroll
@@ -1269,19 +1611,60 @@ impl<'gc> EditText<'gc> {
         // We're cheating a bit and not actually rendering text using the OS/web.
         // Instead, we embed an SWF version of Noto Sans to use as the "device font", and render
         // it the same as any other SWF outline text.
-        if let Some((text, _tf, font, params)) =
-            lbox.as_renderable_text(self.0.text_spans.borrow().displayed_text())
-        {
+        let translated_borrow = self.0.translated_spans.borrow();
+        let text_spans_borrow;
+        let render_text = if let Some(ref tr) = *translated_borrow {
+            tr.displayed_text()
+        } else {
+            text_spans_borrow = self.0.text_spans.borrow();
+            text_spans_borrow.displayed_text()
+        };
+        if let Some((text, _tf, font, params)) = lbox.as_renderable_text(render_text) {
             let metrics = font.metrics();
             let ascent = metrics.ascent(params.height());
             let descent = metrics.descent(params.height());
             let caret_height = ascent + descent;
             let mut caret_x = Twips::ZERO;
+
+            // AQW build: detect `:code:` emoji tokens in read-only player speech bubbles.
+            let is_emoji_bubble = crate::aqw_emoji::has_emojis()
+                && self.0.flags.get().contains(EditTextFlag::READ_ONLY)
+                && !self.0.flags.get().contains(EditTextFlag::PASSWORD)
+                && text.iter().any(|c| c == b':' as u16)
+                && self.is_speech_bubble_context();
+            let (emoji_spans, is_pure_emoji_bubble) = if is_emoji_bubble {
+                let utf8 = text.to_utf8_lossy();
+                let spans = crate::aqw_emoji::find_emoji_spans(&utf8);
+                let pure = !spans.is_empty()
+                    && utf8.chars().enumerate().all(|(ci, ch)| {
+                        ch.is_whitespace()
+                            || spans.iter().any(|(s, e, _)| ci >= *s && ci < *e)
+                    });
+                (spans, pure)
+            } else {
+                (Vec::new(), false)
+            };
+            let mut emoji_x_bounds: Vec<(Option<Twips>, Option<Twips>)> =
+                vec![(None, None); emoji_spans.len()];
+
             font.evaluate(
                 text,
                 params,
                 |pos, transform, glyph, advance, x| {
-                    if glyph.renderable(context) {
+                    let mut hidden_for_emoji = false;
+                    for (idx, (c_start, c_end, _)) in emoji_spans.iter().enumerate() {
+                        if pos >= *c_start && pos < *c_end {
+                            let slot = &mut emoji_x_bounds[idx];
+                            if slot.0.is_none() {
+                                slot.0 = Some(x);
+                            }
+                            slot.1 = Some(x + advance);
+                            hidden_for_emoji = true;
+                            break;
+                        }
+                    }
+
+                    if !hidden_for_emoji && glyph.renderable(context) {
                         // If it's highlighted, override the color.
                         if matches!(visible_selection, Some(visible_selection) if visible_selection.contains(start + pos)) {
                             // Set text color to white
@@ -1309,6 +1692,101 @@ impl<'gc> EditText<'gc> {
                     }
                 },
             );
+
+            if is_emoji_bubble && !emoji_spans.is_empty() {
+                let cur_tf = context.transform_stack.transform();
+                let alpha = cur_tf.color_transform.a_multiply.to_f32().clamp(0.0, 1.0);
+                if alpha > 0.02 {
+                    let view_mat = context.stage.view_matrix();
+                    let stage_mat = if !context.is_offscreen {
+                        cur_tf.matrix
+                    } else {
+                        view_mat
+                            * self.local_to_global_matrix()
+                            * self.layout_to_local_matrix()
+                            * Matrix::translate(
+                                Self::GUTTER - Twips::from_pixels(self.hscroll()),
+                                Self::GUTTER - self.0.vertical_scroll_offset(),
+                            )
+                            * Matrix::translate(origin.x(), origin.y())
+                    };
+
+                    let et_bounds = self.0.bounds.get();
+                    let global_et = view_mat * (self.local_to_global_matrix() * et_bounds);
+                    let pad_clip = 64.0;
+                    let clip_rect = (
+                        global_et.x_min.to_pixels() - pad_clip,
+                        global_et.y_min.to_pixels() - pad_clip,
+                        global_et.x_max.to_pixels() + pad_clip,
+                        global_et.y_max.to_pixels() + pad_clip,
+                    );
+
+                    let top_pt = stage_mat * Point::new(Twips::ZERO, Twips::ZERO);
+                    let bot_pt = stage_mat * Point::new(Twips::ZERO, caret_height);
+                    let line_h_px = (bot_pt.y - top_pt.y).to_pixels().abs().max(12.0);
+
+                    if is_pure_emoji_bubble {
+                        // Pure emoji bubble (e.g. ":kekw:"): draw a clean centered square white
+                        // speech-bubble block right above the bubble tail so the emoji fits neatly.
+                        let count = emoji_spans.len();
+                        let emoji_size = (line_h_px * 2.55).clamp(38.0, 54.0);
+                        let box_pad = (emoji_size * 0.16).clamp(6.0, 9.0);
+                        let gap = 4.0;
+                        let box_w =
+                            emoji_size * (count as f64) + gap * (count.saturating_sub(1) as f64)
+                                + box_pad * 2.0;
+                        let box_h = emoji_size + box_pad * 2.0;
+
+                        let et_cx_local =
+                            Twips::new((et_bounds.x_min.get() + et_bounds.x_max.get()) / 2)
+                                - Self::GUTTER
+                                - origin.x();
+                        let et_bot_local = et_bounds.y_max - Self::GUTTER - origin.y();
+                        let anchor = stage_mat * Point::new(et_cx_local, et_bot_local);
+                        let bubble_cx = anchor.x.to_pixels();
+                        let bubble_bottom = anchor.y.to_pixels() + 2.0;
+                        let box_left = bubble_cx - box_w * 0.5;
+                        let box_top = bubble_bottom - box_h;
+                        let box_rect = (box_left, box_top, box_left + box_w, bubble_bottom);
+
+                        for (idx, (_, _, code)) in emoji_spans.into_iter().enumerate() {
+                            let ex0 = box_left + box_pad + (idx as f64) * (emoji_size + gap);
+                            let ey0 = box_top + box_pad;
+                            crate::aqw_emoji::record_placement(crate::aqw_emoji::EmojiPlacement {
+                                code,
+                                movie_rect: (ex0, ey0, ex0 + emoji_size, ey0 + emoji_size),
+                                bubble_box: if idx == 0 { Some(box_rect) } else { None },
+                                clip_rect,
+                                alpha,
+                                is_bubble: true,
+                            });
+                        }
+                    } else {
+                        // Mixed text + emoji bubble: fit cleanly inline with the text.
+                        let size = (line_h_px * 1.45).clamp(20.0, 28.0);
+                        for (idx, (_, _, code)) in emoji_spans.into_iter().enumerate() {
+                            if let (Some(x0), Some(x1)) = emoji_x_bounds[idx] {
+                                let local_cx = Twips::new((x0.get() + x1.get()) / 2);
+                                let local_cy = Twips::new(caret_height.get() / 2);
+                                let center = stage_mat * Point::new(local_cx, local_cy);
+                                let cx = center.x.to_pixels();
+                                let cy = center.y.to_pixels();
+                                let half = size * 0.5;
+                                crate::aqw_emoji::record_placement(
+                                    crate::aqw_emoji::EmojiPlacement {
+                                        code,
+                                        movie_rect: (cx - half, cy - half, cx + half, cy + half),
+                                        bubble_box: None,
+                                        clip_rect,
+                                        alpha,
+                                        is_bubble: true,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+            }
 
             if caret.is_some() {
                 self.render_caret(context, caret_x, caret_height, params.color, render_state);
@@ -1692,9 +2170,15 @@ impl<'gc> EditText<'gc> {
             matrix = matrix.inverse().expect("Invertible layout matrix");
             let local_position = matrix * position;
 
-            if let Some((text, _tf, font, params)) =
-                layout_box.as_renderable_text(self.0.text_spans.borrow().text())
-            {
+            let translated_borrow = self.0.translated_spans.borrow();
+            let text_spans_borrow;
+            let active_text = if let Some(ref tr) = *translated_borrow {
+                tr.text()
+            } else {
+                text_spans_borrow = self.0.text_spans.borrow();
+                text_spans_borrow.text()
+            };
+            if let Some((text, _tf, font, params)) = layout_box.as_renderable_text(active_text) {
                 let mut result = 0;
                 font.evaluate(text, params, |pos, _transform, _glyph, advance, x| {
                     if local_position.x >= x {
@@ -3737,4 +4221,71 @@ struct EditTextRenderState {
     /// Used for delaying rendering the caret, so that it's
     /// rendered outside of the text mask.
     draw_caret_command: Option<RenderCommand>,
+}
+
+/// AQW build: fast zero-allocation check so numeric/symbol fields (damage popups, HP/MP,
+/// cooldowns, counters) skip translation entirely before touching locks or heap allocations.
+#[inline]
+fn has_at_least_two_ascii_letters(text: &WStr) -> bool {
+    let mut count = 0u8;
+    for ch in text.iter() {
+        if ch < 128 && (ch as u8).is_ascii_alphabetic() {
+            count += 1;
+            if count >= 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[inline]
+fn str_has_two_ascii_letters(text: &str) -> bool {
+    let mut count = 0u8;
+    for b in text.bytes() {
+        if b.is_ascii_alphabetic() {
+            count += 1;
+            if count >= 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[inline]
+fn wstr_contains_ascii_ci(haystack: &WStr, needle_lower: &[u8]) -> bool {
+    let n = needle_lower.len();
+    if n == 0 || haystack.len() < n {
+        return false;
+    }
+    for start in 0..=(haystack.len() - n) {
+        let mut matched = true;
+        for (offset, &expected) in needle_lower.iter().enumerate() {
+            let ch = haystack.at(start + offset);
+            if ch >= 128 || (ch as u8).to_ascii_lowercase() != expected {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
+fn wstr_eq_ascii_ci(wstr: &WStr, expected_lower: &str) -> bool {
+    let bytes = expected_lower.as_bytes();
+    if wstr.len() != bytes.len() {
+        return false;
+    }
+    for (idx, &expected) in bytes.iter().enumerate() {
+        let ch = wstr.at(idx);
+        if ch >= 128 || (ch as u8).to_ascii_lowercase() != expected {
+            return false;
+        }
+    }
+    true
 }

@@ -26,21 +26,30 @@ namespace Grimoire.Networking.Handlers.Maid
                 4 = Cannot goto to player in a Locked zone.
              */
 
-            if(isLockedMapHandlerEnabled && message.Arguments[4].Contains("Cannot goto to player in a Locked zone.") && Player.IsLoggedIn)
+            string warnMsg = message?.Arguments != null && message.Arguments.Length > 4
+                ? message.Arguments[4] ?? string.Empty
+                : string.Empty;
+
+            if (warnMsg.Contains("Cannot goto to player in a Locked zone."))
+            {
+                UI.LogForm.Instance.AppendDebug($"[Maid] {warnMsg}", doAnyway: true);
+            }
+
+            if(isLockedMapHandlerEnabled && warnMsg.Contains("Cannot goto to player in a Locked zone.") && Player.IsLoggedIn)
             {
                 JoinAltMap();
             }
             else if (Player.IsLoggedIn && Player.Map != "whitemap")
             {
-                if (message.Arguments[4].Contains("Cannot goto to player in a Locked zone.") && Player.IsLoggedIn)
+                if (warnMsg.Contains("Cannot goto to player in a Locked zone.") && Player.IsLoggedIn)
                 {
                     GotoSafeMap();
                 }
-                else if (message.Arguments[4].Contains("Room join failed, destination room is full.") && Player.IsLoggedIn)
+                else if (warnMsg.Contains("Room join failed, destination room is full.") && Player.IsLoggedIn)
                 {
                     GotoSafeMap();
                 }
-                else if (message.Arguments[4].Contains($"Player '{targetUsername}' could not be found.") && Player.IsLoggedIn)
+                else if (warnMsg.Contains($"Player '{targetUsername}' could not be found.") && Player.IsLoggedIn)
                 {
                     GotoSafeMap();
                 }

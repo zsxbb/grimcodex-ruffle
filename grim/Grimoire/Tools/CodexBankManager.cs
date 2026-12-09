@@ -93,6 +93,24 @@ namespace Grimoire.Tools
         public List<CodexScriptItem> Scripts { get; set; } = new List<CodexScriptItem>();
     }
 
+    public class EmojiIndexEntry
+    {
+        [JsonProperty("name")]
+        public string Name { get; set; }
+
+        [JsonProperty("sha256")]
+        public string Sha256 { get; set; }
+
+        [JsonProperty("size")]
+        public long Size { get; set; }
+    }
+
+    public class EmojiIndexManifest
+    {
+        [JsonProperty("files")]
+        public List<EmojiIndexEntry> Files { get; set; } = new List<EmojiIndexEntry>();
+    }
+
     public class SyncResult
     {
         public int Total { get; set; }
@@ -109,7 +127,9 @@ namespace Grimoire.Tools
         public const string MANIFEST_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/manifest.json";
         public const string RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/grim/CodexBank/";
         public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
-        public const string CURRENT_APP_VERSION = "1.2.1";
+        public const string EMOJI_INDEX_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/index.json";
+        public const string EMOJI_RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/";
+        public const string CURRENT_APP_VERSION = "1.3.0";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
@@ -118,6 +138,10 @@ namespace Grimoire.Tools
         public string LocalLocationsCsvPath => Path.Combine(Application.StartupPath, "data", "locations_mapnames.csv");
 
         private string LocalLocationsEtagPath => Path.Combine(Application.StartupPath, "data", "locations_mapnames.etag");
+
+        public string LocalEmojiDirectory => Path.Combine(Application.StartupPath, "data", "emoji");
+
+        private string LocalEmojiEtagPath => Path.Combine(Application.StartupPath, "data", "emoji", "index.etag");
 
         public bool NeedsEngineUpdate(CodexManifest manifest)
         {
@@ -276,6 +300,170 @@ namespace Grimoire.Tools
                 try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Incrementally syncs data/emoji/* from GitHub using ETag conditional GET on index.json.
+        /// Downloads only missing or hash-mismatched GIF/PNG assets without deleting user-added emojis.
+        /// Returns the number of emoji files newly downloaded or updated.
+        /// </summary>
+        public async Task<int> SyncEmojisAsync()
+        {
+            const long maxEmojiBytes = 8L * 1024 * 1024;
+            string emojiDir = LocalEmojiDirectory;
+            string etagPath = LocalEmojiEtagPath;
+
+            try
+            {
+                bool hasLocalAssets = Directory.Exists(emojiDir) &&
+                    (Directory.GetFiles(emojiDir, "*.gif").Length > 0 ||
+                     Directory.GetFiles(emojiDir, "*.png").Length > 0);
+
+                using (HttpClient client = CreateHttpClient())
+                using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, EMOJI_INDEX_URL))
+                {
+                    if (hasLocalAssets && File.Exists(etagPath))
+                    {
+                        string savedEtag = File.ReadAllText(etagPath).Trim();
+                        if (!string.IsNullOrEmpty(savedEtag))
+                        {
+                            request.Headers.TryAddWithoutValidation("If-None-Match", savedEtag);
+                        }
+                    }
+
+                    string indexJson;
+                    string responseEtag;
+                    using (HttpResponseMessage response = await client.SendAsync(request))
+                    {
+                        if (response.StatusCode == HttpStatusCode.NotModified)
+                            return 0;
+
+                        if (!response.IsSuccessStatusCode)
+                            return 0;
+
+                        indexJson = await response.Content.ReadAsStringAsync();
+                        responseEtag = response.Headers.ETag != null ? response.Headers.ETag.ToString() : null;
+                    }
+
+                    EmojiIndexManifest manifest = JsonConvert.DeserializeObject<EmojiIndexManifest>(indexJson);
+                    if (manifest?.Files == null || manifest.Files.Count == 0)
+                        return 0;
+
+                    if (!Directory.Exists(emojiDir))
+                        Directory.CreateDirectory(emojiDir);
+
+                    int updatedCount = 0;
+                    bool allSucceeded = true;
+
+                    foreach (EmojiIndexEntry entry in manifest.Files)
+                    {
+                        if (entry == null || string.IsNullOrWhiteSpace(entry.Name))
+                            continue;
+
+                        string fileName = entry.Name.Trim();
+                        if (fileName.Contains("..") || fileName.Contains("/") || fileName.Contains("\\") ||
+                            !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal))
+                            continue;
+
+                        string ext = Path.GetExtension(fileName).ToLowerInvariant();
+                        if (ext != ".gif" && ext != ".png")
+                            continue;
+
+                        if (entry.Size > maxEmojiBytes)
+                            continue;
+
+                        string targetPath = Path.Combine(emojiDir, fileName);
+                        string expectedHash = (entry.Sha256 ?? string.Empty).Trim();
+
+                        if (File.Exists(targetPath))
+                        {
+                            if (!string.IsNullOrEmpty(expectedHash))
+                            {
+                                if (string.Equals(ComputeSha256(targetPath), expectedHash, StringComparison.OrdinalIgnoreCase))
+                                    continue;
+                            }
+                            else if (entry.Size > 0 && new FileInfo(targetPath).Length == entry.Size)
+                            {
+                                continue;
+                            }
+                        }
+
+                        string tempPath = targetPath + ".tmp";
+                        try
+                        {
+                            string fileUrl = EMOJI_RAW_BASE_URL + Uri.EscapeDataString(fileName);
+                            using (HttpResponseMessage fileResp = await client.GetAsync(fileUrl))
+                            {
+                                if (!fileResp.IsSuccessStatusCode)
+                                {
+                                    allSucceeded = false;
+                                    continue;
+                                }
+
+                                byte[] bytes = await fileResp.Content.ReadAsByteArrayAsync();
+                                if (bytes == null || bytes.Length < 12 || bytes.Length > maxEmojiBytes)
+                                {
+                                    allSucceeded = false;
+                                    continue;
+                                }
+
+                                if (!HasValidEmojiHeader(bytes, ext))
+                                {
+                                    allSucceeded = false;
+                                    continue;
+                                }
+
+                                if (!string.IsNullOrEmpty(expectedHash) &&
+                                    !string.Equals(ComputeBytesSha256(bytes), expectedHash, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    allSucceeded = false;
+                                    continue;
+                                }
+
+                                File.WriteAllBytes(tempPath, bytes);
+                                if (File.Exists(targetPath))
+                                    File.Delete(targetPath);
+                                File.Move(tempPath, targetPath);
+                                updatedCount++;
+                            }
+                        }
+                        catch
+                        {
+                            allSucceeded = false;
+                            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                        }
+                    }
+
+                    if (allSucceeded && !string.IsNullOrEmpty(responseEtag))
+                    {
+                        File.WriteAllText(etagPath, responseEtag);
+                    }
+
+                    return updatedCount;
+                }
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private static bool HasValidEmojiHeader(byte[] bytes, string ext)
+        {
+            if (ext == ".gif")
+            {
+                return bytes.Length >= 6 &&
+                    bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' &&
+                    bytes[3] == (byte)'8' && (bytes[4] == (byte)'7' || bytes[4] == (byte)'9') &&
+                    bytes[5] == (byte)'a';
+            }
+            if (ext == ".png")
+            {
+                return bytes.Length >= 8 &&
+                    bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+                    bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A;
+            }
+            return false;
         }
 
         private string ComputeBytesSha256(byte[] bytes)

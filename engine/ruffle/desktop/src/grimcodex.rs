@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-pub const VERSION: &str = "1.2.1";
+pub const VERSION: &str = "1.3.0";
 
 // --- Window title -------------------------------------------------------------------------
 

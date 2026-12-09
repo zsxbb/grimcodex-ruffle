@@ -22,6 +22,20 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for technical details.
 - **CodexBank** — Integrated script repository with SHA-256 verified sync (`Bots/CodexBank/`) and built-in app updates.
 - **Combat Tools** — **Skill Moment** (trigger skills on boss text or HP thresholds) and **Loop Enrage** (automated taunt cycling).
 - **Utilities** — **Voice Chat**, **Bypass Map**, **Quest Pinner**, **Alchemist**, and **UI Skins** (High-DPI aware Codex theme).
+- **Chat Enhancements** — **`/join` Map Autocomplete** (1,330+ AQW locations synced weekly from AQW Wiki) and **In-Game Animated Emojis** (live animated GIF/PNG speech bubbles with `:` autocomplete & preview).
+
+## Chat Features & Usage
+
+### `/join` Map Autocomplete
+- Type `/join ` followed by part of a map name or AQW Wiki slug in the in-game chatbox (e.g. `/join ultra`, `/join yul`).
+- Use `Up` / `Down` arrows to navigate suggestions, press `Tab` or click an entry to complete `/join <map>`, or press `Esc` to dismiss.
+- Map data (`data/locations_mapnames.csv`) is automatically synced in the background and hot-reloaded with zero restart.
+
+### In-Game Animated Emojis
+- Type `:` anywhere in the chatbox (e.g. `:kekw:`, `:laughcat:`, `gg :clappepe:`) to open the emoji autocomplete popup with live animated previews.
+- Use `Up` / `Down` to select, press `Tab` or click to insert `:code: `, or press `Esc` to dismiss.
+- Sent `:code:` tokens stay readable as text in the chat log and render as animated emojis inside character speech bubbles above players' heads.
+- **Custom Emojis:** Drop any `.gif` or `.png` file into `data/emoji/` — the filename automatically becomes its `:code:` (e.g. `myemote.gif` → `:myemote:`) and hot-reloads without restarting.
 
 ## Optimizations
 

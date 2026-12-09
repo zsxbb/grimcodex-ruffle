@@ -1148,6 +1148,27 @@ fn load_system_fonts(
         queries,
     );
 
+    // AQW build: register a dedicated serif family for the Elden Ring-style death overlay.
+    let serif_family = egui::FontFamily::Name("serif".into());
+    register_family(
+        font_database,
+        &mut fd,
+        serif_family.clone(),
+        vec![(
+            0,
+            vec![
+                Family::Name("Palatino Linotype"),
+                Family::Name("Book Antiqua"),
+                Family::Name("Georgia"),
+                Family::Name("Times New Roman"),
+                Family::Serif,
+            ],
+        )],
+    );
+    if let Some(prop) = fd.families.get(&egui::FontFamily::Proportional).cloned() {
+        fd.families.entry(serif_family).or_default().extend(prop);
+    }
+
     fd
 }
 
@@ -1282,21 +1303,13 @@ fn fps_counter(ctx: &egui::Context, top: f64) -> usize {
         FontId::proportional(12.0),
         Color32::from_rgb(245, 245, 247),
     );
-    let badge_size = galley.size() + vec2(24.0, 8.0);
+    let badge_size = galley.size() + vec2(18.0, 8.0);
     let screen = ctx.content_rect();
     let origin = pos2(
         (screen.right() - badge_size.x - 10.0).max(8.0),
         top as f32 / ctx.pixels_per_point() + 8.0,
     );
     let badge = Rect::from_min_size(origin, badge_size);
-    // iOS semantic status colors (#30D158 green, #FFD60A yellow, #FF453A red)
-    let dot = if fps >= 50.0 {
-        Color32::from_rgb(48, 209, 88)
-    } else if fps >= 24.0 {
-        Color32::from_rgb(255, 214, 10)
-    } else {
-        Color32::from_rgb(255, 69, 58)
-    };
     let radius = CornerRadius::same((badge.height() * 0.5).round() as u8);
     painter.rect_filled(badge, radius, Color32::from_rgba_premultiplied(18, 18, 20, 228));
     painter.rect_stroke(
@@ -1305,11 +1318,10 @@ fn fps_counter(ctx: &egui::Context, top: f64) -> usize {
         Stroke::new(1.0, Color32::from_rgba_premultiplied(255, 255, 255, 24)),
         StrokeKind::Inside,
     );
-    painter.circle_filled(pos2(badge.left() + 10.0, badge.center().y), 2.8, dot);
     painter.galley(
-        badge.left_top() + vec2(17.0, 4.0),
+        badge.left_top() + vec2(9.0, 4.0),
         galley,
         Color32::from_rgb(245, 245, 247),
     );
-    4
+    3
 }

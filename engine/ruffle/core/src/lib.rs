@@ -63,6 +63,9 @@ pub mod timer;
 mod types;
 mod vminterface;
 
+pub mod aqw_death;
+pub mod aqw_emoji;
+pub mod aqw_i18n;
 pub mod backend;
 pub mod compatibility_rules;
 pub mod config;

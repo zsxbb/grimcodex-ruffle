@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -38,12 +38,30 @@ namespace Grimoire.Tools.Plugins
 
 		public bool LoadRange(string[] paths)
 		{
-			return paths.All(new Func<string, bool>(this.Load));
+			if (paths == null || paths.Length == 0)
+				return true;
+
+			bool allLoaded = true;
+			foreach (string path in paths)
+			{
+				if (string.IsNullOrEmpty(path) || !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+					continue;
+				if (!this.Load(path))
+					allLoaded = false;
+			}
+			return allLoaded;
 		}
 
 		public bool UnloadAll()
 		{
-			return this.LoadedPlugins.All((GrimoirePlugin p) => p.Unload());
+			bool allUnloaded = true;
+			foreach (GrimoirePlugin plugin in this.LoadedPlugins.ToList())
+			{
+				if (!plugin.Unload())
+					allUnloaded = false;
+			}
+			this.LoadedPlugins.Clear();
+			return allUnloaded;
 		}
 
 		public List<GrimoirePlugin> LoadedPlugins = new List<GrimoirePlugin>();

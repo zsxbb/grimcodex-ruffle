@@ -183,6 +183,36 @@ if (Test-Path $codexBankSrc) {
     }
 }
 
+# Bundle in-game chat emojis into dist\data\emoji\ (and keep data\emoji\index.json synced)
+$emojiSrc = Join-Path $repoRoot 'data\emoji'
+$emojiDest = Join-Path $distDir 'data\emoji'
+if (Test-Path $emojiSrc) {
+    $emojiFiles = Get-ChildItem -Path $emojiSrc -File | Where-Object { $_.Extension -in '.gif', '.png' } | Sort-Object Name
+    $indexEntries = @()
+    foreach ($ef in $emojiFiles) {
+        $hash = (Get-FileHash -Algorithm SHA256 -Path $ef.FullName).Hash.ToLowerInvariant()
+        $indexEntries += [ordered]@{
+            name   = $ef.Name
+            sha256 = $hash
+            size   = $ef.Length
+        }
+    }
+    $indexJson = ([ordered]@{ files = $indexEntries } | ConvertTo-Json -Depth 4).Replace("`r`n", "`n") + "`n"
+    $indexPath = Join-Path $emojiSrc 'index.json'
+    if (Test-Path $indexPath) {
+        $null = Update-FileIfChanged $indexPath $indexJson
+    } else {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($indexPath, $indexJson, $utf8NoBom)
+    }
+
+    New-Item -ItemType Directory -Force $emojiDest | Out-Null
+    foreach ($ef in $emojiFiles) {
+        Copy-Item -Path $ef.FullName -Destination (Join-Path $emojiDest $ef.Name) -Force
+    }
+    Copy-Item -Path $indexPath -Destination (Join-Path $emojiDest 'index.json') -Force
+}
+
 # 4. Optional: package GitHub Release artifacts (1-folder zip + standalone exe + engine zip)
 if ($PackageRelease) {
     $outDir = Join-Path $repoRoot 'release-artifacts'
@@ -203,6 +233,10 @@ if ($PackageRelease) {
     if (Test-Path $codexBankDest) {
         New-Item -ItemType Directory -Force (Join-Path $stageAppDir 'Bots') | Out-Null
         Copy-Item -Path $codexBankDest -Destination (Join-Path $stageAppDir 'Bots\CodexBank') -Recurse -Force
+    }
+    if (Test-Path $emojiDest) {
+        New-Item -ItemType Directory -Force (Join-Path $stageAppDir 'data') | Out-Null
+        Copy-Item -Path $emojiDest -Destination (Join-Path $stageAppDir 'data\emoji') -Recurse -Force
     }
 
     $fullZip = Join-Path $outDir "GrimCodex-Ruffle-v$cleanVer-win64.zip"

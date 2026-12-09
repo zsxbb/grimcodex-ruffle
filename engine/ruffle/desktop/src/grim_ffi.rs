@@ -14,7 +14,7 @@ use crate::preferences::GlobalPreferences;
 use clap::Parser;
 use ruffle_render::quality::StageQuality;
 use std::ffi::{CStr, CString, OsString, c_char};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use winit::event_loop::EventLoopProxy;
@@ -410,6 +410,244 @@ pub unsafe extern "C" fn grim_engine_free_memory(
                 }))
                 .is_ok(),
         )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Optional host callback invoked asynchronously when an eligible display-only `EditText` string
+/// misses the in-memory override store (`ctx`: 0 = Ui, 1 = ChatLog, 2 = ProperNoun).
+pub type TextMissCallback = unsafe extern "C" fn(user_data: usize, text: *const c_char, ctx: u8);
+
+fn parse_text_patterns(val: &serde_json::Value) -> Vec<ruffle_core::aqw_i18n::TextPattern> {
+    use ruffle_core::aqw_i18n::TextPattern;
+
+    let Some(arr) = val.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(kind) = item.get("kind").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(out_tpl) = item.get("out").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        match kind {
+            "prefix" => {
+                let Some(m) = item.get("match").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let subs = item
+                    .get("sub")
+                    .and_then(|v| v.as_array())
+                    .map(|pairs| {
+                        pairs
+                            .iter()
+                            .filter_map(|p| {
+                                let a = p.get(0)?.as_str()?;
+                                let b = p.get(1)?.as_str()?;
+                                Some((a.to_string(), b.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let value_map = item
+                    .get("map")
+                    .and_then(|v| v.as_object())
+                    .map(|obj| {
+                        obj.iter()
+                            .filter_map(|(k, v)| {
+                                Some((k.trim().to_ascii_lowercase(), v.as_str()?.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                out.push(TextPattern::Prefix {
+                    match_lower: m.to_ascii_lowercase(),
+                    out_template: out_tpl.to_string(),
+                    subs,
+                    value_map,
+                });
+            }
+            "suffix" => {
+                let Some(m) = item.get("match").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let contains_lower = item
+                    .get("contains")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_ascii_lowercase());
+                let trim_capture = item
+                    .get("trim")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                out.push(TextPattern::Suffix {
+                    match_lower: m.to_ascii_lowercase(),
+                    out_template: out_tpl.to_string(),
+                    contains_lower,
+                    trim_capture,
+                });
+            }
+            "wrap" => {
+                let Some(p) = item.get("prefix").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let Some(s) = item.get("suffix").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                out.push(TextPattern::Wrap {
+                    prefix_lower: p.to_ascii_lowercase(),
+                    suffix_lower: s.to_ascii_lowercase(),
+                    out_template: out_tpl.to_string(),
+                });
+            }
+            "split" => {
+                let Some(p) = item.get("prefix").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let Some(sep) = item.get("sep").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                out.push(TextPattern::Split {
+                    prefix_lower: p.to_ascii_lowercase(),
+                    sep_lower: sep.to_ascii_lowercase(),
+                    out_template: out_tpl.to_string(),
+                });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Enables or disables the generic display-only SWF `EditText` override hook and triggers an
+/// immediate stage relayout.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_text_override_set_enabled(
+    handle: *mut GrimEngineHandle,
+    enabled: u8,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ruffle_core::aqw_i18n::set_enabled(enabled != 0);
+        if handle.is_null() {
+            return 1;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::TranslationUpdated)
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Loads or merges display-only text override tables (`dict`, `cache`, `patterns`) from UTF-8 JSON
+/// into the in-memory store and wakes the stage to relayout affected `EditText` nodes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_text_override_load(
+    handle: *mut GrimEngineHandle,
+    payload_json: *const c_char,
+    clear_existing: u8,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(raw) = (unsafe { cstr_to_str(payload_json) }) else {
+            return 0;
+        };
+        let Ok(root) = serde_json::from_str::<serde_json::Value>(raw) else {
+            return 0;
+        };
+
+        let dict = root.get("dict").and_then(|v| v.as_object()).map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect::<Vec<_>>()
+        });
+        let cache = root.get("cache").and_then(|v| v.as_object()).map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect::<Vec<_>>()
+        });
+        let patterns = root.get("patterns").map(parse_text_patterns);
+        let ignore = root.get("ignore").and_then(|v| v.as_array()).map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        });
+        let translate_chat = root.get("translate_chat").and_then(|v| v.as_bool());
+
+        let needs_refresh = ruffle_core::aqw_i18n::load_overrides(
+            dict,
+            cache,
+            patterns,
+            ignore,
+            translate_chat,
+            clear_existing != 0,
+        );
+
+        if !needs_refresh || handle.is_null() {
+            return 1;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::TranslationUpdated)
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Clears all display-only text override tables, disables the hook, and reverts the stage to
+/// original SWF text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_text_override_clear(handle: *mut GrimEngineHandle) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ruffle_core::aqw_i18n::clear_overrides();
+        if handle.is_null() {
+            return 1;
+        }
+        let handle = unsafe { &*handle };
+        i32::from(
+            handle
+                .proxy
+                .send_event(RuffleEvent::TranslationUpdated)
+                .is_ok(),
+        )
+    }));
+
+    result.unwrap_or(0)
+}
+
+/// Registers (or clears when `cb` is null) the non-blocking callback invoked when an eligible
+/// `FieldContext::Ui` string misses the in-memory text override store.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn grim_engine_text_override_set_miss_callback(
+    _handle: *mut GrimEngineHandle,
+    cb: Option<TextMissCallback>,
+    user_data: usize,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        match cb {
+            Some(callback) => {
+                ruffle_core::aqw_i18n::set_miss_handler(Some(Arc::new(move |text, ctx| {
+                    if let Ok(cstr) = CString::new(text) {
+                        // SAFETY: Host guarantees `callback` and `user_data` stay pinned until cleared
+                        // or shutdown.
+                        unsafe { callback(user_data, cstr.as_ptr(), ctx as u8) };
+                    }
+                })));
+            }
+            None => {
+                ruffle_core::aqw_i18n::set_miss_handler(None);
+            }
+        }
+        1
     }));
 
     result.unwrap_or(0)

@@ -55,6 +55,9 @@ pub enum RuffleEvent {
     /// Export Ruffle Bundle from currently playing content and open save dialog.
     ExportBundle,
 
+    /// AQW build: async in-game SWF translations arrived in cache; relayout pending EditTexts.
+    TranslationUpdated,
+
     /// Grim integration: command received over the Named Pipe IPC channel.
     GrimIpc(crate::grim_ipc::GrimIpcCommand),
 }

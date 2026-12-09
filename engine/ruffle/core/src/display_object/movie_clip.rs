@@ -3003,6 +3003,19 @@ impl<'gc> TDisplayObject<'gc> for MovieClip<'gc> {
                 self.log_drawn_waiting();
             }
         }
+        // AQW build: suppress the native Grim Reaper / Death's Note / Hide Ads death screen
+        // container while keeping its underlying ActionScript countdown timer intact, and publish
+        // the live countdown seconds to the desktop Elden Ring-style overlay.
+        if try_intercept_death_screen(self) {
+            return;
+        }
+        // AQW build: when a character speech bubble (`bubble`) contains ONLY `:emoji:` tokens,
+        // suppress the original wide flat pill background graphics so the egui overlay can draw
+        // a single clean square speech bubble + tail without white "ears" peeking out.
+        if crate::aqw_emoji::has_emojis() && is_pure_emoji_speech_bubble(self) {
+            render_emoji_bubble_text_only(self, context);
+            return;
+        }
         if let Some(drawing) = self.drawing() {
             drawing.render(context);
             // AQW build: recorded for frame interpolation's next pictures (see `replay`).
@@ -5490,4 +5503,346 @@ impl ClipEventHandler {
             action_data: SwfSlice::from(movie).to_subslice(swf_action.action_data),
         }
     }
+}
+
+fn is_pure_emoji_speech_bubble<'gc>(mc: MovieClip<'gc>) -> bool {
+    let Some(name) = mc.name() else {
+        return false;
+    };
+    let bytes: Vec<u8> = name
+        .iter()
+        .filter_map(|u| u8::try_from(u).ok().map(|b| b.to_ascii_lowercase()))
+        .collect();
+    if !bytes.windows(6).any(|w| w == b"bubble") {
+        return false;
+    }
+    container_has_pure_emoji_edit_text(mc.into(), 0)
+}
+
+fn container_has_pure_emoji_edit_text<'gc>(obj: DisplayObject<'gc>, depth: u8) -> bool {
+    if depth > 3 {
+        return false;
+    }
+    if let Some(et) = obj.as_edit_text() {
+        let text = et.text();
+        return text.iter().any(|c| c == b':' as u16)
+            && crate::aqw_emoji::is_pure_emoji_text(&text.to_utf8_lossy());
+    }
+    if let Some(container) = obj.as_container() {
+        for child in container.iter_render_list() {
+            if container_has_pure_emoji_edit_text(child, depth + 1) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn render_emoji_bubble_text_only<'gc>(mc: MovieClip<'gc>, context: &mut RenderContext<'_, 'gc>) {
+    for child in mc.iter_render_list() {
+        if container_has_pure_emoji_edit_text(child, 0) {
+            child.render(context);
+        }
+    }
+}
+
+fn wstr_eq_ascii_ci(s: &WStr, lower_ascii: &[u8]) -> bool {
+    if s.len() != lower_ascii.len() {
+        return false;
+    }
+    for (u, &b) in s.iter().zip(lower_ascii.iter()) {
+        let Ok(c) = u8::try_from(u) else {
+            return false;
+        };
+        if c.to_ascii_lowercase() != b {
+            return false;
+        }
+    }
+    true
+}
+
+fn wstr_contains_ascii_ci(s: &WStr, lower_ascii: &[u8]) -> bool {
+    let n = lower_ascii.len();
+    if n == 0 || s.len() < n {
+        return false;
+    }
+    let last = s.len() - n;
+    for start in 0..=last {
+        let mut matched = true;
+        for j in 0..n {
+            let Some(u) = s.get(start + j) else {
+                matched = false;
+                break;
+            };
+            let Ok(c) = u8::try_from(u) else {
+                matched = false;
+                break;
+            };
+            if c.to_ascii_lowercase() != lower_ascii[j] {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_non_death_core_container(name: &WStr) -> bool {
+    wstr_eq_ascii_ci(name, b"stage")
+        || wstr_eq_ascii_ci(name, b"root")
+        || wstr_eq_ascii_ci(name, b"world")
+        || wstr_eq_ascii_ci(name, b"ui")
+        || wstr_eq_ascii_ci(name, b"mcinterface")
+        || wstr_eq_ascii_ci(name, b"mcportrait")
+        || wstr_eq_ascii_ci(name, b"mcportraittarget")
+        || wstr_eq_ascii_ci(name, b"nc")
+        || wstr_eq_ascii_ci(name, b"tl")
+        || wstr_eq_ascii_ci(name, b"avatars")
+        || wstr_eq_ascii_ci(name, b"monsters")
+        || wstr_eq_ascii_ci(name, b"map")
+        || wstr_eq_ascii_ci(name, b"mcchar")
+}
+
+fn is_death_ancestor_excluded<'gc>(mc: MovieClip<'gc>) -> bool {
+    let mut cur = mc.parent();
+    let mut depth = 0u8;
+    while let Some(parent) = cur {
+        depth += 1;
+        if depth > 8 {
+            return true;
+        }
+        if let Some(name) = parent.name()
+            && (wstr_eq_ascii_ci(&name, b"world")
+                || wstr_eq_ascii_ci(&name, b"mcinterface")
+                || wstr_eq_ascii_ci(&name, b"mcportrait")
+                || wstr_eq_ascii_ci(&name, b"mcportraittarget")
+                || wstr_eq_ascii_ci(&name, b"nc")
+                || wstr_eq_ascii_ci(&name, b"tl")
+                || wstr_eq_ascii_ci(&name, b"avatars")
+                || wstr_eq_ascii_ci(&name, b"monsters")
+                || wstr_eq_ascii_ci(&name, b"map")
+                || wstr_eq_ascii_ci(&name, b"mcchar"))
+        {
+            return true;
+        }
+        cur = parent.parent();
+    }
+    false
+}
+
+fn parse_death_countdown(text: &WStr) -> Option<u8> {
+    let len = text.len();
+    let mut start = 0usize;
+    while start < len && text.get(start).is_some_and(|c| c <= 0x20) {
+        start += 1;
+    }
+    let mut end = len;
+    while end > start && text.get(end - 1).is_some_and(|c| c <= 0x20) {
+        end -= 1;
+    }
+    if end > start && text.get(end - 1).is_some_and(|c| c == b's' as u16 || c == b'S' as u16) {
+        end -= 1;
+    }
+    let digits = end - start;
+    if digits == 0 || digits > 2 {
+        return None;
+    }
+    let mut val = 0u8;
+    for idx in start..end {
+        let u = text.get(idx)?;
+        if !(b'0' as u16..=b'9' as u16).contains(&u) {
+            return None;
+        }
+        val = val * 10 + (u - b'0' as u16) as u8;
+    }
+    if val <= 60 { Some(val) } else { None }
+}
+
+#[derive(Default, Clone, Copy)]
+struct DeathSignals {
+    has_death_note: bool,
+    has_hide_ads: bool,
+    has_respawn_label: bool,
+    countdown: Option<u8>,
+}
+
+impl DeathSignals {
+    #[inline]
+    fn signal_count(self) -> u8 {
+        let mut count = 0u8;
+        if self.has_death_note {
+            count += 1;
+        }
+        if self.has_hide_ads {
+            count += 1;
+        }
+        if self.has_respawn_label {
+            count += 1;
+        }
+        if self.countdown.is_some() {
+            count += 1;
+        }
+        count
+    }
+
+    #[inline]
+    fn matches_death_screen(self) -> bool {
+        let has_marker = self.has_death_note || self.has_hide_ads || self.has_respawn_label;
+        has_marker && self.signal_count() >= 2
+    }
+}
+
+fn scan_death_signals<'gc>(obj: DisplayObject<'gc>, depth: u8, out: &mut DeathSignals) {
+    if depth > 5 || !obj.visible() {
+        return;
+    }
+    if let Some(et) = obj.as_edit_text() {
+        let text = et.text();
+        let mut matched_marker = false;
+        if wstr_contains_ascii_ci(&text, b"death's note") {
+            out.has_death_note = true;
+            matched_marker = true;
+        }
+        if wstr_contains_ascii_ci(&text, b"hide ads") {
+            out.has_hide_ads = true;
+            matched_marker = true;
+        }
+        if wstr_contains_ascii_ci(&text, b"respawn in") {
+            out.has_respawn_label = true;
+            matched_marker = true;
+        }
+        if !matched_marker
+            && let Some(secs) = parse_death_countdown(&text)
+            && (out.countdown.is_none()
+                || (secs <= 15 && out.countdown.is_some_and(|prev| prev > 15)))
+        {
+            out.countdown = Some(secs);
+        }
+        return;
+    }
+    if let Some(container) = obj.as_container() {
+        for child in container.iter_render_list() {
+            if child
+                .name()
+                .is_some_and(|n| is_non_death_core_container(&n))
+            {
+                continue;
+            }
+            scan_death_signals(child, depth + 1, out);
+        }
+    }
+}
+
+fn is_death_scan_excluded_branch(name: &WStr) -> bool {
+    wstr_eq_ascii_ci(name, b"world")
+        || wstr_eq_ascii_ci(name, b"mcinterface")
+        || wstr_eq_ascii_ci(name, b"mcportrait")
+        || wstr_eq_ascii_ci(name, b"mcportraittarget")
+        || wstr_eq_ascii_ci(name, b"nc")
+        || wstr_eq_ascii_ci(name, b"tl")
+        || wstr_eq_ascii_ci(name, b"avatars")
+        || wstr_eq_ascii_ci(name, b"monsters")
+        || wstr_eq_ascii_ci(name, b"map")
+        || wstr_eq_ascii_ci(name, b"mcchar")
+}
+
+fn find_death_screen_in_tree<'gc>(obj: DisplayObject<'gc>, depth: u8) -> Option<u8> {
+    if depth > 8 || !obj.visible() {
+        return None;
+    }
+    if let Some(name) = obj.name()
+        && is_death_scan_excluded_branch(&name)
+    {
+        return None;
+    }
+    if let Some(mc) = obj.as_movie_clip()
+        && mc.iter_render_list().next().is_some()
+        && !mc
+            .name()
+            .is_some_and(|n| is_non_death_core_container(&n))
+    {
+        let mut sig = DeathSignals::default();
+        scan_death_signals(obj, 0, &mut sig);
+        if sig.matches_death_screen() {
+            let mut has_tighter_child = false;
+            for child in mc.iter_render_list() {
+                if !child.visible() {
+                    continue;
+                }
+                let mut child_sig = DeathSignals::default();
+                scan_death_signals(child, 0, &mut child_sig);
+                if child_sig.matches_death_screen() {
+                    has_tighter_child = true;
+                    break;
+                }
+            }
+            if !has_tighter_child {
+                let secs = sig.countdown.unwrap_or_else(|| {
+                    if crate::aqw_death::is_active() {
+                        crate::aqw_death::last_seconds()
+                    } else {
+                        10
+                    }
+                });
+                return Some(secs);
+            }
+        }
+    }
+    if let Some(container) = obj.as_container() {
+        for child in container.iter_render_list() {
+            if let Some(secs) = find_death_screen_in_tree(child, depth + 1) {
+                return Some(secs);
+            }
+        }
+    }
+    None
+}
+
+/// AQW build: directly inspects the shallow UI branch of the live `stage` display tree once per
+/// frame so replay branch reuse and `cacheAsBitmap` can never cause death-overlay dropouts.
+pub fn sync_death_screen_from_stage<'gc>(stage: DisplayObject<'gc>) {
+    let found = find_death_screen_in_tree(stage, 0);
+    crate::aqw_death::set_state(found);
+}
+
+fn try_intercept_death_screen<'gc>(mc: MovieClip<'gc>) -> bool {
+    if !crate::aqw_death::is_active() {
+        return false;
+    }
+    if mc.iter_render_list().next().is_none() {
+        return false;
+    }
+    if mc
+        .name()
+        .is_some_and(|n| is_non_death_core_container(&n))
+    {
+        return false;
+    }
+    if is_death_ancestor_excluded(mc) {
+        return false;
+    }
+
+    let mut sig = DeathSignals::default();
+    scan_death_signals(mc.into(), 0, &mut sig);
+    if !sig.matches_death_screen() {
+        return false;
+    }
+
+    // Minimal enclosing container check: if a single visible direct child already matches
+    // the death screen signals, let traversal descend and suppress only that tighter child.
+    for child in mc.iter_render_list() {
+        if !child.visible() {
+            continue;
+        }
+        let mut child_sig = DeathSignals::default();
+        scan_death_signals(child, 0, &mut child_sig);
+        if child_sig.matches_death_screen() {
+            return false;
+        }
+    }
+
+    true
 }
