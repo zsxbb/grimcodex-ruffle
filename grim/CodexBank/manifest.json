@@ -1,10 +1,10 @@
 {
-  "app_version": "1.2.1",
+  "app_version": "1.3.0",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.2.1\n- New Feature: Maid Codex — Run and manage multiple support/alt accounts directly from GrimCodex with encrypted local account profiles.\n- Performance Patch — Fixed blank and flickering screen on launch, made in-game typing smoother and more responsive, and reduced overall app heaviness (especially on laptops / integrated graphics).\n- Codex Tools & Stability Improvements — Polished Loop Enrage, Skill Moment, Voice Chat, Quest Pinner, and boss handlers.",
+  "changelog": "GrimCodex Ruffle v1.3.0\n- New Feature: In-Game Emoji — Type \":\" in chat (e.g. :kekw:) to pick animated emojis. Auto-syncs new emojis, or drop your own GIF/PNG into folder: /data/emoji/\n- New: Death Respawn Overlay\n- Maid Codex — Cleaner UI (Master Name + Me, Server + Me, Clear Logs), plain Class input, and one-shot manual Join Map.\n- Performance & QoL Patch — Smarter Auto Attack respawn (anti stuck at Enter), 5-row /join autocomplete, and cleaner Packet Tamperer.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",
@@ -494,5 +494,5 @@
     }
   ],
   "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_dll_sha256": "719B9E430D7A992662041FDCC2A685B276DB825875B036691793361D3E8428ED"
+  "engine_dll_sha256": "AB7180D80FAE7A732E51F145E90FCB0A8FB41938C85284B1822387ECD1E4F840"
 }
