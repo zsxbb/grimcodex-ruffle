@@ -32,6 +32,7 @@ pub struct EmojiPlacement {
 
 static HAS_EMOJIS: AtomicBool = AtomicBool::new(false);
 static HAS_ACTIVE_PLACEMENTS: AtomicBool = AtomicBool::new(false);
+static HAS_ACTIVE_BUBBLES: AtomicBool = AtomicBool::new(false);
 static EMOJI_GEN: AtomicU64 = AtomicU64::new(0);
 
 static KNOWN_CODES: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
@@ -58,6 +59,11 @@ pub fn has_emojis() -> bool {
 #[inline]
 pub fn has_active_placements() -> bool {
     HAS_ACTIVE_PLACEMENTS.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn has_active_bubbles() -> bool {
+    HAS_ACTIVE_BUBBLES.load(Ordering::Relaxed)
 }
 
 #[inline]
@@ -90,6 +96,7 @@ pub fn begin_frame() {
                 active.clear();
             }
             HAS_ACTIVE_PLACEMENTS.store(false, Ordering::Relaxed);
+            HAS_ACTIVE_BUBBLES.store(false, Ordering::Relaxed);
         }
         return;
     }
@@ -118,10 +125,12 @@ pub fn end_frame() {
         Vec::new()
     };
     let any = !next.is_empty();
+    let any_bubble = next.iter().any(|p| p.is_bubble);
     if let Ok(mut active) = active_placements().lock() {
         *active = next;
     }
     HAS_ACTIVE_PLACEMENTS.store(any, Ordering::Relaxed);
+    HAS_ACTIVE_BUBBLES.store(any_bubble, Ordering::Relaxed);
 }
 
 /// Returns a snapshot of the active frame's visible emoji placements.

@@ -94,7 +94,9 @@ impl EmojiOverlay {
 
     pub fn has_visible_content(&self, low_resource: bool) -> bool {
         self.is_popup_visible()
-            || (!low_resource && ruffle_core::aqw_emoji::has_active_placements())
+            || (!low_resource
+                && ruffle_core::frame_interpolation::enabled()
+                && ruffle_core::aqw_emoji::has_active_placements())
     }
 
     pub fn take_consumed_nav_key(&mut self) -> bool {
@@ -539,8 +541,10 @@ impl EmojiOverlay {
             }
         }
 
-        // Schedule next animation tick ONLY when at least one animated GIF is actually visible.
-        if let Some(delay_ms) = min_anim_delay_ms {
+        // Schedule next animation tick only when Smooth Motion is ON.
+        // When Smooth Motion is OFF, both in-chat emojis and `:` popup previews animate in
+        // lockstep with AQW's native 24 FPS cadence (keyboard/mouse input still updates instantly).
+        if let Some(delay_ms) = min_anim_delay_ms && ruffle_core::frame_interpolation::enabled() {
             egui_ctx.request_repaint_after(Duration::from_millis(delay_ms.clamp(20, 250)));
         }
 

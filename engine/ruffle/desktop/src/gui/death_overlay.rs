@@ -42,7 +42,7 @@ impl DeathOverlay {
     }
 
     pub fn has_visible_content(&self, low_resource: bool) -> bool {
-        if low_resource {
+        if low_resource || !ruffle_core::frame_interpolation::enabled() {
             return false;
         }
         ruffle_core::aqw_death::is_active() || self.active || self.fade_alpha > 0.001
@@ -96,8 +96,11 @@ impl DeathOverlay {
             return;
         }
 
-        // Request smooth continuous frames (paced cleanly to VSync / 60Hz by app.rs).
-        egui_ctx.request_repaint();
+        // When Smooth Motion is ON, request continuous frames for 60Hz+ bar/fade smoothness.
+        // When Smooth Motion is OFF, animate cleanly in lockstep with AQW's native 24 FPS cadence.
+        if ruffle_core::frame_interpolation::enabled() {
+            egui_ctx.request_repaint();
+        }
 
         let eased = ease_out_cubic(self.fade_alpha);
         let screen = egui_ctx.content_rect();

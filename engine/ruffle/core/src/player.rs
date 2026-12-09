@@ -2352,7 +2352,9 @@ impl Player {
             // emoji is actively on screen, walk the stage so the emoji tracks the walking character
             // smoothly at full interpolated FPS instead of stepping at 24 FPS.
             use crate::display_object::replay::Plan;
-            let (mut recorder, program) = if crate::aqw_emoji::has_active_placements() {
+            let (mut recorder, program) = if crate::frame_interpolation::enabled()
+                && crate::aqw_emoji::has_active_bubbles()
+            {
                 (None, None)
             } else {
                 match gc_root.replay.plan(this.needs_render) {
