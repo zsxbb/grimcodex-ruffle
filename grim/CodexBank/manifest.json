@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.3.0\n- New Feature: In-Game Emoji — Type \":\" in chat (e.g. :kekw:) to pick animated emojis. Auto-syncs new emojis, or drop your own GIF/PNG into folder: /data/emoji/\n- New: Death Respawn Overlay\n- Maid Codex — Cleaner UI (Master Name + Me, Server + Me, Clear Logs), plain Class input, and one-shot manual Join Map.\n- Performance & QoL Patch — Smarter Auto Attack respawn (anti stuck at Enter), 5-row /join autocomplete, and cleaner Packet Tamperer.",
+  "changelog": "GrimCodex Ruffle v1.3.1\n- New Feature: In-Game Emoji: Type \":\" in chat (e.g. :kekw:) to pick animated emojis. Auto-syncs new emojis, or drop your own GIF/PNG into folder: /data/emoji/\n- New: Death Respawn Overlay\n- Maid Codex: Cleaner UI (Master Name + Me, Server + Me, Clear Logs), plain Class input, and one-shot manual Join Map.\n- Performance: Smarter Auto Attack respawn (anti stuck at Enter), 5-row /join autocomplete, and cleaner Packet Tamperer.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

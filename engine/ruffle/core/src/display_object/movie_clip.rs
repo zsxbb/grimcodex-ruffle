@@ -5661,43 +5661,67 @@ fn parse_death_countdown(text: &WStr) -> Option<u8> {
     if val <= 60 { Some(val) } else { None }
 }
 
+fn wstr_eq_trimmed_ascii_ci(s: &WStr, lower_ascii: &[u8]) -> bool {
+    let len = s.len();
+    let mut start = 0usize;
+    while start < len && s.get(start).is_some_and(|c| c <= 0x20) {
+        start += 1;
+    }
+    let mut end = len;
+    while end > start && s.get(end - 1).is_some_and(|c| c <= 0x20) {
+        end -= 1;
+    }
+    if end - start != lower_ascii.len() {
+        return false;
+    }
+    for (idx, &b) in lower_ascii.iter().enumerate() {
+        let Some(u) = s.get(start + idx) else {
+            return false;
+        };
+        let Ok(c) = u8::try_from(u) else {
+            return false;
+        };
+        if c.to_ascii_lowercase() != b {
+            return false;
+        }
+    }
+    true
+}
+
 #[derive(Default, Clone, Copy)]
 struct DeathSignals {
     has_death_note: bool,
     has_hide_ads: bool,
     has_respawn_label: bool,
+    has_death_title: bool,
+    has_death_clip_name: bool,
     countdown: Option<u8>,
 }
 
 impl DeathSignals {
     #[inline]
-    fn signal_count(self) -> u8 {
-        let mut count = 0u8;
-        if self.has_death_note {
-            count += 1;
-        }
-        if self.has_hide_ads {
-            count += 1;
-        }
-        if self.has_respawn_label {
-            count += 1;
-        }
-        if self.countdown.is_some() {
-            count += 1;
-        }
-        count
-    }
-
-    #[inline]
     fn matches_death_screen(self) -> bool {
-        let has_marker = self.has_death_note || self.has_hide_ads || self.has_respawn_label;
-        has_marker && self.signal_count() >= 2
+        let has_marker = self.has_death_note
+            || self.has_hide_ads
+            || self.has_respawn_label
+            || self.has_death_title
+            || self.has_death_clip_name;
+        // Require a live countdown (0..=60) alongside a death marker, or the unique
+        // Death's Note + Hide Ads pair (for entry/exit frames if countdown is briefly blank).
+        (self.countdown.is_some() && has_marker) || (self.has_death_note && self.has_hide_ads)
     }
 }
 
 fn scan_death_signals<'gc>(obj: DisplayObject<'gc>, depth: u8, out: &mut DeathSignals) {
     if depth > 5 || !obj.visible() {
         return;
+    }
+    if let Some(name) = obj.name()
+        && (wstr_contains_ascii_ci(&name, b"death")
+            || wstr_contains_ascii_ci(&name, b"hidead")
+            || wstr_contains_ascii_ci(&name, b"respawn"))
+    {
+        out.has_death_clip_name = true;
     }
     if let Some(et) = obj.as_edit_text() {
         let text = et.text();
@@ -5712,6 +5736,10 @@ fn scan_death_signals<'gc>(obj: DisplayObject<'gc>, depth: u8, out: &mut DeathSi
         }
         if wstr_contains_ascii_ci(&text, b"respawn in") {
             out.has_respawn_label = true;
+            matched_marker = true;
+        }
+        if !matched_marker && wstr_eq_trimmed_ascii_ci(&text, b"death") {
+            out.has_death_title = true;
             matched_marker = true;
         }
         if !matched_marker
@@ -5801,9 +5829,91 @@ fn find_death_screen_in_tree<'gc>(obj: DisplayObject<'gc>, depth: u8) -> Option<
     None
 }
 
+fn parse_leading_uint(text: &WStr) -> Option<u32> {
+    let len = text.len();
+    let mut idx = 0usize;
+    while idx < len && text.get(idx).is_some_and(|c| c <= 0x20) {
+        idx += 1;
+    }
+    let mut val = 0u32;
+    let mut any_digit = false;
+    while idx < len {
+        let u = text.get(idx)?;
+        if (b'0' as u16..=b'9' as u16).contains(&u) {
+            val = val.saturating_mul(10).saturating_add((u - b'0' as u16) as u32);
+            any_digit = true;
+        } else if u == b',' as u16 && any_digit {
+            // Skip thousands separator (e.g. "3,450")
+        } else {
+            break;
+        }
+        idx += 1;
+    }
+    if any_digit { Some(val) } else { None }
+}
+
+fn find_first_uint_in_subtree<'gc>(obj: DisplayObject<'gc>, depth: u8) -> Option<u32> {
+    if depth > 4 {
+        return None;
+    }
+    if let Some(et) = obj.as_edit_text()
+        && let Some(val) = parse_leading_uint(&et.text())
+    {
+        return Some(val);
+    }
+    if let Some(container) = obj.as_container() {
+        for child in container.iter_render_list() {
+            if let Some(val) = find_first_uint_in_subtree(child, depth + 1) {
+                return Some(val);
+            }
+        }
+    }
+    None
+}
+
+fn find_player_portrait_hp<'gc>(obj: DisplayObject<'gc>, depth: u8) -> Option<u32> {
+    if depth > 6 {
+        return None;
+    }
+    if let Some(name) = obj.name() {
+        if wstr_eq_ascii_ci(&name, b"world")
+            || wstr_eq_ascii_ci(&name, b"mcinterface")
+            || wstr_eq_ascii_ci(&name, b"mcportraittarget")
+            || wstr_eq_ascii_ci(&name, b"nc")
+            || wstr_eq_ascii_ci(&name, b"tl")
+        {
+            return None;
+        }
+        if wstr_eq_ascii_ci(&name, b"mcportrait") {
+            if let Some(container) = obj.as_container() {
+                for child in container.iter_render_list() {
+                    if child.name().is_some_and(|n| wstr_eq_ascii_ci(&n, b"hp")) {
+                        return find_first_uint_in_subtree(child, 0);
+                    }
+                }
+            }
+            return None;
+        }
+    }
+    if let Some(container) = obj.as_container() {
+        for child in container.iter_render_list() {
+            if let Some(hp) = find_player_portrait_hp(child, depth + 1) {
+                return Some(hp);
+            }
+        }
+    }
+    None
+}
+
 /// AQW build: directly inspects the shallow UI branch of the live `stage` display tree once per
 /// frame so replay branch reuse and `cacheAsBitmap` can never cause death-overlay dropouts.
 pub fn sync_death_screen_from_stage<'gc>(stage: DisplayObject<'gc>) {
+    // 0% false-positive guard: if the player's portrait HP is clearly > 0, the player is alive,
+    // so no NPC/quest/shop dialog can ever be misclassified as the death screen.
+    if find_player_portrait_hp(stage, 0).is_some_and(|hp| hp > 0) {
+        crate::aqw_death::set_state(None);
+        return;
+    }
     let found = find_death_screen_in_tree(stage, 0);
     crate::aqw_death::set_state(found);
 }
