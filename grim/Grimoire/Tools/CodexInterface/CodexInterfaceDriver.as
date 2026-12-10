@@ -331,12 +331,13 @@ package {
             if (_gameRoot == null || _inPopupUpdate) return;
             if (_popupDirty) {
                 updatePopupsBeforeRender();
-            } else if (_invFrameList.length > 0) {
+            } else if (_invFrameList.length > 0 || _scanListFrames.length > 0) {
                 _inPopupUpdate = true;
                 try {
                     for (var k:int = 0; k < _invFrameList.length; k++) {
                         updateInvState(_invFrameList[k]);
                     }
+                    syncAllListConsumableIcons();
                 } finally {
                     _inPopupUpdate = false;
                 }
@@ -415,15 +416,8 @@ package {
                     updateInvState(_invFrameList[k]);
                 }
 
-                // Update Potion/Elixir/Tonic/Scroll icons on visible list rows
-                if (_scanListFrames.length > 0 && (didScanPopup || (_frameCounter % 10) == 0)) {
-                    refreshConsumableMapIfNeeded();
-                    if (_consumableNames.length > 0) {
-                        for (var m:int = 0; m < _scanListFrames.length; m++) {
-                            updateListFrameConsumableIcons(_scanListFrames[m] as DisplayObjectContainer);
-                        }
-                    }
-                }
+                // Update Potion/Elixir/Tonic/Scroll icons on visible pooled rows (at most ~12-16 rows, O(1) steady-state)
+                syncAllListConsumableIcons();
             } finally {
                 _inPopupUpdate = false;
             }
@@ -1780,6 +1774,22 @@ package {
             return null;
         }
 
+        private function syncAllListConsumableIcons():void {
+            if (_scanListFrames.length == 0) return;
+            refreshConsumableMapIfNeeded();
+            if (_consumableNames.length == 0) return;
+            for (var m:int = 0; m < _scanListFrames.length; m++) {
+                updateListFrameConsumableIcons(_scanListFrames[m] as DisplayObjectContainer);
+            }
+        }
+
+        private function syncConsumableIconsForFrame(frame:DisplayObjectContainer):void {
+            if (frame == null) return;
+            refreshConsumableMapIfNeeded();
+            if (_consumableNames.length == 0) return;
+            updateListFrameConsumableIcons(frame);
+        }
+
         private function updateListFrameConsumableIcons(frame:DisplayObjectContainer):void {
             if (frame == null || !frame.visible) return;
             scanRowsInContainer(frame, 0);
@@ -2088,6 +2098,7 @@ package {
             invSt.lastVisibleTab = nextTab;
             clickNativeTab(invSt, nextTab);
             collapseInvTopTabs(invSt);
+            syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
         }
 
         private function onInvFramePostClick(ev:MouseEvent):void {
@@ -2095,9 +2106,10 @@ package {
             if (info == null) return;
             var invSt:Object = info.invSt;
             if (invSt == null || invSt.suppressHooks) return;
-            // Runs at priority -100 right after LPFFrameInvAQ.onTabClick/onSubClick/onQClick/onEClick
-            // finishes rebuild() -> drawTabs(), preventing any 1-frame gap or scrollRect jump.
+            // Runs at priority -100 right after LPFFrameInvAQ.onTabClick/onSubClick/onQClick/onEClick/onRowClick
+            // finishes rebuild() -> drawTabs()/layoutRows(), preventing any 1-frame gap or brown-bag icon flash.
             collapseInvTopTabs(invSt);
+            syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
         }
 
         private function onInvTopTabClick(ev:MouseEvent):void {
@@ -2117,6 +2129,7 @@ package {
                 ev.stopImmediatePropagation();
                 clickActiveSubBtn(invSt, 0);
                 collapseInvTopTabs(invSt);
+                syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
             }
         }
 
@@ -2197,6 +2210,7 @@ package {
                 clickActiveSubBtn(invSt, 3);  // Filter to Armor
                 invSt.lastClassDrawSig = "";
                 updateInvState(invSt);
+                syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
                 return;
             }
 
@@ -2216,6 +2230,7 @@ package {
                 }
                 invSt.lastClassDrawSig = "";
                 updateInvState(invSt);
+                syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
             }
         }
 
