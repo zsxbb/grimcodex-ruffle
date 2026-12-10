@@ -1,0 +1,3051 @@
+package {
+    import flash.display.Bitmap;
+    import flash.display.BitmapData;
+    import flash.display.CapsStyle;
+    import flash.display.DisplayObject;
+    import flash.display.DisplayObjectContainer;
+    import flash.display.GradientType;
+    import flash.display.Graphics;
+    import flash.display.InteractiveObject;
+    import flash.display.JointStyle;
+    import flash.display.Loader;
+    import flash.display.MovieClip;
+    import flash.display.Shape;
+    import flash.display.Sprite;
+    import flash.display.Stage;
+    import flash.events.Event;
+    import flash.events.IOErrorEvent;
+    import flash.events.KeyboardEvent;
+    import flash.events.MouseEvent;
+    import flash.events.SecurityErrorEvent;
+    import flash.filters.GlowFilter;
+    import flash.geom.ColorTransform;
+    import flash.geom.Matrix;
+    import flash.geom.Rectangle;
+    import flash.net.SharedObject;
+    import flash.net.URLRequest;
+    import flash.system.ApplicationDomain;
+    import flash.system.LoaderContext;
+    import flash.text.TextField;
+    import flash.text.TextFieldType;
+    import flash.text.TextFormat;
+    import flash.utils.Dictionary;
+    import flash.utils.getQualifiedClassName;
+    import flash.utils.getTimer;
+
+    public class CodexInterfaceDriver extends MovieClip {
+        private static const BTN_SIZE:int = 25;
+        private static const DEFAULT_PITCH:int = 26;
+        private static const PREVIEW_GLOW:GlowFilter = new GlowFilter(0xFFFFFF, 0.45, 6, 6, 1.3, 1, false, false);
+        private static const DESC_MARKER_SQ:String = "</b></font><br><font size='10' color='#FFFFFF'>";
+        private static const DESC_MARKER_DQ:String = "</b></font><br><font size=\"10\" color=\"#FFFFFF\">";
+
+        private var _gameRoot:Object = null;
+        private var _store:Object = null;
+        private var _activeSingleton:Boolean = false;
+        private var _frameCounter:int = 0;
+
+        // Synced toggle state (persisted via SharedObject + synced with C# ClientConfig)
+        private var _enabled:Boolean = false;
+        private var _lastCsRev:int = -1;
+        private var _asRev:int = 0;
+
+        // Tracked live preview panels (weak keys -> PanelState)
+        private var _panels:Dictionary = new Dictionary(true);
+        private var _panelList:Array = [];
+        // Strong button -> PanelState map so named MouseEvent handlers can never be GC'd
+        private var _btnToState:Dictionary = new Dictionary(false);
+
+        // Last-selected tracking per LPFLayoutBank (weak keys -> {lastI, lastB, active})
+        private var _bankSelTrack:Dictionary = new Dictionary(true);
+
+        // --- Consumable (Potion/Elixir/Tonic/Scroll) Row Icon Cache (Zero-Leak, O(1) steady-state) ---
+        private var _consumableByName:Object = {};
+        private var _consumableNames:Array = [];
+        private var _lastConsumableSig:String = "";
+        private var _iconClsCache:Object = {};
+        private var _rowIconState:Dictionary = new Dictionary(true);
+        private var _scanListFrames:Array = [];
+
+        // --- Inventory UI (Hide top "Class" tab + Vertical Class Filter Rail above Armor) ---
+        private static const INV_TAB_CYCLE:Array = [0, 1, 3, 4];
+        private static const INV_GRAD_MTX:Matrix = new Matrix();
+        private var _invFrames:Dictionary = new Dictionary(true);
+        private var _invFrameList:Array = [];
+        private var _invUiMap:Dictionary = new Dictionary(false);
+        private var _foundPanels:Array = [];
+        private var _foundInvFrames:Array = [];
+        private var _lastPopupChildCount:int = -1;
+        private var _hookedPopup:DisplayObjectContainer = null;
+        private var _popupDirty:Boolean = true;
+        private var _inPopupUpdate:Boolean = false;
+        private var _cachedOutfitSig:String = "";
+        private var _lastOutfitSigFrame:int = -999;
+
+        // --- Built-in "Focus" Aura Icon Replacement (Clean Single-Ring, 12/3/6/9 Clock) ---
+        private static const FOCUS_DIM_CT:ColorTransform = new ColorTransform(0.18, 0.18, 0.18, 1, -24, -24, -24, 0);
+        private static const FOCUS_OV_NAME:String = "__grimCodexFocusIcon";
+        private var _focusOverlayByClip:Dictionary = new Dictionary(true);
+        private var _focusHiddenByClip:Dictionary = new Dictionary(true);
+        private var _focusDimSynced:Dictionary = new Dictionary(true);
+        private var _focusHookedContainers:Dictionary = new Dictionary(true);
+        private var _focusHookedList:Array = [];
+        private var _focusCachedContainers:Array = [];
+        private var _focusLastContainerScan:int = -999;
+        private var _focusExitStage:DisplayObjectContainer = null;
+        private var _focusDirty:Boolean = true;
+        private var _focusResyncDim:Boolean = false;
+
+        public function CodexInterfaceDriver() {
+            super();
+            this.visible = false;
+            this.mouseEnabled = false;
+            this.mouseChildren = false;
+            loadLocalPref();
+            tryAttachImmediately();
+            if (!_activeSingleton && stage == null) {
+                addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
+            }
+        }
+
+        private function loadLocalPref():void {
+            try {
+                var so:SharedObject = SharedObject.getLocal("grimcodex_outfit_preview");
+                if (so != null && so.data != null && ("enabled" in so.data)) {
+                    _enabled = Boolean(so.data.enabled);
+                }
+            } catch (e:*) {}
+        }
+
+        private function saveLocalPref():void {
+            try {
+                var so:SharedObject = SharedObject.getLocal("grimcodex_outfit_preview");
+                if (so != null && so.data != null) {
+                    so.data.enabled = _enabled;
+                    so.flush();
+                }
+            } catch (e:*) {}
+        }
+
+        private function resolveStore(rootObj:Object):Object {
+            if (rootObj == null) return null;
+            try {
+                if ("params" in rootObj) {
+                    if (rootObj["params"] == null) rootObj["params"] = {};
+                    return rootObj["params"];
+                }
+            } catch (e1:*) {}
+            try {
+                if ("uoPref" in rootObj && rootObj["uoPref"] != null) return rootObj["uoPref"];
+            } catch (e2:*) {}
+            return rootObj;
+        }
+
+        private function claimSingleton(forceReclaim:Boolean):Boolean {
+            if (_gameRoot == null) return false;
+            var liveStore:Object = resolveStore(_gameRoot);
+            if (liveStore == null) return false;
+            try {
+                if (!forceReclaim && !_activeSingleton && liveStore["__grimCodexUiOwner"] != null && liveStore["__grimCodexUiOwner"] != this) {
+                    var lastBeat:int = int(liveStore["__grimCodexUiBeat"]);
+                    if (lastBeat > 0 && (getTimer() - lastBeat) < 2500) return false;
+                }
+                _store = liveStore;
+                _store["__grimCodexUiOwner"] = this;
+                _store["__grimCodexUiReady"] = true;
+                _store["__grimCodexUiBeat"] = getTimer();
+                if ("__grimCodexUiCsRev" in _store && int(_store["__grimCodexUiCsRev"]) > 0) {
+                    _lastCsRev = int(_store["__grimCodexUiCsRev"]);
+                    _enabled = parseBool(_store["__grimCodexUiPrevEnabled"]);
+                    saveLocalPref();
+                } else {
+                    _store["__grimCodexUiPrevEnabled"] = _enabled ? "1" : "0";
+                }
+                _store["__grimCodexUiAsRev"] = _asRev;
+                _activeSingleton = true;
+                return true;
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function parseBool(v:*):Boolean {
+            if (v is Boolean) return Boolean(v);
+            if (v is Number || v is int) return Number(v) != 0;
+            var s:String = String(v).toLowerCase();
+            return s == "true" || s == "1";
+        }
+
+        private function tryAttachImmediately():void {
+            try {
+                var dom:ApplicationDomain = ApplicationDomain.currentDomain;
+                while (dom != null) {
+                    if (dom.hasDefinition("Game")) {
+                        var gameCls:Class = dom.getDefinition("Game") as Class;
+                        if (gameCls != null && gameCls["root"] != null) {
+                            var rootDisp:DisplayObject = gameCls["root"] as DisplayObject;
+                            _gameRoot = gameCls["root"];
+                            if (!claimSingleton(false)) return;
+                            if (rootDisp != null && rootDisp.stage != null) {
+                                rootDisp.stage.addChild(this);
+                                startStageLoop();
+                                return;
+                            }
+                        }
+                    }
+                    dom = dom.parentDomain;
+                }
+            } catch (e:*) {}
+        }
+
+        private function onAddedToStage(e:Event):void {
+            removeEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
+            try {
+                if (_gameRoot == null && stage != null && stage.numChildren > 0) {
+                    _gameRoot = stage.getChildAt(0);
+                }
+            } catch (e1:*) {}
+            if (!_activeSingleton && !claimSingleton(false)) return;
+            startStageLoop();
+        }
+
+        private function startStageLoop():void {
+            if (!hasEventListener(Event.ENTER_FRAME)) {
+                addEventListener(Event.ENTER_FRAME, onEnterFrame, false, 0, false);
+            }
+            if (stage != null && _focusExitStage != stage) {
+                try {
+                    if (_focusExitStage != null) {
+                        _focusExitStage.removeEventListener(Event.EXIT_FRAME, onFocusExitFrame);
+                        _focusExitStage.removeEventListener(Event.RENDER, onStageRender);
+                    }
+                } catch (e0:*) {}
+                _focusExitStage = stage;
+                stage.addEventListener(Event.EXIT_FRAME, onFocusExitFrame, false, -100, false);
+                stage.addEventListener(Event.RENDER, onStageRender, false, -100, false);
+            }
+        }
+
+        private function onEnterFrame(e:Event):void {
+            _frameCounter++;
+            if (_gameRoot == null) {
+                tryAttachImmediately();
+                if (_gameRoot == null) return;
+            }
+            if (_store != null) {
+                if ((_frameCounter % 15) == 0) {
+                    try {
+                        if (_store["__grimCodexUiOwner"] != this) {
+                            cleanupAllPanels();
+                            cleanupPopupHook();
+                            cleanupFocusHooks();
+                            removeEventListener(Event.ENTER_FRAME, onEnterFrame);
+                            return;
+                        }
+                        _store["__grimCodexUiBeat"] = getTimer();
+                        _store["__grimCodexUiReady"] = true;
+                        syncFromCsStore();
+                    } catch (e0:*) {}
+                }
+            }
+
+            // Ensure EXIT_FRAME hook is live (zero-frame seamless pre-render updates for popups & Focus)
+            if (stage != null && _focusExitStage != stage) {
+                startStageLoop();
+            }
+            ensurePopupHook();
+        }
+
+        private function ensurePopupHook():void {
+            if (_gameRoot == null) return;
+            try {
+                var ui:Object = _gameRoot.ui;
+                var popup:DisplayObjectContainer = (ui != null) ? (ui.mcPopup as DisplayObjectContainer) : null;
+                if (popup == _hookedPopup) return;
+                cleanupPopupHook();
+                if (popup != null) {
+                    _hookedPopup = popup;
+                    popup.addEventListener(Event.ADDED, onPopupTreeMutated, false, 0, false);
+                    popup.addEventListener(Event.REMOVED, onPopupTreeMutated, false, 0, false);
+                    _popupDirty = true;
+                }
+            } catch (e:*) {}
+        }
+
+        private function cleanupPopupHook():void {
+            if (_hookedPopup != null) {
+                try {
+                    _hookedPopup.removeEventListener(Event.ADDED, onPopupTreeMutated);
+                    _hookedPopup.removeEventListener(Event.REMOVED, onPopupTreeMutated);
+                } catch (e:*) {}
+                _hookedPopup = null;
+            }
+        }
+
+        private function getActiveStage():Stage {
+            if (stage != null) return stage;
+            if (_focusExitStage is Stage) return _focusExitStage as Stage;
+            if (_gameRoot is DisplayObject) return DisplayObject(_gameRoot).stage;
+            return null;
+        }
+
+        private function isInsidePreviewSubtree(obj:DisplayObject):Boolean {
+            var cur:DisplayObject = obj;
+            for (var d:int = 0; d < 8 && cur != null && cur != _hookedPopup; d++) {
+                var nm:String = cur.name;
+                if (nm != null && (nm == "mcPreview" || nm.indexOf("__grim") == 0)) {
+                    return true;
+                }
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        private function onPopupTreeMutated(e:Event):void {
+            var tgt:DisplayObject = e.target as DisplayObject;
+
+            // O(1) immediate intercept when LPFFrameInvAQ attaches its 5-tab strip:
+            // hide tab "2" ("Class") the exact microsecond it enters mcPopup (before drawTabs/render).
+            // Never triggers for Shops (LPFFrameShopAQ only has 2 tabs).
+            if (e.type == Event.ADDED && tgt is Sprite) {
+                var sp:Sprite = tgt as Sprite;
+                if (sp.numChildren == 5 && sp.y == 70 && sp.x == 38) {
+                    var t2:DisplayObject = sp.getChildByName("2");
+                    if (t2 != null && sp.getChildByName("4") != null && sp.getChildByName("5") == null) {
+                        t2.visible = false;
+                        if (t2 is InteractiveObject) InteractiveObject(t2).mouseEnabled = false;
+                    }
+                }
+            }
+
+            if (_inPopupUpdate || _popupDirty) return;
+            if (tgt != null && isInsidePreviewSubtree(tgt)) return;
+
+            _popupDirty = true;
+            try {
+                var stg:Stage = getActiveStage();
+                if (stg != null) stg.invalidate();
+            } catch (eInv:*) {}
+        }
+
+        private function onStageRender(e:Event):void {
+            if (_gameRoot == null || _inPopupUpdate) return;
+            if (_popupDirty) {
+                updatePopupsBeforeRender();
+            } else if (_invFrameList.length > 0) {
+                _inPopupUpdate = true;
+                try {
+                    for (var k:int = 0; k < _invFrameList.length; k++) {
+                        updateInvState(_invFrameList[k]);
+                    }
+                } finally {
+                    _inPopupUpdate = false;
+                }
+            }
+        }
+
+        private function updatePopupsBeforeRender():void {
+            if (_gameRoot == null || _inPopupUpdate) return;
+            _inPopupUpdate = true;
+            try {
+                ensurePopupHook();
+
+                var popup:DisplayObjectContainer = _hookedPopup;
+                var popupChildren:int = (popup != null) ? popup.numChildren : 0;
+
+                // Zero-allocation battle fast path when no popup is open and nothing is tracked
+                if (popupChildren == 0 && !_popupDirty && _panelList.length == 0 && _invFrameList.length == 0) {
+                    _lastPopupChildCount = 0;
+                    _scanListFrames.length = 0;
+                    return;
+                }
+
+                // Scan mcPopup immediately whenever ANY descendant is added/removed (0-frame seamless!)
+                // or on periodic 15-frame safety sync while a popup is open
+                var didScanPopup:Boolean = _popupDirty || (popupChildren != _lastPopupChildCount) || ((_frameCounter % 15) == 0);
+                _popupDirty = false;
+
+                if (didScanPopup) {
+                    _lastPopupChildCount = popupChildren;
+                    _foundPanels.length = 0;
+                    _foundInvFrames.length = 0;
+                    _scanListFrames.length = 0;
+                    if (popupChildren > 0 && popup != null) {
+                        try {
+                            scanPopupTree(popup, 0);
+                        } catch (eScan:*) {}
+                    }
+
+                    // Prune closed or detached preview panels
+                    for (var i:int = _panelList.length - 1; i >= 0; i--) {
+                        var st:Object = _panelList[i];
+                        var pnl:DisplayObject = st.panel as DisplayObject;
+                        if (pnl == null || pnl.stage == null || _foundPanels.indexOf(pnl) < 0) {
+                            disposePanelState(st);
+                            if (pnl != null) delete _panels[pnl];
+                            _panelList.splice(i, 1);
+                        }
+                    }
+
+                    // Prune closed or detached LPFFrameInvAQ frames
+                    for (var ii:int = _invFrameList.length - 1; ii >= 0; ii--) {
+                        var invSt:Object = _invFrameList[ii];
+                        var invFrm:DisplayObject = invSt.frame as DisplayObject;
+                        if (invFrm == null || invFrm.stage == null || _foundInvFrames.indexOf(invFrm) < 0) {
+                            disposeInvState(invSt);
+                            if (invFrm != null) delete _invFrames[invFrm];
+                            _invFrameList.splice(ii, 1);
+                        }
+                    }
+                }
+
+                // Update active preview panels
+                if (_panelList.length > 0) {
+                    if (_enabled && (didScanPopup || (_frameCounter - _lastOutfitSigFrame) >= 15 || _cachedOutfitSig.length == 0)) {
+                        _cachedOutfitSig = buildPlayerOutfitSig();
+                        _lastOutfitSigFrame = _frameCounter;
+                    }
+                    var outfitSig:String = _enabled ? _cachedOutfitSig : "";
+                    for (var j:int = 0; j < _panelList.length; j++) {
+                        updatePanelState(_panelList[j], outfitSig);
+                    }
+                }
+
+                // Update Inventory tab + vertical Class filter rail right before render (0-frame glitch)
+                for (var k:int = 0; k < _invFrameList.length; k++) {
+                    updateInvState(_invFrameList[k]);
+                }
+
+                // Update Potion/Elixir/Tonic/Scroll icons on visible list rows
+                if (_scanListFrames.length > 0 && (didScanPopup || (_frameCounter % 10) == 0)) {
+                    refreshConsumableMapIfNeeded();
+                    if (_consumableNames.length > 0) {
+                        for (var m:int = 0; m < _scanListFrames.length; m++) {
+                            updateListFrameConsumableIcons(_scanListFrames[m] as DisplayObjectContainer);
+                        }
+                    }
+                }
+            } finally {
+                _inPopupUpdate = false;
+            }
+        }
+
+        private function syncFromCsStore():void {
+            if (_store == null) return;
+            if ("__grimCodexUiCsRev" in _store) {
+                var csRev:int = int(_store["__grimCodexUiCsRev"]);
+                if (csRev > 0 && csRev != _lastCsRev) {
+                    _lastCsRev = csRev;
+                    var nextVal:Boolean = parseBool(_store["__grimCodexUiPrevEnabled"]);
+                    if (nextVal != _enabled) {
+                        _enabled = nextVal;
+                        saveLocalPref();
+                        refreshAllButtonsAndPreviews();
+                    }
+                }
+            }
+        }
+
+        private function setToggleEnabled(nextVal:Boolean):void {
+            if (_enabled == nextVal) return;
+            _enabled = nextVal;
+            saveLocalPref();
+            _asRev++;
+            if (_store != null) {
+                try {
+                    _store["__grimCodexUiPrevEnabled"] = _enabled ? "1" : "0";
+                    _store["__grimCodexUiAsRev"] = _asRev;
+                } catch (e:*) {}
+            }
+            refreshAllButtonsAndPreviews();
+        }
+
+        private function refreshAllButtonsAndPreviews():void {
+            _cachedOutfitSig = _enabled ? buildPlayerOutfitSig() : "";
+            _lastOutfitSigFrame = _frameCounter;
+            for (var i:int = 0; i < _panelList.length; i++) {
+                var st:Object = _panelList[i];
+                drawHangerButton(st.btn as Sprite, _enabled, Boolean(st.hover));
+                st.lastRenderSig = "";
+                st.lastCompactItem = null;
+                updatePanelState(st, _cachedOutfitSig);
+            }
+        }
+
+        private function scanPopupTree(container:DisplayObjectContainer, depth:int):void {
+            if (container == null || depth > 5) return;
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var child:DisplayObject = container.getChildAt(i);
+                if (child == null) continue;
+                var clsName:String = getQualifiedClassName(child);
+                if (clsName == "LPFFrameItemPreview" || clsName == "BankPreview") {
+                    _foundPanels.push(child);
+                    if (_panels[child] == null) {
+                        var st:Object = createPanelState(child as MovieClip, clsName == "BankPreview");
+                        _panels[child] = st;
+                        _panelList.push(st);
+                    }
+                    continue;
+                }
+                if (clsName == "LPFFrameInvAQ") {
+                    _foundInvFrames.push(child);
+                    _scanListFrames.push(child);
+                    if (_invFrames[child] == null) {
+                        var invSt:Object = createInvState(child as MovieClip);
+                        _invFrames[child] = invSt;
+                        _invFrameList.push(invSt);
+                    }
+                    continue;
+                }
+                if (clsName == "LPFFrameBankAQ" || clsName == "LPFFrameShopAQ" || clsName == "LPFFrameMergeListAQ") {
+                    _scanListFrames.push(child);
+                    continue;
+                }
+                if (child is DisplayObjectContainer) {
+                    scanPopupTree(child as DisplayObjectContainer, depth + 1);
+                }
+            }
+        }
+
+        // Named strong event handlers (prevents Ruffle GC from collecting weak closures!)
+        private function onBtnClick(ev:MouseEvent):void {
+            var btn:Sprite = ev.currentTarget as Sprite;
+            var st:Object = (btn != null) ? _btnToState[btn] : null;
+            if (st == null) return;
+            ev.stopPropagation();
+            try {
+                if (_gameRoot != null && _gameRoot.mixer != null) {
+                    _gameRoot.mixer.playSound("Click");
+                }
+            } catch (e0:*) {}
+            setToggleEnabled(!_enabled);
+            showButtonTooltip(st);
+        }
+
+        private function onBtnOver(ev:MouseEvent):void {
+            var btn:Sprite = ev.currentTarget as Sprite;
+            var st:Object = (btn != null) ? _btnToState[btn] : null;
+            if (st == null) return;
+            st.hover = true;
+            drawHangerButton(btn, _enabled, true);
+            showButtonTooltip(st);
+        }
+
+        private function onBtnOut(ev:MouseEvent):void {
+            var btn:Sprite = ev.currentTarget as Sprite;
+            var st:Object = (btn != null) ? _btnToState[btn] : null;
+            if (st == null) return;
+            st.hover = false;
+            drawHangerButton(btn, _enabled, false);
+            hideTooltip();
+        }
+
+        private function createPanelState(panel:MovieClip, isBank:Boolean):Object {
+            var st:Object = {
+                panel: panel,
+                isBank: isBank,
+                btn: null,
+                btnParent: null,
+                hover: false,
+                overlay: null,
+                outfitHolder: null,
+                maskShape: null,
+                avMC: null,
+                petHolder: null,
+                petLoader: null,
+                petDoneFn: null,
+                petErrFn: null,
+                petLink: "",
+                buildGen: 0,
+                lastRenderSig: "",
+                lastLoadState: "",
+                settleFrames: 0,
+                wantGround: false,
+                wantHelm: false,
+                wantCape: false,
+                wantPet: false,
+                previewSlot: "",
+                isPreviewingPet: false,
+                compactActive: false,
+                lastCompactItem: null,
+                origInfoHeight: 0,
+                favBtn: null,
+                bankCachedSig: "",
+                bankCachedItem: null,
+                boxW: isBank ? 256 : 284,
+                boxH: isBank ? 234 : 200
+            };
+
+            try {
+                var ti:TextField = panel["tInfo"] as TextField;
+                if (ti != null) st.origInfoHeight = ti.height;
+            } catch (eTi:*) {}
+
+            // Create clothes-hanger toggle button with STRONG named listeners
+            var btn:Sprite = new Sprite();
+            btn.name = "__grimHangerBtn";
+            btn.mouseEnabled = true;
+            btn.mouseChildren = false;
+            btn.buttonMode = true;
+            btn.visible = false;
+            drawHangerButton(btn, _enabled, false);
+
+            _btnToState[btn] = st;
+            btn.addEventListener(MouseEvent.CLICK, onBtnClick, false, 0, false);
+            btn.addEventListener(MouseEvent.MOUSE_OVER, onBtnOver, false, 0, false);
+            btn.addEventListener(MouseEvent.MOUSE_OUT, onBtnOut, false, 0, false);
+
+            st.btn = btn;
+
+            // BankPreview has mouseChildren=false set by LPFLayoutBank, so attach to panel.parent (same as AQW's FavButton!)
+            var host:DisplayObjectContainer = isBank ? panel.parent : panel;
+            if (host != null) {
+                host.addChild(btn);
+                st.btnParent = host;
+            }
+
+            // Create non-destructive overlay layer for custom avatar preview inside panel
+            var overlay:Sprite = new Sprite();
+            overlay.name = "__grimOutfitPreviewLayer";
+            overlay.mouseEnabled = false;
+            overlay.mouseChildren = false;
+            overlay.visible = false;
+
+            var holder:Sprite = new Sprite();
+            holder.mouseEnabled = false;
+            holder.mouseChildren = false;
+            overlay.addChild(holder);
+
+            var maskShape:Shape = new Shape();
+            overlay.addChild(maskShape);
+            holder.mask = maskShape;
+
+            st.overlay = overlay;
+            st.outfitHolder = holder;
+            st.maskShape = maskShape;
+
+            // Insert overlay right after mcPreview so tInfo, mcCoin, mcUpgrade, and side buttons stay ABOVE it
+            try {
+                var mcPrev:DisplayObject = panel["mcPreview"] as DisplayObject;
+                if (mcPrev != null && mcPrev.parent == panel) {
+                    var idx:int = panel.getChildIndex(mcPrev);
+                    panel.addChildAt(overlay, idx + 1);
+                } else {
+                    panel.addChildAt(overlay, 1);
+                }
+            } catch (eAdd:*) {
+                try { panel.addChild(overlay); } catch (eAdd2:*) {}
+            }
+
+            return st;
+        }
+
+        private function showButtonTooltip(st:Object):void {
+            try {
+                if (_gameRoot != null && _gameRoot.ui != null && _gameRoot.ui.ToolTip != null) {
+                    var txt:String = _enabled ? "Preview Set: ON" : "Preview Set: OFF";
+                    _gameRoot.ui.ToolTip.openWith({"str": txt});
+                }
+            } catch (e:*) {}
+        }
+
+        private function hideTooltip():void {
+            try {
+                if (_gameRoot != null && _gameRoot.ui != null && _gameRoot.ui.ToolTip != null) {
+                    _gameRoot.ui.ToolTip.close();
+                }
+            } catch (e:*) {}
+        }
+
+        private function drawPlate(g:Graphics, size:Number, pad:Number, color:uint):void {
+            var w:Number = size - pad * 2;
+            var r:Number = w * 0.46;
+            g.beginFill(color);
+            g.drawRoundRect(pad, pad, w, w, r, r);
+            g.endFill();
+        }
+
+        private function drawHangerButton(btn:Sprite, active:Boolean, hover:Boolean):void {
+            if (btn == null) return;
+            var g:Graphics = btn.graphics;
+            var s:Number = BTN_SIZE;
+            g.clear();
+
+            // Always use AQW's native dark bevel plate (same as FavButton); only the hanger icon turns gold when ON
+            drawPlate(g, s, 0, 0x000000);
+            drawPlate(g, s, s * 0.07, 0x1D2022);
+            drawPlate(g, s, s * 0.14, 0x0B0C0D);
+            drawPlate(g, s, s * 0.21, 0x18191B);
+
+            var iconColor:uint;
+            var strokeW:Number;
+            if (active) {
+                iconColor = hover ? 0xFFE680 : 0xFFD24D;
+                strokeW = 1.75;
+            } else {
+                iconColor = hover ? 0xFFFFFF : 0xDDDDDD;
+                strokeW = 1.55;
+            }
+
+            var cx:Number = s * 0.5;
+            g.lineStyle(strokeW, iconColor, 1.0, true, "normal", CapsStyle.ROUND, JointStyle.ROUND);
+
+            // Top hook
+            g.moveTo(cx - 2.1, 7.6);
+            g.curveTo(cx - 2.1, 5.1, cx + 0.1, 5.1);
+            g.curveTo(cx + 2.4, 5.1, cx + 2.3, 7.3);
+            g.curveTo(cx + 2.2, 8.8, cx, 9.8);
+            g.lineTo(cx, 11.4);
+
+            // Triangular rounded hanger body
+            g.moveTo(cx, 11.4);
+            g.lineTo(cx + 6.4, 15.6);
+            g.curveTo(cx + 7.5, 16.3, cx + 7.1, 17.3);
+            g.curveTo(cx + 6.8, 18.0, cx + 5.6, 18.0);
+            g.lineTo(cx - 5.6, 18.0);
+            g.curveTo(cx - 6.8, 18.0, cx - 7.1, 17.3);
+            g.curveTo(cx - 7.5, 16.3, cx - 6.4, 15.6);
+            g.lineTo(cx, 11.4);
+        }
+
+        private function matchItemInList(list:Array, targetName:String, wantCoin:Boolean, wantUpg:Boolean):Object {
+            if (list == null || targetName.length == 0) return null;
+            var fallback:Object = null;
+            for (var i:int = 0; i < list.length; i++) {
+                var it:Object = list[i];
+                if (it == null || it.sName == null) continue;
+                if (String(it.sName) == targetName) {
+                    var isCoin:Boolean = (int(it.bCoins) == 1);
+                    var isUpg:Boolean = (!isCoin && int(it.bUpg) == 1);
+                    if (isCoin == wantCoin && isUpg == wantUpg) {
+                        return it;
+                    }
+                    if (fallback == null) fallback = it;
+                }
+            }
+            return fallback;
+        }
+
+        private function findSelectedItem(st:Object):Object {
+            var panel:MovieClip = st.panel as MovieClip;
+            if (panel == null) return null;
+
+            if (st.isBank) {
+                if (!panel.visible) {
+                    st.bankCachedSig = "";
+                    st.bankCachedItem = null;
+                    return null;
+                }
+                var bankLayout:Object = panel.parent;
+                if (bankLayout == null) return null;
+
+                // Extract line 1 (exact item sName) and line 2 (type/level) from BankPreview.tInfo
+                var infoTxt:String = "";
+                try {
+                    if (panel["tInfo"] != null) infoTxt = String(panel["tInfo"].text);
+                } catch (eT:*) {}
+
+                var lines:Array = infoTxt.split("\r");
+                var firstLine:String = (lines.length > 0) ? String(lines[0]) : "";
+                if (firstLine.indexOf("\n") >= 0) {
+                    lines = firstLine.split("\n");
+                    firstLine = String(lines[0]);
+                }
+                var secondLine:String = (lines.length > 1) ? String(lines[1]) : "";
+
+                // Fast-path: legacy LPFLayoutBank.iSel / bSel if populated
+                var iSel:Object = ("iSel" in bankLayout) ? bankLayout.iSel : null;
+                var bSel:Object = ("bSel" in bankLayout) ? bankLayout.bSel : null;
+                if (bSel != null && bSel.sName != null && String(bSel.sName) == firstLine) {
+                    return bSel;
+                }
+                if (iSel != null && iSel.sName != null && String(iSel.sName) == firstLine) {
+                    return iSel;
+                }
+
+                if (firstLine.length == 0) return null;
+
+                var wantCoin:Boolean = false;
+                var wantUpg:Boolean = false;
+                try { wantCoin = Boolean(panel["mcCoin"] && panel["mcCoin"].visible); } catch (eC1:*) {}
+                try { wantUpg = Boolean(panel["mcUpgrade"] && panel["mcUpgrade"].visible); } catch (eC2:*) {}
+
+                var bankSig:String = firstLine + "|" + secondLine + "|" + (wantCoin ? "1" : "0") + "|" + (wantUpg ? "1" : "0");
+                if (bankSig == st.bankCachedSig && st.bankCachedItem != null) {
+                    return st.bankCachedItem;
+                }
+
+                // Resolve from LPFFrameBankAQ's LPFLayoutBank itemsI / itemsB (and avatar lists as fallback)
+                var resolved:Object = null;
+                try {
+                    if ("itemsI" in bankLayout && bankLayout.itemsI is Array) {
+                        resolved = matchItemInList(bankLayout.itemsI as Array, firstLine, wantCoin, wantUpg);
+                    }
+                    if (resolved == null && "itemsB" in bankLayout && bankLayout.itemsB is Array) {
+                        resolved = matchItemInList(bankLayout.itemsB as Array, firstLine, wantCoin, wantUpg);
+                    }
+                    if (resolved == null && _gameRoot != null && _gameRoot.world != null && _gameRoot.world.myAvatar != null) {
+                        var myAv:Object = _gameRoot.world.myAvatar;
+                        if (myAv.items is Array) resolved = matchItemInList(myAv.items as Array, firstLine, wantCoin, wantUpg);
+                        if (resolved == null && myAv.bank is Array) resolved = matchItemInList(myAv.bank as Array, firstLine, wantCoin, wantUpg);
+                        if (resolved == null && myAv.houseitems is Array) resolved = matchItemInList(myAv.houseitems as Array, firstLine, wantCoin, wantUpg);
+                    }
+                } catch (eLook:*) {}
+
+                st.bankCachedSig = bankSig;
+                st.bankCachedItem = resolved;
+                return resolved;
+            }
+
+            var cur:DisplayObject = panel.parent;
+            var hops:int = 0;
+            while (cur != null && hops < 6) {
+                if (("iSel" in cur) || ("eSel" in cur)) {
+                    var lay:Object = cur;
+                    var item:Object = null;
+                    if ("eSel" in lay && lay.eSel != null) item = lay.eSel;
+                    if ("iSel" in lay && lay.iSel != null) item = lay.iSel;
+                    return item;
+                }
+                cur = cur.parent;
+                hops++;
+            }
+            return null;
+        }
+
+        private function isOutfitPreviewable(item:Object):Boolean {
+            if (item == null) return false;
+            var sType:String = ("sType" in item && item.sType != null) ? String(item.sType).toLowerCase() : "";
+            if (sType == "enhancement" || sType == "house" || sType == "wall item" || sType == "floor item") {
+                return false;
+            }
+            var sES:String = ("sES" in item && item.sES != null) ? String(item.sES) : "";
+            switch (sES) {
+                case "Weapon":
+                case "ar":
+                case "co":
+                case "he":
+                case "ba":
+                case "pe":
+                case "mi":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private function findChildByClassSubstr(container:DisplayObjectContainer, substr:String):DisplayObject {
+            if (container == null) return null;
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var c:DisplayObject = container.getChildAt(i);
+                if (c != null && getQualifiedClassName(c).indexOf(substr) >= 0) {
+                    return c;
+                }
+            }
+            return null;
+        }
+
+        private function positionHangerButton(st:Object, item:Object):void {
+            var btn:Sprite = st.btn as Sprite;
+            var panel:MovieClip = st.panel as MovieClip;
+            if (btn == null || panel == null) return;
+
+            if (st.isBank) {
+                var bpParent:DisplayObjectContainer = panel.parent;
+                if (bpParent != null && btn.parent != bpParent) {
+                    bpParent.addChild(btn);
+                    st.btnParent = bpParent;
+                }
+                var showBankBtn:Boolean = panel.visible && item != null;
+                btn.visible = showBankBtn;
+                if (!showBankBtn) return;
+
+                var bankFav:DisplayObject = st.favBtn as DisplayObject;
+                if (bankFav == null || bankFav.parent != bpParent) {
+                    bankFav = findChildByClassSubstr(bpParent, "FavButton");
+                    st.favBtn = bankFav;
+                }
+                if (bankFav != null) {
+                    btn.x = Math.round(bankFav.x);
+                    btn.y = Math.round(bankFav.y - DEFAULT_PITCH);
+                } else {
+                    btn.x = Math.round(panel.x + st.boxW - BTN_SIZE - 6);
+                    btn.y = Math.round(panel.y + st.boxH - BTN_SIZE - 6 - DEFAULT_PITCH);
+                }
+                if (bpParent != null && bpParent.getChildIndex(btn) < bpParent.numChildren - 1) {
+                    bpParent.setChildIndex(btn, bpParent.numChildren - 1);
+                }
+                return;
+            }
+
+            var wikiBtn:DisplayObject = ("btnWiki" in panel) ? (panel["btnWiki"] as DisplayObject) : null;
+            var showFrameBtn:Boolean = item != null && panel.visible && (wikiBtn == null || wikiBtn.visible);
+            btn.visible = showFrameBtn;
+            if (!showFrameBtn) return;
+
+            var pitch:Number = DEFAULT_PITCH;
+            try {
+                var delBtn:DisplayObject = panel["btnDelete"] as DisplayObject;
+                var mGenBtn:DisplayObject = panel["btnMGender"] as DisplayObject;
+                if (delBtn != null && mGenBtn != null) {
+                    var computed:Number = delBtn.y - mGenBtn.y;
+                    if (computed >= 22 && computed <= 34) pitch = computed;
+                }
+            } catch (eP:*) {}
+
+            var favBtn:DisplayObject = st.favBtn as DisplayObject;
+            if (favBtn == null || favBtn.parent != panel) {
+                favBtn = findChildByClassSubstr(panel, "FavButton");
+                st.favBtn = favBtn;
+            }
+            if (favBtn != null && favBtn.visible) {
+                btn.x = Math.round(favBtn.x);
+                btn.y = Math.round(favBtn.y - pitch);
+            } else if (wikiBtn != null && wikiBtn.visible) {
+                btn.x = Math.round(wikiBtn.x);
+                btn.y = Math.round(wikiBtn.y - pitch);
+            }
+
+            if (btn.parent == panel && panel.getChildIndex(btn) < panel.numChildren - 1) {
+                panel.setChildIndex(btn, panel.numChildren - 1);
+            }
+        }
+
+        private function applyCompactInfoText(st:Object, item:Object, compact:Boolean):void {
+            var panel:MovieClip = st.panel as MovieClip;
+            if (panel == null || !("tInfo" in panel)) return;
+            var ti:TextField = panel["tInfo"] as TextField;
+            if (ti == null) return;
+
+            if (!compact) {
+                if (st.compactActive) {
+                    st.compactActive = false;
+                    st.lastCompactItem = null;
+                    if (item != null && _gameRoot != null) {
+                        try {
+                            var origHtml:String = _gameRoot.getItemInfoStringB(item);
+                            ti.htmlText = origHtml;
+                            if (st.isBank) {
+                                measureBox(st);
+                                ti.height = ti.textHeight + 4;
+                                ti.y = int(Math.max(6, st.boxH - 8 - ti.textHeight));
+                            } else {
+                                if (st.origInfoHeight > 20) ti.height = st.origInfoHeight;
+                                var delBtn:DisplayObject = panel["btnDelete"] as DisplayObject;
+                                if (delBtn != null) {
+                                    ti.y = (ti.textHeight >= 109.8)
+                                        ? int(delBtn.y + delBtn.height - ti.height + 10)
+                                        : int(delBtn.y + delBtn.height - ti.textHeight - 3);
+                                }
+                            }
+                        } catch (eR:*) {}
+                    }
+                }
+                return;
+            }
+
+            // Compact mode ON: strip description, keep only Name + Tag(s) pinned flush to bottom
+            if (item == null || _gameRoot == null) return;
+            try {
+                // Fast-path: avoid rebuilding full HTML description string every frame when already compact
+                var needsUpdate:Boolean = (!st.compactActive) || (st.lastCompactItem != item);
+                if (!needsUpdate) {
+                    var descSample:String = ("sDesc" in item && item.sDesc != null) ? String(item.sDesc) : "";
+                    if (descSample.length >= 12) {
+                        var probe:String = descSample.substring(0, 12);
+                        if (ti.text.indexOf(probe) >= 0) needsUpdate = true;
+                    } else if (ti.text.length > 90 && descSample.length > 0) {
+                        needsUpdate = true;
+                    }
+                }
+
+                if (needsUpdate) {
+                    var fullHtml:String = _gameRoot.getItemInfoStringB(item);
+                    var cutIdx:int = fullHtml.indexOf(DESC_MARKER_SQ);
+                    if (cutIdx < 0) cutIdx = fullHtml.indexOf(DESC_MARKER_DQ);
+                    var compactHtml:String = (cutIdx > 0) ? (fullHtml.substring(0, cutIdx) + "</b></font>") : fullHtml;
+                    ti.htmlText = compactHtml;
+                    st.compactActive = true;
+                    st.lastCompactItem = item;
+                }
+
+                // Always keep pinned flush to bottom edge
+                measureBox(st);
+                var bottomY:Number;
+                if (st.isBank) {
+                    bottomY = st.boxH - 4;
+                } else {
+                    var delB:DisplayObject = panel["btnDelete"] as DisplayObject;
+                    bottomY = (delB != null && delB.y > 100) ? (delB.y + delB.height + 2) : (st.boxH - 2);
+                }
+                var desiredH:Number = Math.ceil(ti.textHeight + 6);
+                if (Math.abs(ti.height - desiredH) > 1) ti.height = desiredH;
+                var desiredY:int = int(bottomY - ti.textHeight - 2);
+                if (ti.y != desiredY) ti.y = desiredY;
+            } catch (eC:*) {}
+        }
+
+        private function resolvePreviewGender(st:Object, myAv:Object):String {
+            var baseGender:String = (myAv != null && myAv.objData != null && myAv.objData.strGender == "F") ? "F" : "M";
+            if (!st.isBank) {
+                try {
+                    var panel:MovieClip = st.panel as MovieClip;
+                    var btnM:DisplayObject = panel["btnMGender"] as DisplayObject;
+                    var btnF:DisplayObject = panel["btnFGender"] as DisplayObject;
+                    if ((btnM != null && btnM.visible) || (btnF != null && btnF.visible)) {
+                        return (btnM != null && btnM.visible) ? "M" : "F";
+                    }
+                } catch (e:*) {}
+            }
+            return baseGender;
+        }
+
+        private function isGroundVisibleBySetting():Boolean {
+            try {
+                var lp:Object = _gameRoot.litePreference;
+                if (lp != null && lp.data != null) {
+                    if (Boolean(lp.data.bDisGround)) {
+                        if (lp.data.dOptions != null && Boolean(lp.data.dOptions["groundSelf"])) {
+                            return true;
+                        }
+                        return false;
+                    }
+                }
+            } catch (e:*) {}
+            return true;
+        }
+
+        private function isPetVisibleBySetting(myAv:Object):Boolean {
+            try {
+                if (_gameRoot != null && _gameRoot.world != null && ("doLoadPet" in _gameRoot.world)) {
+                    return Boolean(_gameRoot.world.doLoadPet(myAv));
+                }
+            } catch (e:*) {}
+            try {
+                var lp:Object = _gameRoot.litePreference;
+                if (lp != null && lp.data != null && Boolean(lp.data.bHidePets)) {
+                    if (lp.data.dOptions != null && Boolean(lp.data.dOptions["petSelf"])) {
+                        return true;
+                    }
+                    return false;
+                }
+            } catch (e2:*) {}
+            return true;
+        }
+
+        private function buildPlayerOutfitSig():String {
+            try {
+                var myAv:Object = _gameRoot.world.myAvatar;
+                if (myAv == null || myAv.objData == null) return "";
+                var od:Object = myAv.objData;
+                var dl:Object = myAv.dataLeaf;
+                var eqp:Object = od.eqp;
+                var parts:Array = [
+                    String(od.strGender),
+                    String(od.strHairName),
+                    String(od.strHairFilename),
+                    String(od.intColorHair),
+                    String(od.intColorSkin),
+                    String(od.intColorEye),
+                    String(od.intColorBase),
+                    String(od.intColorTrim),
+                    String(od.intColorAccessory),
+                    (dl != null && dl.showHelm) ? "H1" : "H0",
+                    (dl != null && dl.showCloak) ? "C1" : "C0",
+                    isGroundVisibleBySetting() ? "G1" : "G0",
+                    isPetVisibleBySetting(myAv) ? "P1" : "P0"
+                ];
+                var slots:Array = ["Weapon", "he", "ba", "ar", "co", "pe", "mi"];
+                for (var i:int = 0; i < slots.length; i++) {
+                    var k:String = slots[i];
+                    var it:Object = (eqp != null) ? eqp[k] : null;
+                    if (it != null) {
+                        parts.push(k + ":" + String(it.sFile) + ":" + String(it.sLink) + ":" + String(it.sType));
+                    } else {
+                        parts.push(k + ":-");
+                    }
+                }
+                return parts.join("|");
+            } catch (e:*) {}
+            return "";
+        }
+
+        private function updatePanelState(st:Object, outfitSig:String):void {
+            var panel:MovieClip = st.panel as MovieClip;
+            if (panel == null) return;
+
+            var item:Object = findSelectedItem(st);
+            positionHangerButton(st, item);
+
+            var mcPrev:DisplayObject = null;
+            try { mcPrev = panel["mcPreview"] as DisplayObject; } catch (e0:*) {}
+
+            var useOutfit:Boolean = _enabled && panel.visible && item != null && isOutfitPreviewable(item);
+            applyCompactInfoText(st, item, useOutfit);
+
+            if (!useOutfit) {
+                var wasShowingOutfit:Boolean = (st.overlay != null && st.overlay.visible) || st.avMC != null || st.petLoader != null;
+                if (st.avMC != null || st.petLoader != null) {
+                    clearPreviewAvatar(st);
+                }
+                if (st.maskShape != null) {
+                    (st.maskShape as Shape).graphics.clear();
+                }
+                if (st.overlay != null && st.overlay.visible) {
+                    st.overlay.visible = false;
+                }
+                if (mcPrev != null && !mcPrev.visible) {
+                    mcPrev.visible = true;
+                }
+                if (wasShowingOutfit) {
+                    recenterNativePreview(st);
+                }
+                st.lastRenderSig = "";
+                return;
+            }
+
+            if (mcPrev != null) {
+                mcPrev.visible = false;
+                try {
+                    st.overlay.transform.colorTransform = mcPrev.transform.colorTransform;
+                } catch (eCT:*) {}
+            }
+            st.overlay.visible = true;
+
+            var myAv:Object = null;
+            try { myAv = _gameRoot.world.myAvatar; } catch (eAv:*) {}
+            if (myAv == null || myAv.objData == null) return;
+
+            var gender:String = resolvePreviewGender(st, myAv);
+            var itemKey:String = String(item.ItemID) + "|" + String(item.sES) + "|" + String(item.sFile) + "|" + String(item.sLink) + "|" + String(item.sType);
+            var renderSig:String = itemKey + "||" + gender + "||" + outfitSig;
+
+            if (renderSig != st.lastRenderSig) {
+                st.lastRenderSig = renderSig;
+                rebuildPreviewAvatar(st, myAv, item, gender);
+            } else if (st.avMC != null) {
+                maintainPreviewAvatar(st);
+            }
+        }
+
+        private function recenterNativePreview(st:Object):void {
+            // Only LPFFrameItemPreview centers via `this.width / 2`; BankPreview uses fixed `this.pw / 2`
+            if (st.isBank) return;
+            var panel:MovieClip = st.panel as MovieClip;
+            if (panel == null) return;
+            try {
+                if (!("repositionPreview" in panel) || !("mcPreview" in panel)) return;
+                var mcPrev:DisplayObjectContainer = panel["mcPreview"] as DisplayObjectContainer;
+                if (mcPrev == null || mcPrev.numChildren == 0) return;
+                for (var i:int = 0; i < mcPrev.numChildren; i++) {
+                    var ch:MovieClip = mcPrev.getChildAt(i) as MovieClip;
+                    if (ch == null) continue;
+                    if (ch.name == "previewMCB") {
+                        if (("mcChar" in ch) && ch["mcChar"] is MovieClip) {
+                            panel["repositionPreview"](ch["mcChar"] as MovieClip);
+                        }
+                    } else {
+                        panel["repositionPreview"](ch);
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function clearPreviewAvatar(st:Object):void {
+            st.buildGen++;
+            if (st.petLoader != null) {
+                try {
+                    if (st.petDoneFn != null) st.petLoader.contentLoaderInfo.removeEventListener(Event.COMPLETE, st.petDoneFn);
+                    if (st.petErrFn != null) {
+                        st.petLoader.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, st.petErrFn);
+                        st.petLoader.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, st.petErrFn);
+                    }
+                } catch (e0:*) {}
+                try { st.petLoader.close(); } catch (e1:*) {}
+                try { st.petLoader.unloadAndStop(true); } catch (e2:*) {}
+                st.petLoader = null;
+                st.petDoneFn = null;
+                st.petErrFn = null;
+            }
+            if (st.petHolder != null) {
+                while (st.petHolder.numChildren > 0) {
+                    st.petHolder.removeChildAt(0);
+                }
+                if (st.petHolder.parent != null) st.petHolder.parent.removeChild(st.petHolder);
+                st.petHolder = null;
+            }
+            if (st.avMC != null) {
+                try {
+                    if ("fClose" in st.avMC) st.avMC.fClose();
+                } catch (e3:*) {}
+                try {
+                    if (st.avMC.parent != null) st.avMC.parent.removeChild(st.avMC);
+                } catch (e4:*) {}
+                st.avMC = null;
+            }
+            if (st.outfitHolder != null) {
+                while (st.outfitHolder.numChildren > 0) {
+                    st.outfitHolder.removeChildAt(0);
+                }
+            }
+            st.settleFrames = 0;
+            st.lastLoadState = "";
+        }
+
+        private function cloneSlot(src:Object):Object {
+            if (src == null) return null;
+            var o:Object = {};
+            if ("sFile" in src) o.sFile = src.sFile;
+            if ("sLink" in src) o.sLink = src.sLink;
+            if ("sType" in src) o.sType = src.sType;
+            if ("ItemID" in src) o.ItemID = src.ItemID;
+            if ("sMeta" in src) o.sMeta = src.sMeta;
+            return o;
+        }
+
+        private function rebuildPreviewAvatar(st:Object, myAv:Object, item:Object, gender:String):void {
+            clearPreviewAvatar(st);
+            var gen:int = st.buildGen;
+
+            try {
+                var world:Object = _gameRoot.world;
+                var avCls:Class = world.getClass("Avatar") as Class;
+                var avMcCls:Class = world.getClass("AvatarMC") as Class;
+                if (avCls == null || avMcCls == null) return;
+
+                var fakeAv:Object = new avCls(_gameRoot);
+                fakeAv.isCharPage = true;
+                fakeAv.isMyAvatar = false;
+                fakeAv.pnm = myAv.pnm;
+                fakeAv.objData = _gameRoot.copyObj(myAv.objData);
+
+                var newEqp:Object = {};
+                if (myAv.objData.eqp != null) {
+                    var copySlots:Array = ["Weapon", "he", "ba", "ar", "co", "pe", "mi"];
+                    for (var s:int = 0; s < copySlots.length; s++) {
+                        var slotKey:String = copySlots[s];
+                        if (myAv.objData.eqp[slotKey] != null) {
+                            newEqp[slotKey] = cloneSlot(myAv.objData.eqp[slotKey]);
+                        }
+                    }
+                }
+
+                var baseShowHelm:Boolean = (myAv.dataLeaf != null) ? Boolean(myAv.dataLeaf.showHelm) : true;
+                var baseShowCloak:Boolean = (myAv.dataLeaf != null) ? Boolean(myAv.dataLeaf.showCloak) : true;
+                var baseShowGround:Boolean = isGroundVisibleBySetting();
+                var baseShowPet:Boolean = isPetVisibleBySetting(myAv);
+
+                var previewES:String = String(item.sES);
+                var ov:Object = cloneSlot(item);
+
+                var wantHelm:Boolean = baseShowHelm;
+                var wantCape:Boolean = baseShowCloak;
+                var wantGround:Boolean = baseShowGround && (newEqp["mi"] != null);
+                var wantPet:Boolean = baseShowPet && (newEqp["pe"] != null);
+
+                switch (previewES) {
+                    case "ar":
+                    case "co":
+                        newEqp["co"] = ov;
+                        delete newEqp["ar"];
+                        break;
+                    case "Weapon":
+                        newEqp["Weapon"] = ov;
+                        break;
+                    case "he":
+                        newEqp["he"] = ov;
+                        wantHelm = true;
+                        break;
+                    case "ba":
+                        newEqp["ba"] = ov;
+                        wantCape = true;
+                        break;
+                    case "mi":
+                        newEqp["mi"] = ov;
+                        wantGround = true;
+                        break;
+                    case "pe":
+                        newEqp["pe"] = ov;
+                        wantPet = true;
+                        break;
+                }
+
+                fakeAv.objData.eqp = newEqp;
+                fakeAv.objData.strGender = gender;
+                if (fakeAv.objData.strHairFilename != null) {
+                    var hf:String = String(fakeAv.objData.strHairFilename);
+                    if (gender == "F" && hf.indexOf("hair/M/") >= 0) {
+                        fakeAv.objData.strHairFilename = hf.split("hair/M/").join("hair/F/");
+                    } else if (gender == "M" && hf.indexOf("hair/F/") >= 0) {
+                        fakeAv.objData.strHairFilename = hf.split("hair/F/").join("hair/M/");
+                    }
+                }
+
+                fakeAv.dataLeaf = {};
+                fakeAv.dataLeaf.showHelm = wantHelm;
+                fakeAv.dataLeaf.showCloak = wantCape;
+
+                var avMC:MovieClip = new avMcCls(false) as MovieClip;
+                avMC.name = "grimOutfitPreviewMC";
+                avMC.mouseEnabled = false;
+                avMC.mouseChildren = false;
+                avMC.world = world;
+                avMC.pAV = fakeAv;
+                fakeAv.pMC = avMC;
+                avMC.strGender = gender;
+
+                try { avMC.hideHPBar(); } catch (eH:*) {}
+                try { avMC.pname.visible = false; } catch (e1:*) {}
+                try { avMC.hpBar.visible = false; } catch (e2:*) {}
+                try { avMC.bubble.visible = false; } catch (e3:*) {}
+                try { avMC.ignore.visible = false; } catch (e4:*) {}
+                try { avMC.shadow.visible = false; } catch (e5:*) {}
+                try { avMC.cShadow.visible = false; } catch (e6:*) {}
+
+                try {
+                    var mcChar:Object = avMC.mcChar;
+                    if (mcChar != null) {
+                        var hideParts:Array = ["cape", "backhair", "robe", "backrobe"];
+                        for (var h:int = 0; h < hideParts.length; h++) {
+                            if (hideParts[h] in mcChar && mcChar[hideParts[h]] != null) {
+                                mcChar[hideParts[h]].visible = false;
+                            }
+                        }
+                        if (newEqp["Weapon"] == null) {
+                            if ("weapon" in mcChar && mcChar.weapon != null) mcChar.weapon.visible = false;
+                            if ("weaponOff" in mcChar && mcChar.weaponOff != null) mcChar.weaponOff.visible = false;
+                        }
+                        mcChar.filters = [PREVIEW_GLOW];
+                    }
+                } catch (eInit:*) {}
+
+                var petHolder:Sprite = new Sprite();
+                petHolder.mouseEnabled = false;
+                petHolder.mouseChildren = false;
+                st.outfitHolder.addChild(petHolder);
+                st.petHolder = petHolder;
+
+                st.outfitHolder.addChild(avMC);
+                st.avMC = avMC;
+                st.wantHelm = wantHelm;
+                st.wantCape = wantCape;
+                st.wantGround = wantGround;
+                st.wantPet = wantPet;
+                st.previewSlot = previewES;
+                st.isPreviewingPet = (previewES == "pe");
+
+                if (newEqp["co"] != null && newEqp["co"].sFile != null && String(newEqp["co"].sFile) != "none") {
+                    avMC.loadArmor(String(newEqp["co"].sFile), String(newEqp["co"].sLink));
+                } else if (newEqp["ar"] != null && newEqp["ar"].sFile != null && String(newEqp["ar"].sFile) != "none") {
+                    avMC.loadClass(String(newEqp["ar"].sFile), String(newEqp["ar"].sLink));
+                }
+
+                if (!wantHelm || newEqp["he"] == null || newEqp["he"].sFile == null || String(newEqp["he"].sFile) == "none") {
+                    try { avMC.loadHair(); } catch (eHair:*) {}
+                }
+
+                if (wantHelm && newEqp["he"] != null && newEqp["he"].sFile != null && String(newEqp["he"].sFile) != "none") {
+                    avMC.loadHelm(String(newEqp["he"].sFile), String(newEqp["he"].sLink));
+                }
+
+                if (wantCape && newEqp["ba"] != null && newEqp["ba"].sFile != null && String(newEqp["ba"].sFile) != "none") {
+                    avMC.loadCape(String(newEqp["ba"].sFile), String(newEqp["ba"].sLink));
+                }
+
+                if (newEqp["Weapon"] != null && newEqp["Weapon"].sFile != null && String(newEqp["Weapon"].sFile) != "none") {
+                    avMC.loadWeapon(String(newEqp["Weapon"].sFile), String(newEqp["Weapon"].sLink));
+                }
+
+                if (wantGround && newEqp["mi"] != null && newEqp["mi"].sFile != null && String(newEqp["mi"].sFile) != "none") {
+                    avMC.loadMisc(String(newEqp["mi"].sFile), String(newEqp["mi"].sLink));
+                }
+
+                if (wantPet && newEqp["pe"] != null && newEqp["pe"].sFile != null && String(newEqp["pe"].sFile) != "none") {
+                    loadPreviewPet(st, String(newEqp["pe"].sFile), String(newEqp["pe"].sLink), gen);
+                }
+
+                st.settleFrames = 45;
+                applyPreviewVisibility(st);
+                layoutPreviewAvatar(st);
+            } catch (err:*) {}
+        }
+
+        private function loadPreviewPet(st:Object, sFile:String, sLink:String, gen:int):void {
+            if (sFile == null || sFile.length == 0 || sLink == null || sLink.length == 0) return;
+            st.petLink = sLink;
+
+            try {
+                var existingCls:Class = _gameRoot.world.getClass(sLink) as Class;
+                if (existingCls != null) {
+                    attachPetInstance(st, existingCls, gen);
+                    return;
+                }
+            } catch (eFast:*) {}
+
+            try {
+                var ldr:Loader = new Loader();
+                st.petLoader = ldr;
+                var url:String = _gameRoot.getFilePath() + sFile;
+                try {
+                    if ("vswf" in _gameRoot) url = _gameRoot.vswf(url);
+                } catch (eV:*) {}
+
+                var onDone:Function = function(ev:Event):void {
+                    try {
+                        ldr.contentLoaderInfo.removeEventListener(Event.COMPLETE, onDone);
+                        ldr.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, onErr);
+                        ldr.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr);
+                    } catch (eR:*) {}
+                    if (st.buildGen != gen || st.petHolder == null) return;
+                    var cls:Class = null;
+                    try {
+                        if (ldr.contentLoaderInfo != null && ldr.contentLoaderInfo.applicationDomain != null && ldr.contentLoaderInfo.applicationDomain.hasDefinition(sLink)) {
+                            cls = ldr.contentLoaderInfo.applicationDomain.getDefinition(sLink) as Class;
+                        }
+                    } catch (eD:*) {}
+                    if (cls == null) {
+                        try { cls = _gameRoot.world.getClass(sLink) as Class; } catch (eW:*) {}
+                    }
+                    if (cls != null) {
+                        attachPetInstance(st, cls, gen);
+                    } else if (ldr.content != null) {
+                        attachPetDisplay(st, ldr.content, gen);
+                    }
+                };
+                var onErr:Function = function(ev:Event):void {
+                    try {
+                        ldr.contentLoaderInfo.removeEventListener(Event.COMPLETE, onDone);
+                        ldr.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, onErr);
+                        ldr.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr);
+                    } catch (eR2:*) {}
+                };
+                // Hold strong references on st until disposed so GC never drops pet load callbacks
+                st.petDoneFn = onDone;
+                st.petErrFn = onErr;
+                ldr.contentLoaderInfo.addEventListener(Event.COMPLETE, onDone, false, 0, false);
+                ldr.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, onErr, false, 0, false);
+                ldr.contentLoaderInfo.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr, false, 0, false);
+
+                var ctx:LoaderContext = new LoaderContext(false, new ApplicationDomain(ApplicationDomain.currentDomain));
+                ldr.load(new URLRequest(url), ctx);
+            } catch (eL:*) {}
+        }
+
+        private function attachPetInstance(st:Object, cls:Class, gen:int):void {
+            if (st.buildGen != gen || st.petHolder == null) return;
+            try {
+                var mc:DisplayObject = new cls() as DisplayObject;
+                if (mc != null) {
+                    attachPetDisplay(st, mc, gen);
+                }
+            } catch (e:*) {}
+        }
+
+        private function attachPetDisplay(st:Object, disp:DisplayObject, gen:int):void {
+            if (st.buildGen != gen || st.petHolder == null) return;
+            try {
+                while (st.petHolder.numChildren > 0) {
+                    st.petHolder.removeChildAt(0);
+                }
+                disp.filters = [PREVIEW_GLOW];
+                st.petHolder.addChild(disp);
+
+                // Normalize pet size once and face RIGHT, positioned neatly behind right-facing character
+                var b:Rectangle = disp.getBounds(st.petHolder);
+                var targetH:Number = st.isPreviewingPet ? 62 : 42;
+                var sc:Number = 1.0;
+                if (b.height > 1) {
+                    sc = targetH / b.height;
+                    if (sc > 1.35) sc = 1.35;
+                    if (sc < 0.25) sc = 0.25;
+                }
+                disp.scaleX = sc;
+                disp.scaleY = sc;
+
+                var b2:Rectangle = disp.getBounds(st.petHolder);
+                // Place pet to the left (behind) of character's feet in character-local units
+                disp.x -= (b2.right + (st.isPreviewingPet ? 24 : 28));
+                disp.y -= (b2.bottom + 2);
+
+                layoutPreviewAvatar(st);
+            } catch (e:*) {}
+        }
+
+        private function maintainPreviewAvatar(st:Object):void {
+            applyPreviewVisibility(st);
+            // Fixed-scale layout never shrinks or jitters on animated items; only ensure transform stays locked
+            var avMC:MovieClip = st.avMC as MovieClip;
+            if (avMC != null && st.settleFrames > 0) {
+                st.settleFrames--;
+                if (st.settleFrames == 0) {
+                    layoutPreviewAvatar(st);
+                }
+            }
+        }
+
+        private function applyPreviewVisibility(st:Object):void {
+            var avMC:MovieClip = st.avMC as MovieClip;
+            if (avMC == null) return;
+            try {
+                avMC.visible = true;
+                if (avMC.mcChar != null) {
+                    avMC.mcChar.visible = true;
+                    if (avMC.mcChar.cape != null) {
+                        if (!st.wantCape) avMC.mcChar.cape.visible = false;
+                    }
+                    if (avMC.mcChar.head != null) {
+                        if (!st.wantHelm) {
+                            if (avMC.mcChar.head.helm != null) avMC.mcChar.head.helm.visible = false;
+                            if (avMC.mcChar.head.hair != null) avMC.mcChar.head.hair.visible = true;
+                        } else if (avMC.mcChar.head.helm != null && avMC.mcChar.head.helm.numChildren > 0) {
+                            avMC.mcChar.head.helm.visible = true;
+                            if (avMC.mcChar.head.hair != null) avMC.mcChar.head.hair.visible = false;
+                        }
+                    }
+                }
+                if (avMC.pname != null) avMC.pname.visible = false;
+                if (avMC.hpBar != null) avMC.hpBar.visible = false;
+                if (avMC.bubble != null) avMC.bubble.visible = false;
+                if (avMC.ignore != null) avMC.ignore.visible = false;
+                if (avMC.shadow != null) avMC.shadow.visible = false;
+                if (avMC.cShadow != null) {
+                    if (st.wantGround && avMC.cShadow.numChildren > 0) {
+                        avMC.cShadow.visible = true;
+                        avMC.cShadow.mouseEnabled = false;
+                        avMC.cShadow.mouseChildren = false;
+                    } else {
+                        avMC.cShadow.visible = false;
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function measureBox(st:Object):void {
+            var panel:MovieClip = st.panel as MovieClip;
+            if (panel == null) return;
+            if (st.isBank) {
+                try {
+                    var bg:DisplayObject = panel.getChildAt(0);
+                    if (bg != null && bg.width > 120 && bg.height > 120) {
+                        st.boxW = bg.width;
+                        st.boxH = bg.height;
+                    }
+                } catch (eB:*) {}
+            } else {
+                st.boxW = 282;
+                st.boxH = 196;
+                try {
+                    var wiki:DisplayObject = panel["btnWiki"] as DisplayObject;
+                    if (wiki != null && wiki.x > 180) {
+                        st.boxW = Math.max(270, Math.round(wiki.x + BTN_SIZE + 8));
+                    }
+                    var del:DisplayObject = panel["btnDelete"] as DisplayObject;
+                    if (del != null && del.y > 120) {
+                        st.boxH = Math.max(190, Math.round(del.y + del.height + 4));
+                    }
+                } catch (eF:*) {}
+            }
+        }
+
+        // Fixed-scale heroic layout anchored to AvatarMC's skeleton feet pivot (0, 0).
+        // Never uses dynamic animated getBounds() for scaling, so animated weapons/capes/auras NEVER shrink or drift!
+        private function layoutPreviewAvatar(st:Object):void {
+            var holder:Sprite = st.outfitHolder as Sprite;
+            var avMC:MovieClip = st.avMC as MovieClip;
+            var panel:MovieClip = st.panel as MovieClip;
+            if (holder == null || avMC == null || panel == null) return;
+
+            measureBox(st);
+            var bw:Number = st.boxW;
+            var bh:Number = st.boxH;
+
+            // Update clean clip mask matching the preview backdrop
+            if (st.maskShape != null) {
+                var mg:Graphics = (st.maskShape as Shape).graphics;
+                mg.clear();
+                mg.beginFill(0x000000);
+                if (st.isBank) {
+                    mg.drawRoundRect(2, 2, bw - 4, bh - 4, 8, 8);
+                } else {
+                    mg.drawRect(-4, -4, bw + 6, bh + 4);
+                }
+                mg.endFill();
+            }
+
+            // Large, rock-solid fixed scale (AVATAR_H ~ 115-120px at scale 1.0 -> ~190-205px at 1.65-1.75)
+            var scale:Number;
+            var anchorX:Number;
+            var anchorY:Number;
+
+            if (st.isBank) {
+                if (st.isPreviewingPet) {
+                    scale = 1.36;
+                    anchorX = bw * 0.56;
+                    anchorY = bh - 20;
+                } else if (st.wantGround) {
+                    scale = 1.48;
+                    anchorX = bw * 0.45;
+                    anchorY = bh - 26;
+                } else {
+                    scale = 1.58;
+                    anchorX = bw * 0.45;
+                    anchorY = bh - 16;
+                }
+            } else {
+                if (st.isPreviewingPet) {
+                    scale = 1.28;
+                    anchorX = bw * 0.56;
+                    anchorY = bh - 16;
+                } else if (st.wantGround) {
+                    scale = 1.38;
+                    anchorX = bw * 0.44;
+                    anchorY = bh - 22;
+                } else {
+                    scale = 1.48;
+                    anchorX = bw * 0.44;
+                    anchorY = bh - 14;
+                }
+            }
+
+            holder.scaleX = scale;
+            holder.scaleY = scale;
+            holder.x = Math.round(anchorX);
+            holder.y = Math.round(anchorY);
+
+            // Face RIGHT (positive X scale)
+            avMC.scaleX = 1.0;
+            avMC.scaleY = 1.0;
+            avMC.x = 0;
+            avMC.y = 0;
+
+            if (st.petHolder != null) {
+                st.petHolder.scaleX = 1.0;
+                st.petHolder.scaleY = 1.0;
+                st.petHolder.x = 0;
+                st.petHolder.y = 0;
+            }
+        }
+
+        private function disposePanelState(st:Object):void {
+            if (st == null) return;
+            applyCompactInfoText(st, null, false);
+            clearPreviewAvatar(st);
+            try {
+                var panel:MovieClip = st.panel as MovieClip;
+                if (panel != null && ("mcPreview" in panel) && panel["mcPreview"] != null) {
+                    panel["mcPreview"].visible = true;
+                }
+            } catch (e0:*) {}
+            try {
+                var btn:Sprite = st.btn as Sprite;
+                if (btn != null) {
+                    btn.removeEventListener(MouseEvent.CLICK, onBtnClick);
+                    btn.removeEventListener(MouseEvent.MOUSE_OVER, onBtnOver);
+                    btn.removeEventListener(MouseEvent.MOUSE_OUT, onBtnOut);
+                    delete _btnToState[btn];
+                    if (btn.parent != null) btn.parent.removeChild(btn);
+                }
+            } catch (e1:*) {}
+            try {
+                if (st.overlay != null && st.overlay.parent != null) {
+                    st.overlay.parent.removeChild(st.overlay);
+                }
+            } catch (e2:*) {}
+            st.btn = null;
+            st.overlay = null;
+            st.outfitHolder = null;
+            st.maskShape = null;
+            st.panel = null;
+        }
+
+        private function cleanupAllPanels():void {
+            for (var i:int = _panelList.length - 1; i >= 0; i--) {
+                var st:Object = _panelList[i];
+                if (st.panel != null) delete _panels[st.panel];
+                disposePanelState(st);
+            }
+            _panelList.length = 0;
+            for (var j:int = _invFrameList.length - 1; j >= 0; j--) {
+                var invSt:Object = _invFrameList[j];
+                if (invSt.frame != null) delete _invFrames[invSt.frame];
+                disposeInvState(invSt);
+            }
+            _invFrameList.length = 0;
+        }
+
+        // =========================================================================
+        // FEATURE 1: Real Icons for Potion / Elixir / Tonic / Scroll in List Rows
+        // =========================================================================
+
+        private function isConsumableItem(it:Object):Boolean {
+            if (it == null || it.sLink == null) return false;
+            var lk:String = String(it.sLink).toLowerCase();
+            return lk == "potion" || lk == "elixir" || lk == "tonic" || lk == "scroll";
+        }
+
+        private function getIconClassCached(linkage:String):Class {
+            if (linkage == null || linkage.length == 0) return null;
+            if (linkage in _iconClsCache) {
+                return _iconClsCache[linkage] as Class;
+            }
+            var cls:Class = null;
+            try {
+                if (_gameRoot != null && _gameRoot.world != null) {
+                    cls = _gameRoot.world.getClass(linkage) as Class;
+                }
+            } catch (e:*) {}
+            _iconClsCache[linkage] = cls;
+            return cls;
+        }
+
+        private function collectConsumablesFromArray(arr:Array):void {
+            if (arr == null) return;
+            for (var i:int = 0; i < arr.length; i++) {
+                var it:Object = arr[i];
+                if (it == null || it.sName == null || !isConsumableItem(it)) continue;
+                var sf:String = (it.sFile != null) ? String(it.sFile) : "";
+                if (sf.length == 0 || sf == "none" || sf == "iibag") continue;
+                var cls:Class = getIconClassCached(sf);
+                if (cls == null) continue;
+                var nm:String = String(it.sName);
+                if (!(nm in _consumableByName)) {
+                    _consumableByName[nm] = sf;
+                    _consumableNames.push(nm);
+                }
+            }
+        }
+
+        private function refreshConsumableMapIfNeeded():void {
+            try {
+                var world:Object = (_gameRoot != null) ? _gameRoot.world : null;
+                if (world == null) return;
+                var myAv:Object = world.myAvatar;
+                var invArr:Array = (myAv != null && myAv.items is Array) ? (myAv.items as Array) : null;
+                var bankArr:Array = (myAv != null && myAv.bank is Array) ? (myAv.bank as Array) : null;
+                var shopInfo:Object = world.shopinfo;
+                var shopArr:Array = (shopInfo != null && shopInfo.items is Array) ? (shopInfo.items as Array) : null;
+                var shopId:String = (shopInfo != null && shopInfo.ShopID != null) ? String(shopInfo.ShopID) : "0";
+
+                var sig:String = (invArr != null ? invArr.length : 0)
+                    + "|" + (bankArr != null ? bankArr.length : 0)
+                    + "|" + shopId
+                    + "|" + (shopArr != null ? shopArr.length : 0);
+                if (sig == _lastConsumableSig) return;
+
+                _lastConsumableSig = sig;
+                _consumableByName = {};
+                _consumableNames.length = 0;
+                collectConsumablesFromArray(invArr);
+                collectConsumablesFromArray(bankArr);
+                collectConsumablesFromArray(shopArr);
+            } catch (e:*) {}
+        }
+
+        private function lookupConsumableFile(rawRowText:String):String {
+            if (rawRowText == null || rawRowText.length == 0) return null;
+            // Strip trailing stack suffix like " x299"
+            var clean:String = rawRowText;
+            var xIdx:int = clean.lastIndexOf(" x");
+            if (xIdx > 0 && xIdx + 2 < clean.length) {
+                var afterX:String = clean.substring(xIdx + 2);
+                var allDigits:Boolean = true;
+                for (var d:int = 0; d < afterX.length; d++) {
+                    var ch:int = afterX.charCodeAt(d);
+                    if (ch < 48 || ch > 57) {
+                        allDigits = false;
+                        break;
+                    }
+                }
+                if (allDigits) {
+                    clean = clean.substring(0, xIdx);
+                }
+            }
+
+            if (clean in _consumableByName) {
+                return String(_consumableByName[clean]);
+            }
+
+            // Handle ellipsized long names ("Potent Destruction Eli...")
+            var len:int = clean.length;
+            if (len > 4 && clean.substring(len - 3) == "...") {
+                var prefix:String = clean.substring(0, len - 3);
+                for (var i:int = 0; i < _consumableNames.length; i++) {
+                    var cand:String = String(_consumableNames[i]);
+                    if (cand.indexOf(prefix) == 0) {
+                        return String(_consumableByName[cand]);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private function updateListFrameConsumableIcons(frame:DisplayObjectContainer):void {
+            if (frame == null || !frame.visible) return;
+            scanRowsInContainer(frame, 0);
+        }
+
+        private function scanRowsInContainer(container:DisplayObjectContainer, depth:int):void {
+            if (container == null || !container.visible || depth > 3) return;
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var c:DisplayObject = container.getChildAt(i);
+                if (c == null || !c.visible || !(c is DisplayObjectContainer)) continue;
+                var doc:DisplayObjectContainer = c as DisplayObjectContainer;
+                if (_rowIconState[doc] != null || getQualifiedClassName(doc) == "LPFElementInvAQRow") {
+                    syncConsumableIconOnRow(doc);
+                    continue;
+                }
+                if (depth < 3) {
+                    scanRowsInContainer(doc, depth + 1);
+                }
+            }
+        }
+
+        private function syncConsumableIconOnRow(row:DisplayObjectContainer):void {
+            if (row == null) return;
+            var rSt:Object = _rowIconState[row];
+            var tfName:TextField = null;
+            var iconHolder:Sprite = null;
+
+            if (rSt != null) {
+                tfName = rSt.tfName as TextField;
+                iconHolder = rSt.iconHolder as Sprite;
+            }
+            if (tfName == null || iconHolder == null || tfName.parent != row || iconHolder.parent != row) {
+                var rc:int = row.numChildren;
+                for (var i:int = 1; i < rc; i++) {
+                    var child:DisplayObject = row.getChildAt(i);
+                    if (child is TextField && Math.round(child.x) == 38) {
+                        tfName = child as TextField;
+                        iconHolder = row.getChildAt(i - 1) as Sprite;
+                        break;
+                    }
+                }
+                if (tfName == null || iconHolder == null) return;
+                rSt = {
+                    tfName: tfName,
+                    iconHolder: iconHolder,
+                    lastText: "",
+                    lastFile: "",
+                    customIcon: null
+                };
+                _rowIconState[row] = rSt;
+            }
+
+            var rawText:String = tfName.text;
+            var existingCustom:DisplayObject = rSt.customIcon as DisplayObject;
+            var customAttached:Boolean = (existingCustom != null && existingCustom.parent == iconHolder);
+            if (rawText == rSt.lastText && (rSt.lastFile == "" || customAttached)) {
+                return;
+            }
+
+            var sFile:String = lookupConsumableFile(rawText);
+            rSt.lastText = rawText;
+
+            if (sFile == null) {
+                // Non-consumable row (or recycled from consumable -> regular item): restore AQW's native icon!
+                if (existingCustom != null) {
+                    try {
+                        if (existingCustom.parent != null) existingCustom.parent.removeChild(existingCustom);
+                    } catch (eRm:*) {}
+                    rSt.customIcon = null;
+                }
+                for (var u:int = 0; u < iconHolder.numChildren; u++) {
+                    iconHolder.getChildAt(u).visible = true;
+                }
+                rSt.lastFile = "";
+                return;
+            }
+
+            if (sFile == rSt.lastFile && customAttached) {
+                return;
+            }
+
+            // Swap to consumable's real vector icon (non-destructively hiding AQW's iibag child)
+            if (existingCustom != null) {
+                try {
+                    if (existingCustom.parent != null) existingCustom.parent.removeChild(existingCustom);
+                } catch (eRm2:*) {}
+                rSt.customIcon = null;
+            }
+
+            var cls:Class = getIconClassCached(sFile);
+            if (cls == null) {
+                for (var u2:int = 0; u2 < iconHolder.numChildren; u2++) {
+                    iconHolder.getChildAt(u2).visible = true;
+                }
+                rSt.lastFile = "";
+                return;
+            }
+
+            try {
+                for (var h:int = 0; h < iconHolder.numChildren; h++) {
+                    iconHolder.getChildAt(h).visible = false;
+                }
+                var iconDisp:DisplayObject = new cls() as DisplayObject;
+                if (iconDisp != null) {
+                    iconDisp.name = "__grimConsIcon";
+                    iconHolder.addChild(iconDisp);
+                    var b:Rectangle = iconDisp.getBounds(iconHolder);
+                    if (b.width > 0 && b.height > 0) {
+                        var sc:Number = Math.min(23 / b.width, 19 / b.height);
+                        iconDisp.scaleX = sc;
+                        iconDisp.scaleY = sc;
+                        var b2:Rectangle = iconDisp.getBounds(iconHolder);
+                        iconDisp.x += (18 - (b2.x + b2.width * 0.5));
+                        iconDisp.y += (15 - (b2.y + b2.height * 0.5));
+                    }
+                    rSt.customIcon = iconDisp;
+                    rSt.lastFile = sFile;
+                }
+            } catch (eIcon:*) {
+                for (var u3:int = 0; u3 < iconHolder.numChildren; u3++) {
+                    iconHolder.getChildAt(u3).visible = true;
+                }
+                rSt.customIcon = null;
+                rSt.lastFile = "";
+            }
+        }
+
+        // =========================================================================
+        // FEATURE 2: Hide Top "Class" Tab & Add Vertical Class Filter Above Armor
+        // =========================================================================
+
+        private function createInvState(frame:MovieClip):Object {
+            var invSt:Object = {
+                frame: frame,
+                tabClip: null,
+                tabs: null,
+                btnQ: null,
+                btnE: null,
+                subStrip: null,
+                classFilterActive: false,
+                armorFromAll: false,
+                armorSubSet: null,
+                suppressHooks: false,
+                lastVisibleTab: 0,
+                allSubEnabled: [true, true, true, true, true, true, true, true, true, true, true],
+                cachedClassCount: 0,
+                lastInvStatsSig: "",
+                lastClassDrawSig: "",
+                classBtns: new Dictionary(false),
+                hookedSubSets: new Dictionary(false),
+                hookedSubBtns: [],
+                keyStage: null
+            };
+
+            locateInvParts(invSt);
+            bindInvControls(invSt);
+            return invSt;
+        }
+
+        private function locateInvParts(invSt:Object):void {
+            var frame:MovieClip = invSt.frame as MovieClip;
+            if (frame == null) return;
+            var n:int = frame.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var c:DisplayObject = frame.getChildAt(i);
+                if (!(c is Sprite)) continue;
+                var sp:Sprite = c as Sprite;
+                var rx:int = Math.round(sp.x);
+                var ry:int = Math.round(sp.y);
+
+                if (invSt.tabClip == null && sp.numChildren >= 5 && sp.getChildByName("5") == null) {
+                    var t0:DisplayObject = sp.getChildByName("0");
+                    var t1:DisplayObject = sp.getChildByName("1");
+                    var t2:DisplayObject = sp.getChildByName("2");
+                    var t3:DisplayObject = sp.getChildByName("3");
+                    var t4:DisplayObject = sp.getChildByName("4");
+                    if (t0 != null && t1 != null && t2 != null && t3 != null && t4 != null) {
+                        invSt.tabClip = sp;
+                        invSt.tabs = [
+                            t0 as Sprite,
+                            t1 as Sprite,
+                            t2 as Sprite,
+                            t3 as Sprite,
+                            t4 as Sprite
+                        ];
+                    }
+                } else if (invSt.btnQ == null && rx == 14 && ry == 71 && sp.numChildren == 1) {
+                    invSt.btnQ = sp;
+                } else if (invSt.btnE == null && rx > 200 && ry == 71 && sp.numChildren == 1) {
+                    invSt.btnE = sp;
+                } else if (invSt.subStrip == null && rx == 14 && ry == 100) {
+                    invSt.subStrip = sp;
+                }
+            }
+        }
+
+        private function bindInvControls(invSt:Object):void {
+            var tabs:Array = invSt.tabs as Array;
+            if (tabs != null) {
+                for (var i:int = 0; i < tabs.length; i++) {
+                    var tb:Sprite = tabs[i] as Sprite;
+                    if (tb != null && i != 2) {
+                        _invUiMap[tb] = { kind: "tab", invSt: invSt, idx: i };
+                        tb.addEventListener(MouseEvent.CLICK, onInvTopTabClick, false, 10, false);
+                    }
+                }
+            }
+            if (invSt.btnQ != null) {
+                _invUiMap[invSt.btnQ] = { kind: "qe", invSt: invSt, dir: -1 };
+                (invSt.btnQ as Sprite).addEventListener(MouseEvent.CLICK, onInvQEClick, false, 10, false);
+            }
+            if (invSt.btnE != null) {
+                _invUiMap[invSt.btnE] = { kind: "qe", invSt: invSt, dir: 1 };
+                (invSt.btnE as Sprite).addEventListener(MouseEvent.CLICK, onInvQEClick, false, 10, false);
+            }
+            var frm:DisplayObject = invSt.frame as DisplayObject;
+            if (frm != null) {
+                _invUiMap[frm] = { kind: "frame", invSt: invSt };
+                frm.addEventListener(MouseEvent.CLICK, onInvFramePostClick, false, -100, false);
+                if (frm.stage != null && invSt.keyStage == null) {
+                    invSt.keyStage = frm.stage;
+                    frm.stage.addEventListener(KeyboardEvent.KEY_DOWN, onInvStageKeyDown, true, 200, false);
+                    frm.stage.addEventListener(KeyboardEvent.KEY_DOWN, onInvStageKeyDown, false, 200, false);
+                }
+            }
+        }
+
+        private function isTabLabelWhite(tb:Sprite):Boolean {
+            if (tb == null || tb.numChildren == 0) return false;
+            var tf:TextField = tb.getChildAt(0) as TextField;
+            if (tf == null || tf.length == 0) return false;
+            var fmt:TextFormat = tf.getTextFormat(0, 1);
+            return fmt != null && uint(fmt.color) == 0xFFFFFF;
+        }
+
+        private function detectNativeTabIdx(invSt:Object):int {
+            var tabs:Array = invSt.tabs as Array;
+            if (tabs == null) return 0;
+            // Check hidden tab2 FIRST because we never repaint tab2 (immune to visual tab0 highlight!)
+            if (isTabLabelWhite(tabs[2] as Sprite)) return 2;
+            // When armorFromAll is active, tab0 is visually painted white while AQW is actually on tab1
+            if (invSt.armorFromAll) {
+                if (isTabLabelWhite(tabs[3] as Sprite)) return 3;
+                if (isTabLabelWhite(tabs[4] as Sprite)) return 4;
+                if (invSt.armorSubSet != null && getVisibleSubSet(invSt) == invSt.armorSubSet) return 1;
+            }
+            for (var i:int = 0; i < tabs.length; i++) {
+                if (i == 2) continue;
+                if (isTabLabelWhite(tabs[i] as Sprite)) return i;
+            }
+            return 0;
+        }
+
+        private function getLogicalVisibleTab(invSt:Object, nativeTab:int):int {
+            if (invSt.classFilterActive || invSt.armorFromAll) return 0;
+            if (nativeTab == 2) return 0;
+            return nativeTab;
+        }
+
+        private function clickNativeTab(invSt:Object, idx:int):void {
+            var tabs:Array = invSt.tabs as Array;
+            if (tabs == null || idx < 0 || idx >= tabs.length) return;
+            var tb:Sprite = tabs[idx] as Sprite;
+            if (tb == null) return;
+            var prev:Boolean = invSt.suppressHooks;
+            invSt.suppressHooks = true;
+            try {
+                tb.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false));
+            } catch (e:*) {}
+            invSt.suppressHooks = prev;
+        }
+
+        private function clickActiveSubBtn(invSt:Object, subIdx:int):void {
+            var subSet:Sprite = getVisibleSubSet(invSt);
+            if (subSet == null) return;
+            var sb:Sprite = subSet.getChildByName(String(subIdx)) as Sprite;
+            if (sb == null) return;
+            var prev:Boolean = invSt.suppressHooks;
+            invSt.suppressHooks = true;
+            try {
+                sb.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false));
+            } catch (e:*) {}
+            invSt.suppressHooks = prev;
+        }
+
+        private function getVisibleSubSet(invSt:Object):Sprite {
+            var strip:Sprite = invSt.subStrip as Sprite;
+            if (strip == null) return null;
+            for (var i:int = 0; i < strip.numChildren; i++) {
+                var c:Sprite = strip.getChildAt(i) as Sprite;
+                if (c != null && c.visible) return c;
+            }
+            return null;
+        }
+
+        private function cycleVisibleTab(invSt:Object, dir:int):void {
+            var nativeTab:int = detectNativeTabIdx(invSt);
+            var logical:int = getLogicalVisibleTab(invSt, nativeTab);
+            var pos:int = INV_TAB_CYCLE.indexOf(logical);
+            if (pos < 0) pos = 0;
+            var nextPos:int = (pos + dir + INV_TAB_CYCLE.length) % INV_TAB_CYCLE.length;
+            var nextTab:int = int(INV_TAB_CYCLE[nextPos]);
+            invSt.classFilterActive = false;
+            invSt.armorFromAll = false;
+            invSt.lastVisibleTab = nextTab;
+            clickNativeTab(invSt, nextTab);
+            collapseInvTopTabs(invSt);
+        }
+
+        private function onInvFramePostClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null) return;
+            var invSt:Object = info.invSt;
+            if (invSt == null || invSt.suppressHooks) return;
+            // Runs at priority -100 right after LPFFrameInvAQ.onTabClick/onSubClick/onQClick/onEClick
+            // finishes rebuild() -> drawTabs(), preventing any 1-frame gap or scrollRect jump.
+            collapseInvTopTabs(invSt);
+        }
+
+        private function onInvTopTabClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null) return;
+            var invSt:Object = info.invSt;
+            if (invSt == null || invSt.suppressHooks) return;
+
+            var clickedIdx:int = int(info.idx);
+            var wasArmorFromAll:Boolean = Boolean(invSt.armorFromAll);
+            invSt.classFilterActive = false;
+            invSt.armorFromAll = false;
+            invSt.lastVisibleTab = clickedIdx;
+
+            // If user clicked "Items" while we secretly used Items+Armor for Armor-from-All, reset to Items Show All
+            if (clickedIdx == 1 && wasArmorFromAll) {
+                ev.stopImmediatePropagation();
+                clickActiveSubBtn(invSt, 0);
+                collapseInvTopTabs(invSt);
+            }
+        }
+
+        private function onInvQEClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null) return;
+            var invSt:Object = info.invSt;
+            if (invSt == null || invSt.suppressHooks) return;
+            ev.stopImmediatePropagation();
+            cycleVisibleTab(invSt, int(info.dir));
+        }
+
+        private function onInvStageKeyDown(ev:KeyboardEvent):void {
+            if (ev.keyCode != 81 && ev.keyCode != 69) return;
+            if (_invFrameList.length == 0) return;
+            var invSt:Object = _invFrameList[_invFrameList.length - 1];
+            var frm:DisplayObject = invSt.frame as DisplayObject;
+            if (frm == null || !frm.visible || frm.stage == null) return;
+            // Respect search input focus (matches LPFFrameInvAQ.isTypingFocus)
+            try {
+                var foc:Object = frm.stage.focus;
+                if (foc is TextField && TextField(foc).type == TextFieldType.INPUT) return;
+            } catch (eF:*) {}
+            ev.stopImmediatePropagation();
+            cycleVisibleTab(invSt, ev.keyCode == 81 ? -1 : 1);
+        }
+
+        private function onInvClassBtnClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null) return;
+            var invSt:Object = info.invSt;
+            if (invSt == null || invSt.suppressHooks) return;
+            ev.stopImmediatePropagation();
+            if (countPlayerClasses() <= 0) return;
+            if (invSt.classFilterActive) return;
+
+            try {
+                if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click");
+            } catch (e0:*) {}
+
+            invSt.classFilterActive = true;
+            invSt.armorFromAll = false;
+            invSt.armorSubSet = null;
+            invSt.lastClassDrawSig = "";
+            clickNativeTab(invSt, 2); // Native hidden Class tab -> shows ONLY Classes + "N Classes" footer!
+            updateInvState(invSt);
+        }
+
+        private function onInvClassBtnOver(ev:MouseEvent):void {
+            try {
+                if (_gameRoot != null && _gameRoot.ui != null && _gameRoot.ui.ToolTip != null) {
+                    _gameRoot.ui.ToolTip.openWith({"str": "Show only classes"});
+                }
+            } catch (e:*) {}
+        }
+
+        private function onInvClassBtnOut(ev:MouseEvent):void {
+            hideTooltip();
+        }
+
+        private function onInvSubBtnClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null) return;
+            var invSt:Object = info.invSt;
+            if (invSt == null || invSt.suppressHooks) return;
+
+            var k:int = int(info.idx);
+            var nativeTab:int = detectNativeTabIdx(invSt);
+
+            // Case 1: Clicked Armor ("3") while on All (0) or while Class filter is active -> show ONLY Armors (no Classes!)
+            if (k == 3 && (nativeTab == 0 || invSt.classFilterActive)) {
+                if (!Boolean(invSt.allSubEnabled[3])) return;
+                ev.stopImmediatePropagation();
+                invSt.classFilterActive = false;
+                invSt.armorFromAll = true;
+                clickNativeTab(invSt, 1);     // Items pool excludes Classes, includes 100% of Armors
+                invSt.armorSubSet = getVisibleSubSet(invSt);
+                clickActiveSubBtn(invSt, 3);  // Filter to Armor
+                invSt.lastClassDrawSig = "";
+                updateInvState(invSt);
+                return;
+            }
+
+            // Case 2: Clicked any other vertical icon while Class filter OR Armor-from-All is active -> jump smoothly to All + icon k
+            if (invSt.classFilterActive || invSt.armorFromAll) {
+                if (k > 0 && !Boolean(invSt.allSubEnabled[k])) {
+                    ev.stopImmediatePropagation();
+                    return;
+                }
+                ev.stopImmediatePropagation();
+                invSt.classFilterActive = false;
+                invSt.armorFromAll = false;
+                invSt.armorSubSet = null;
+                clickNativeTab(invSt, 0); // Back to All
+                if (k > 0) {
+                    clickActiveSubBtn(invSt, k);
+                }
+                invSt.lastClassDrawSig = "";
+                updateInvState(invSt);
+            }
+        }
+
+        private function countPlayerClasses():int {
+            try {
+                var arr:Array = _gameRoot.world.myAvatar.items as Array;
+                if (arr == null) return 0;
+                var cnt:int = 0;
+                for (var i:int = 0; i < arr.length; i++) {
+                    if (arr[i] != null && arr[i].sType == "Class") cnt++;
+                }
+                return cnt;
+            } catch (e:*) {}
+            return 0;
+        }
+
+        private function computeAllSubEnabled(invSt:Object):void {
+            var en:Array = invSt.allSubEnabled as Array;
+            en[0] = true;
+            for (var z:int = 1; z < 11; z++) en[z] = false;
+            try {
+                var myAv:Object = _gameRoot.world.myAvatar;
+                if (myAv == null) return;
+                var arr:Array = myAv.items as Array;
+                if (arr != null) {
+                    var favCls:Class = getIconClassCached("FavStore");
+                    for (var i:int = 0; i < arr.length; i++) {
+                        var it:Object = arr[i];
+                        if (it == null) continue;
+                        if (it.bEquip == 1 || it.bWear == 1) en[1] = true;
+                        var st:String = String(it.sType);
+                        var es:String = String(it.sES);
+                        if (es == "Weapon" || st == "Sword" || st == "Axe" || st == "Gauntlet" || st == "Dagger" || st == "HandGun" || st == "Rifle" || st == "Gun" || st == "Whip" || st == "Bow" || st == "Mace" || st == "Polearm" || st == "Staff" || st == "Wand") en[2] = true;
+                        else if (st == "Armor") en[3] = true;
+                        else if (st == "Helm") en[4] = true;
+                        else if (st == "Cape") en[5] = true;
+                        else if (st == "Pet") en[6] = true;
+                        else if (st == "Misc" || st == "Earring" || st == "Amulet" || st == "Necklace" || st == "Belt" || st == "Ring") en[7] = true;
+                        else if (st == "Note" || st == "Resource" || st == "Quest Item" || st == "ServerUse" || (st == "Item" && !isConsumableItem(it))) en[8] = true;
+                        if (isConsumableItem(it)) en[9] = true;
+                        if (!en[10] && favCls != null) {
+                            try { if (favCls["has"](it.ItemID)) en[10] = true; } catch (eF:*) {}
+                        }
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function paintInvTabVisual(tb:Sprite, selected:Boolean):void {
+            if (tb == null || tb.numChildren == 0) return;
+            var tf:TextField = tb.getChildAt(0) as TextField;
+            if (tf == null) return;
+            var tw:Number = Math.round(tf.textWidth) + 16;
+            var th:Number = 24;
+            var g:Graphics = tb.graphics;
+            g.clear();
+            INV_GRAD_MTX.createGradientBox(tw, th, Math.PI / 2, 0, 0);
+            g.beginGradientFill(GradientType.LINEAR, selected ? [7030051, 3021836] : [1776411, 986895], [1, 1], [0, 255], INV_GRAD_MTX);
+            g.moveTo(0, th);
+            g.lineTo(0, 5);
+            g.curveTo(0, 0, 5, 0);
+            g.lineTo(tw - 5, 0);
+            g.curveTo(tw, 0, tw, 5);
+            g.lineTo(tw, th);
+            g.lineTo(0, th);
+            g.endFill();
+            g.lineStyle(1, selected ? 13145646 : 4473924, 1, true);
+            g.moveTo(0.5, th);
+            g.lineTo(0.5, 5);
+            g.curveTo(0.5, 0.5, 5, 0.5);
+            g.lineTo(tw - 5, 0.5);
+            g.curveTo(tw - 0.5, 0.5, tw - 0.5, 5);
+            g.lineTo(tw - 0.5, th);
+
+            var txt:String = tf.text;
+            var pIdx:int = txt.indexOf(" (");
+            var baseFmt:TextFormat = tf.getTextFormat(0, 1);
+            var fName:TextFormat = new TextFormat(baseFmt.font, baseFmt.size, selected ? 0xFFFFFF : 0xBBBBBB, selected);
+            var fCnt:TextFormat = new TextFormat(baseFmt.font, baseFmt.size, selected ? 0xE0B000 : 0xBBBBBB, selected);
+            if (pIdx > 0) {
+                tf.setTextFormat(fName, 0, pIdx);
+                tf.setTextFormat(fCnt, pIdx, txt.length);
+            } else if (txt.length > 0) {
+                tf.setTextFormat(fName, 0, txt.length);
+            }
+        }
+
+        private function drawSubButtonBox(btn:Sprite, size:Number, selected:Boolean):void {
+            var g:Graphics = btn.graphics;
+            g.clear();
+            if (selected) {
+                g.beginFill(4862488);
+                g.lineStyle(1, 13145646, 1, true);
+                g.drawRoundRect(0.5, 0.5, size - 1, size - 1, 10, 10);
+                g.endFill();
+            } else {
+                INV_GRAD_MTX.createGradientBox(size, size, Math.PI / 2, 0, 0);
+                g.beginGradientFill(GradientType.LINEAR, [1973790, 1118481], [1, 1], [0, 255], INV_GRAD_MTX);
+                g.lineStyle(1, 3815994, 1, true);
+                g.drawRoundRect(0.5, 0.5, size - 1, size - 1, 10, 10);
+                g.endFill();
+            }
+        }
+
+        private function ensureClassSubButton(invSt:Object, subSet:Sprite):Sprite {
+            var clsBtn:Sprite = invSt.classBtns[subSet] as Sprite;
+            if (clsBtn != null && clsBtn.parent == subSet) return clsBtn;
+
+            clsBtn = new Sprite();
+            clsBtn.name = "__grimClassSubBtn";
+            clsBtn.buttonMode = true;
+            clsBtn.mouseChildren = false;
+
+            var cls:Class = getIconClassCached("iiclass");
+            if (cls != null) {
+                try {
+                    var d:DisplayObject = new cls() as DisplayObject;
+                    if (d != null) {
+                        clsBtn.addChild(d);
+                        var b:Rectangle = d.getBounds(clsBtn);
+                        if (b.height > 0 && b.width > 0) {
+                            var sc:Number = 19 / b.height;
+                            if (b.width * sc > 22) sc = 22 / b.width;
+                            d.scaleX = sc;
+                            d.scaleY = sc;
+                            var b2:Rectangle = d.getBounds(clsBtn);
+                            d.x += (13 - (b2.x + b2.width * 0.5));
+                            d.y += (13 - (b2.y + b2.height * 0.5));
+                        }
+                    }
+                } catch (e:*) {}
+            }
+
+            _invUiMap[clsBtn] = { kind: "class", invSt: invSt };
+            clsBtn.addEventListener(MouseEvent.CLICK, onInvClassBtnClick, false, 10, false);
+            clsBtn.addEventListener(MouseEvent.ROLL_OVER, onInvClassBtnOver, false, 0, false);
+            clsBtn.addEventListener(MouseEvent.ROLL_OUT, onInvClassBtnOut, false, 0, false);
+
+            subSet.addChild(clsBtn);
+            invSt.classBtns[subSet] = clsBtn;
+            return clsBtn;
+        }
+
+        private function ensureSubSetHooks(invSt:Object, subSet:Sprite):void {
+            if (invSt.hookedSubSets[subSet] != null) return;
+            invSt.hookedSubSets[subSet] = true;
+            for (var i:int = 0; i < 11; i++) {
+                var sb:Sprite = subSet.getChildByName(String(i)) as Sprite;
+                if (sb == null) continue;
+                _invUiMap[sb] = { kind: "sub", invSt: invSt, idx: i };
+                sb.addEventListener(MouseEvent.CLICK, onInvSubBtnClick, false, 10, false);
+                invSt.hookedSubBtns.push(sb);
+            }
+        }
+
+        private function refreshInvStatsIfNeeded(invSt:Object):void {
+            try {
+                var myAv:Object = _gameRoot.world.myAvatar;
+                if (myAv == null) return;
+                var arr:Array = myAv.items as Array;
+                var len:int = (arr != null) ? arr.length : 0;
+                var sig:String = String(len) + "|" + String(int(_frameCounter / 45));
+                if (sig == invSt.lastInvStatsSig) return;
+                invSt.lastInvStatsSig = sig;
+                computeAllSubEnabled(invSt);
+                invSt.cachedClassCount = countPlayerClasses();
+            } catch (e:*) {}
+        }
+
+        private function detachInvTabs(invSt:Object):void {
+            var tabs:Array = invSt.tabs as Array;
+            if (tabs != null) {
+                for (var i:int = 0; i < tabs.length; i++) {
+                    var tb:Sprite = tabs[i] as Sprite;
+                    if (tb != null) {
+                        try { tb.removeEventListener(MouseEvent.CLICK, onInvTopTabClick); } catch (e:*) {}
+                        delete _invUiMap[tb];
+                    }
+                }
+            }
+            invSt.tabClip = null;
+            invSt.tabs = null;
+        }
+
+        private function collapseInvTopTabs(invSt:Object):void {
+            var tabs:Array = invSt.tabs as Array;
+            if (tabs == null || tabs.length < 5) return;
+            var tab1:Sprite = tabs[1] as Sprite;
+            var tab2:Sprite = tabs[2] as Sprite;
+            var tab3:Sprite = tabs[3] as Sprite;
+            var tab4:Sprite = tabs[4] as Sprite;
+            if (tab2 != null && tab2.visible) {
+                tab2.visible = false;
+                tab2.mouseEnabled = false;
+            }
+            if (tab1 != null && tab3 != null && tab4 != null) {
+                var w1:Number = (tab1.numChildren > 0 && tab1.getChildAt(0) is TextField) ? (int(TextField(tab1.getChildAt(0)).textWidth) + 16) : Math.round(tab1.width);
+                var w3:Number = (tab3.numChildren > 0 && tab3.getChildAt(0) is TextField) ? (int(TextField(tab3.getChildAt(0)).textWidth) + 16) : Math.round(tab3.width);
+                var x3:int = Math.round(tab1.x + w1 + 3);
+                var x4:int = Math.round(x3 + w3 + 3);
+                if (tab3.x != x3) tab3.x = x3;
+                if (tab4.x != x4) tab4.x = x4;
+            }
+            var tc:Sprite = invSt.tabClip as Sprite;
+            if (tc != null && tc.scrollRect != null && tc.scrollRect.x != 0) {
+                var sr:Rectangle = tc.scrollRect;
+                tc.scrollRect = new Rectangle(0, sr.y, sr.width, sr.height);
+            }
+        }
+
+        private function updateInvState(invSt:Object):void {
+            var frame:MovieClip = invSt.frame as MovieClip;
+            if (frame == null) return;
+
+            // Validate tabClip/tabs and subStrip independently so a rebuilt tabClip is NEVER missed
+            // while subStrip is still null during frame 1 construction.
+            if (invSt.tabClip != null) {
+                var chkTc:DisplayObjectContainer = invSt.tabClip as DisplayObjectContainer;
+                var chkTabs:Array = invSt.tabs as Array;
+                if (chkTc.parent != frame || chkTabs == null || chkTabs.length < 5
+                    || (chkTabs[0] as DisplayObject) == null || (chkTabs[0] as DisplayObject).parent != chkTc
+                    || (chkTabs[2] as DisplayObject) == null || (chkTabs[2] as DisplayObject).parent != chkTc
+                    || (chkTabs[4] as DisplayObject) == null || (chkTabs[4] as DisplayObject).parent != chkTc) {
+                    detachInvTabs(invSt);
+                }
+            }
+            if (invSt.subStrip != null && (invSt.subStrip as DisplayObject).parent != frame) {
+                invSt.subStrip = null;
+            }
+            if (invSt.tabClip == null || invSt.subStrip == null) {
+                locateInvParts(invSt);
+                bindInvControls(invSt);
+                if (invSt.tabClip == null) return;
+            }
+            if (invSt.keyStage == null && frame.stage != null) {
+                invSt.keyStage = frame.stage;
+                frame.stage.addEventListener(KeyboardEvent.KEY_DOWN, onInvStageKeyDown, true, 200, false);
+                frame.stage.addEventListener(KeyboardEvent.KEY_DOWN, onInvStageKeyDown, false, 200, false);
+            }
+
+            var tabs:Array = invSt.tabs as Array;
+            if (tabs == null || tabs.length < 5) return;
+
+            var nativeTab:int = detectNativeTabIdx(invSt);
+
+            // If nativeTab landed on hidden Class tab (2) without user clicking vertical Class icon, redirect cleanly
+            if (nativeTab == 2 && !invSt.classFilterActive) {
+                var targetTab:int = (invSt.lastVisibleTab == 1) ? 3 : ((invSt.lastVisibleTab == 3) ? 1 : 0);
+                invSt.lastVisibleTab = targetTab;
+                clickNativeTab(invSt, targetTab);
+                nativeTab = detectNativeTabIdx(invSt);
+            }
+
+            // Keep classFilterActive / armorFromAll consistent if AQW changed tab internally
+            if (invSt.classFilterActive && nativeTab != 2) {
+                invSt.classFilterActive = false;
+            }
+            if (invSt.armorFromAll && nativeTab != 1) {
+                invSt.armorFromAll = false;
+                invSt.armorSubSet = null;
+            }
+            if (!invSt.classFilterActive && !invSt.armorFromAll && nativeTab != 2) {
+                invSt.lastVisibleTab = nativeTab;
+            }
+
+            // 1. Hide top "Class" tab (index 2) and collapse Misc (3) + House (4) seamlessly to the left
+            collapseInvTopTabs(invSt);
+            var tab0:Sprite = tabs[0] as Sprite;
+            var tab1:Sprite = tabs[1] as Sprite;
+            var tab3:Sprite = tabs[3] as Sprite;
+            var tab4:Sprite = tabs[4] as Sprite;
+
+            // When Class vertical filter OR Armor-from-All is active, keep "All" top tab visually selected (zero redraw when already synced!)
+            if (invSt.classFilterActive || invSt.armorFromAll) {
+                if (!isTabLabelWhite(tab0)) paintInvTabVisual(tab0, true);
+                if (isTabLabelWhite(tab1)) paintInvTabVisual(tab1, false);
+                if (isTabLabelWhite(tab3)) paintInvTabVisual(tab3, false);
+                if (isTabLabelWhite(tab4)) paintInvTabVisual(tab4, false);
+            }
+
+            // 2. Update active vertical subfilter rail (insert Class icon above Armor on 11-icon inventory rails)
+            var subSet:Sprite = getVisibleSubSet(invSt);
+            if (subSet == null) return;
+            if (subSet.getChildByName("10") == null) return;
+
+            ensureSubSetHooks(invSt, subSet);
+            var clsBtn:Sprite = ensureClassSubButton(invSt, subSet);
+            refreshInvStatsIfNeeded(invSt);
+
+            var hasClasses:Boolean = int(invSt.cachedClassCount) > 0;
+            var pitch:int = 28;
+            var btnScale:Number = 26.0 / 28.0; // Fit 12 icons cleanly in 336px height (11*28 + 26 = 334px)
+
+            // Position native buttons 0, 1, 2 -> Class -> 3..10 (zero graphics redraw in steady state!)
+            for (var b:int = 0; b < 11; b++) {
+                var sb:Sprite = subSet.getChildByName(String(b)) as Sprite;
+                if (sb == null) continue;
+                var slotIdx:int = (b < 3) ? b : (b + 1);
+                var targetY:int = slotIdx * pitch;
+                if (sb.y != targetY) sb.y = targetY;
+                if (Math.abs(sb.scaleX - btnScale) > 0.002) {
+                    sb.scaleX = btnScale;
+                    sb.scaleY = btnScale;
+                }
+
+                if (invSt.classFilterActive) {
+                    var enabledInAll:Boolean = Boolean(invSt.allSubEnabled[b]);
+                    if (sb.buttonMode != enabledInAll) sb.buttonMode = enabledInAll;
+                    if (sb.numChildren > 0) {
+                        var wantAlpha:Number = enabledInAll ? 1.0 : 0.3;
+                        if (sb.getChildAt(0).alpha != wantAlpha) sb.getChildAt(0).alpha = wantAlpha;
+                    }
+                } else if (invSt.armorFromAll && b != 3) {
+                    var enAll:Boolean = Boolean(invSt.allSubEnabled[b]);
+                    if (sb.buttonMode != enAll) sb.buttonMode = enAll;
+                    if (sb.numChildren > 0) {
+                        var wantAlpha2:Number = enAll ? 1.0 : 0.3;
+                        if (sb.getChildAt(0).alpha != wantAlpha2) sb.getChildAt(0).alpha = wantAlpha2;
+                    }
+                }
+            }
+
+            // Position and redraw our vertical Class button (+ unselect Show All on tab2) ONLY when state changes!
+            if (clsBtn.x != 0) clsBtn.x = 0;
+            if (clsBtn.y != 3 * pitch) clsBtn.y = 3 * pitch;
+            if (clsBtn.buttonMode != hasClasses) clsBtn.buttonMode = hasClasses;
+
+            var drawSig:String = String(nativeTab) + "|" + (invSt.classFilterActive ? "C1" : "C0") + "|" + (hasClasses ? "H1" : "H0");
+            if (drawSig != invSt.lastClassDrawSig || clsBtn.graphics == null) {
+                invSt.lastClassDrawSig = drawSig;
+                drawSubButtonBox(clsBtn, 26, Boolean(invSt.classFilterActive));
+                if (clsBtn.numChildren > 0) {
+                    clsBtn.getChildAt(0).alpha = hasClasses ? 1.0 : 0.3;
+                }
+                if (invSt.classFilterActive) {
+                    var sb0:Sprite = subSet.getChildByName("0") as Sprite;
+                    if (sb0 != null) drawSubButtonBox(sb0, 28, false);
+                }
+            }
+        }
+
+        private function disposeInvState(invSt:Object):void {
+            if (invSt == null) return;
+            try {
+                var frm:DisplayObject = invSt.frame as DisplayObject;
+                if (frm != null) {
+                    frm.removeEventListener(MouseEvent.CLICK, onInvFramePostClick);
+                    delete _invUiMap[frm];
+                }
+            } catch (eFrm:*) {}
+            try {
+                if (invSt.keyStage != null) {
+                    invSt.keyStage.removeEventListener(KeyboardEvent.KEY_DOWN, onInvStageKeyDown, true);
+                    invSt.keyStage.removeEventListener(KeyboardEvent.KEY_DOWN, onInvStageKeyDown, false);
+                    invSt.keyStage = null;
+                }
+            } catch (eK:*) {}
+            detachInvTabs(invSt);
+            try {
+                if (invSt.btnQ != null) {
+                    (invSt.btnQ as Sprite).removeEventListener(MouseEvent.CLICK, onInvQEClick);
+                    delete _invUiMap[invSt.btnQ];
+                }
+                if (invSt.btnE != null) {
+                    (invSt.btnE as Sprite).removeEventListener(MouseEvent.CLICK, onInvQEClick);
+                    delete _invUiMap[invSt.btnE];
+                }
+            } catch (eQE:*) {}
+            try {
+                var hooked:Array = invSt.hookedSubBtns as Array;
+                if (hooked != null) {
+                    for (var h:int = 0; h < hooked.length; h++) {
+                        var sb:Sprite = hooked[h] as Sprite;
+                        if (sb != null) {
+                            sb.removeEventListener(MouseEvent.CLICK, onInvSubBtnClick);
+                            delete _invUiMap[sb];
+                        }
+                    }
+                    hooked.length = 0;
+                }
+            } catch (eS:*) {}
+            try {
+                for (var key:* in invSt.classBtns) {
+                    var cb:Sprite = invSt.classBtns[key] as Sprite;
+                    if (cb != null) {
+                        cb.removeEventListener(MouseEvent.CLICK, onInvClassBtnClick);
+                        cb.removeEventListener(MouseEvent.ROLL_OVER, onInvClassBtnOver);
+                        cb.removeEventListener(MouseEvent.ROLL_OUT, onInvClassBtnOut);
+                        delete _invUiMap[cb];
+                        if (cb.parent != null) cb.parent.removeChild(cb);
+                    }
+                }
+            } catch (eC:*) {}
+            invSt.frame = null;
+            invSt.tabClip = null;
+            invSt.tabs = null;
+            invSt.btnQ = null;
+            invSt.btnE = null;
+            invSt.subStrip = null;
+        }
+
+        // =========================================================================
+        // BUILT-IN "FOCUS" AURA CROSSHAIR ICON (OPTION 2: CLEAN SINGLE-RING 12/3/6/9)
+        // =========================================================================
+
+        private function pushUniqueAuraContainer(arr:Array, obj:*):void {
+            var doc:DisplayObjectContainer = obj as DisplayObjectContainer;
+            if (doc != null && arr.indexOf(doc) < 0) {
+                arr.push(doc);
+            }
+        }
+
+        private function collectFocusAuraContainers():Array {
+            var out:Array = [];
+            if (_gameRoot == null) return out;
+            try {
+                var ui:DisplayObjectContainer = _gameRoot["ui"] as DisplayObjectContainer;
+                var uiObj:Object = _gameRoot["ui"];
+                if (ui != null) {
+                    pushUniqueAuraContainer(out, ui.getChildByName("playerAuras"));
+                    pushUniqueAuraContainer(out, ui.getChildByName("targetAuras"));
+                    var uiCount:int = ui.numChildren;
+                    for (var i:int = 0; i < uiCount; i++) {
+                        var ch:DisplayObject = ui.getChildAt(i);
+                        if (ch != null && ch.name != null && ch.name.toLowerCase().indexOf("aura") >= 0) {
+                            pushUniqueAuraContainer(out, ch);
+                        }
+                    }
+                }
+                if (uiObj != null) {
+                    pushUniqueAuraContainer(out, uiObj["playerAuras"]);
+                    pushUniqueAuraContainer(out, uiObj["targetAuras"]);
+                    pushUniqueAuraContainer(out, uiObj["auraUI"]);
+                    pushUniqueAuraContainer(out, uiObj["mcAuras"]);
+                }
+                if (_gameRoot["liteAssets"] != null && _gameRoot["liteAssets"]["draw"] != null) {
+                    var dr:Object = _gameRoot["liteAssets"]["draw"];
+                    pushUniqueAuraContainer(out, dr["playerAuras"]);
+                    pushUniqueAuraContainer(out, dr["targetAuras"]);
+                    pushUniqueAuraContainer(out, dr["auraUI"]);
+                    pushUniqueAuraContainer(out, dr["aurasUI"]);
+                }
+            } catch (e:*) {}
+            return out;
+        }
+
+        private function extractFocusAuraName(clip:DisplayObject):String {
+            if (clip == null) return "";
+            try {
+                var o:Object = clip;
+                if (("nam" in o) && o["nam"] != null && ("h" in o)) {
+                    return String(o["nam"]);
+                }
+                if (("aura" in o) && o["aura"] != null) {
+                    if ("nam" in o["aura"] && o["aura"]["nam"] != null) return String(o["aura"]["nam"]);
+                    if ("name" in o["aura"] && o["aura"]["name"] != null) return String(o["aura"]["name"]);
+                }
+                if ("auraName" in o && o["auraName"] != null) return String(o["auraName"]);
+                if ("strName" in o && o["strName"] != null) return String(o["strName"]);
+                if ("tName" in o && o["tName"] != null) return String(o["tName"]);
+            } catch (e:*) {}
+            return "";
+        }
+
+        private function walkFocusAuraClips(container:DisplayObjectContainer, depth:int, result:Array):void {
+            if (container == null || depth > 5) return;
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObject = container.getChildAt(i);
+                if (ch == null) continue;
+                var an:String = extractFocusAuraName(ch);
+                if (an != "") {
+                    result.push({ clip: ch, name: an });
+                } else if (ch is DisplayObjectContainer) {
+                    walkFocusAuraClips(ch as DisplayObjectContainer, depth + 1, result);
+                }
+            }
+        }
+
+        private function findFocusAuraBase(clip:DisplayObjectContainer):DisplayObjectContainer {
+            if (clip == null) return null;
+            try {
+                var n:int = clip.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var ch:DisplayObjectContainer = clip.getChildAt(i) as DisplayObjectContainer;
+                    if (ch != null) {
+                        var co:Object = ch;
+                        if (("cnt" in co) && (co["cnt"] is DisplayObjectContainer)) {
+                            return ch;
+                        }
+                    }
+                }
+            } catch (e:*) {}
+            return null;
+        }
+
+        private function hasClassModderAuraOverride(host:DisplayObjectContainer):Boolean {
+            if (host == null) return false;
+            try {
+                var n:int = host.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var ch:DisplayObject = host.getChildAt(i);
+                    if (ch != null && ch.name != null && ch.name.indexOf("__sm_aura_") == 0) {
+                        return true;
+                    }
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function restoreFocusClip(clip:DisplayObjectContainer):void {
+            if (clip == null) return;
+            var ov:Sprite = _focusOverlayByClip[clip] as Sprite;
+            if (ov != null) {
+                try { if (ov.parent != null) ov.parent.removeChild(ov); } catch (e:*) {}
+                delete _focusOverlayByClip[clip];
+            }
+            var hidden:Array = _focusHiddenByClip[clip] as Array;
+            if (hidden != null) {
+                for (var i:int = 0; i < hidden.length; i++) {
+                    try { (hidden[i] as DisplayObject).visible = true; } catch (e2:*) {}
+                }
+                delete _focusHiddenByClip[clip];
+            }
+        }
+
+        private function drawFocusSingleRing(sp:Sprite, b:Rectangle):void {
+            var g:Graphics = sp.graphics;
+            g.clear();
+
+            var x0:Number = b.x;
+            var y0:Number = b.y;
+            var w:Number = b.width;
+            var h:Number = b.height;
+            var cx:Number = x0 + w * 0.5;
+            var cy:Number = y0 + h * 0.5;
+            var sz:Number = Math.min(w, h);
+            var red:uint = 0xE60000;
+
+            // Crisp white background
+            g.beginFill(0xFFFFFF, 1.0);
+            g.drawRect(x0, y0, w, h);
+            g.endFill();
+
+            // Clean Single-Ring (32% radius, 9% stroke)
+            var ringStroke:Number = Math.max(2.0, sz * 0.09);
+            g.lineStyle(ringStroke, red, 1.0, false, "normal", CapsStyle.NONE, JointStyle.MITER);
+            g.drawCircle(cx, cy, sz * 0.32);
+
+            // 4 cardinal clock indicator bars (12, 3, 6, 9 o'clock) flush to edges
+            var barW:Number = Math.max(2.2, sz * 0.095);
+            var halfW:Number = barW * 0.5;
+            var innerGap:Number = sz * 0.23;
+
+            g.lineStyle(0, 0, 0);
+            g.beginFill(red, 1.0);
+            // 12 o'clock (Top)
+            var topH:Number = (cy - innerGap) - y0;
+            if (topH > 0) g.drawRect(cx - halfW, y0, barW, topH);
+            // 6 o'clock (Bottom)
+            var botY:Number = cy + innerGap;
+            var botH:Number = (y0 + h) - botY;
+            if (botH > 0) g.drawRect(cx - halfW, botY, barW, botH);
+            // 9 o'clock (Left)
+            var leftW:Number = (cx - innerGap) - x0;
+            if (leftW > 0) g.drawRect(x0, cy - halfW, leftW, barW);
+            // 3 o'clock (Right)
+            var rightX:Number = cx + innerGap;
+            var rightW:Number = (x0 + w) - rightX;
+            if (rightW > 0) g.drawRect(rightX, cy - halfW, rightW, barW);
+
+            // Center dot (8% radius)
+            g.drawCircle(cx, cy, Math.max(2.0, sz * 0.08));
+            g.endFill();
+        }
+
+        private function syncFocusAuraDim(base:DisplayObjectContainer, forceRedraw:Boolean):void {
+            if (base == null) return;
+            try {
+                var dim:Bitmap = null;
+                var n:int = base.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var ch:DisplayObject = base.getChildAt(i);
+                    if (ch is Bitmap && ch.mask != null) {
+                        dim = ch as Bitmap;
+                        break;
+                    }
+                }
+                if (dim == null || dim.bitmapData == null) return;
+                if (!forceRedraw && _focusDimSynced[dim.bitmapData] == FOCUS_OV_NAME) return;
+
+                var sweepObj:DisplayObject = dim.mask;
+                var hiddenForDraw:Array = [];
+                for (var j:int = 0; j < n; j++) {
+                    var c2:DisplayObject = base.getChildAt(j);
+                    if (c2 == null || !c2.visible) continue;
+                    if (c2 == dim || c2 == sweepObj || (c2 is TextField)) {
+                        c2.visible = false;
+                        hiddenForDraw.push(c2);
+                    }
+                }
+                dim.bitmapData.fillRect(dim.bitmapData.rect, 0);
+                dim.bitmapData.draw(base, null, FOCUS_DIM_CT);
+                for (var h:int = 0; h < hiddenForDraw.length; h++) {
+                    (hiddenForDraw[h] as DisplayObject).visible = true;
+                }
+                _focusDimSynced[dim.bitmapData] = FOCUS_OV_NAME;
+            } catch (e:*) {}
+        }
+
+        private function cleanupFocusHooks():void {
+            try {
+                if (_focusExitStage != null) {
+                    _focusExitStage.removeEventListener(Event.EXIT_FRAME, onFocusExitFrame);
+                    _focusExitStage.removeEventListener(Event.RENDER, onStageRender);
+                    _focusExitStage = null;
+                }
+            } catch (e0:*) {}
+            for (var i:int = 0; i < _focusHookedList.length; i++) {
+                try {
+                    var doc:DisplayObjectContainer = _focusHookedList[i] as DisplayObjectContainer;
+                    if (doc != null) doc.removeEventListener(Event.ADDED, onFocusContainerChildAdded);
+                } catch (e1:*) {}
+            }
+            _focusHookedList.length = 0;
+            _focusHookedContainers = new Dictionary(true);
+            _focusCachedContainers = [];
+        }
+
+        private function onFocusExitFrame(e:Event):void {
+            if (_gameRoot == null) return;
+            // 1. Pre-render Inventory / Preview / Consumable popup updates (0-frame seamless, 0 cost when closed)
+            updatePopupsBeforeRender();
+
+            // 2. Fast path for Focus aura icons: do nothing on steady-state frames unless an aura child was added
+            if (!_focusDirty) {
+                if ((_frameCounter - _focusLastContainerScan) < 60) return;
+                var prevLen:int = _focusCachedContainers.length;
+                refreshFocusContainersIfNeeded();
+                if (!_focusDirty && _focusCachedContainers.length == prevLen) return;
+            }
+            var forceDim:Boolean = _focusResyncDim;
+            _focusDirty = false;
+            _focusResyncDim = false;
+            updateFocusAuraIcons(forceDim);
+        }
+
+        private function onFocusContainerChildAdded(e:Event):void {
+            // Coalesce all ADDED events within the frame into a single pre-render EXIT_FRAME pass
+            var tgt:DisplayObject = e.target as DisplayObject;
+            if (tgt != null && tgt.name == FOCUS_OV_NAME) return;
+            _focusDirty = true;
+            // Only mark dim resync if the added child is inside an existing tracked Focus clip
+            var cur:DisplayObject = tgt;
+            for (var d:int = 0; d < 4 && cur != null; d++) {
+                if (_focusOverlayByClip[cur] != null) {
+                    _focusResyncDim = true;
+                    break;
+                }
+                cur = cur.parent;
+            }
+        }
+
+        private function refreshFocusContainersIfNeeded():void {
+            var needScan:Boolean = (_focusCachedContainers.length == 0) || ((_frameCounter - _focusLastContainerScan) >= 60);
+            if (!needScan) {
+                for (var ci:int = 0; ci < _focusCachedContainers.length; ci++) {
+                    var cd:DisplayObject = _focusCachedContainers[ci] as DisplayObject;
+                    if (cd == null || cd.stage == null) {
+                        needScan = true;
+                        break;
+                    }
+                }
+            }
+            if (needScan) {
+                _focusCachedContainers = collectFocusAuraContainers();
+                _focusLastContainerScan = _frameCounter;
+                ensureFocusContainerHooks(_focusCachedContainers);
+                if (_focusCachedContainers.length > 0) {
+                    _focusDirty = true;
+                }
+            }
+        }
+
+        private function ensureFocusContainerHooks(containers:Array):void {
+            for (var i:int = 0; i < containers.length; i++) {
+                var doc:DisplayObjectContainer = containers[i] as DisplayObjectContainer;
+                if (doc == null || _focusHookedContainers[doc] != null) continue;
+                _focusHookedContainers[doc] = true;
+                _focusHookedList.push(doc);
+                try {
+                    doc.addEventListener(Event.ADDED, onFocusContainerChildAdded, false, 0, false);
+                } catch (e:*) {}
+            }
+        }
+
+        private function hideOtherIconChildren(clip:DisplayObjectContainer, iconHost:DisplayObjectContainer, keepOv:Sprite):Boolean {
+            var hidAny:Boolean = false;
+            var hiddenList:Array = _focusHiddenByClip[clip] as Array;
+            if (hiddenList == null) {
+                hiddenList = [];
+                _focusHiddenByClip[clip] = hiddenList;
+            }
+            try {
+                var count:int = iconHost.numChildren;
+                for (var hi:int = 0; hi < count; hi++) {
+                    var hc:DisplayObject = iconHost.getChildAt(hi);
+                    if (hc == null || hc == keepOv || (hc is TextField)) continue;
+                    if (hc.name != null && hc.name.indexOf("__sm_aura_") == 0) continue;
+                    if (hc.visible) {
+                        hc.visible = false;
+                        if (hiddenList.indexOf(hc) < 0) hiddenList.push(hc);
+                        hidAny = true;
+                    }
+                }
+            } catch (eH:*) {}
+            return hidAny;
+        }
+
+        private function bringFocusOverlayToFront(clip:DisplayObjectContainer, iconHost:DisplayObjectContainer, ov:Sprite):Boolean {
+            if (iconHost == null || ov == null || ov.parent != iconHost) return false;
+            try {
+                var targetIdx:int = iconHost.numChildren - 1;
+                if (iconHost == clip) {
+                    // Keep below TextFields (stack/duration text) when mounted directly on clip
+                    for (var k:int = 0; k < iconHost.numChildren; k++) {
+                        if (iconHost.getChildAt(k) is TextField) {
+                            targetIdx = Math.max(0, k - 1);
+                            break;
+                        }
+                    }
+                }
+                if (iconHost.getChildIndex(ov) != targetIdx) {
+                    iconHost.setChildIndex(ov, targetIdx);
+                    return true;
+                }
+            } catch (eZ:*) {}
+            return false;
+        }
+
+        private function updateFocusAuraIcons(forceDimResync:Boolean):void {
+            refreshFocusContainersIfNeeded();
+
+            var containers:Array = _focusCachedContainers;
+            if (containers.length == 0) return;
+
+            var clips:Array = [];
+            for (var c:int = 0; c < containers.length; c++) {
+                walkFocusAuraClips(containers[c] as DisplayObjectContainer, 0, clips);
+            }
+
+            for (var i:int = 0; i < clips.length; i++) {
+                var entry:Object = clips[i];
+                var clip:DisplayObjectContainer = entry.clip as DisplayObjectContainer;
+                if (clip == null) continue;
+
+                var trimmedName:String = String(entry.name).replace(/^\s+|\s+$/g, "").toLowerCase();
+                if (trimmedName != "focus") {
+                    if (_focusOverlayByClip[clip] != null) {
+                        restoreFocusClip(clip);
+                    }
+                    continue;
+                }
+
+                var base:DisplayObjectContainer = findFocusAuraBase(clip);
+                var iconHost:DisplayObjectContainer = (base != null) ? (base["cnt"] as DisplayObjectContainer) : clip;
+                if (iconHost == null) iconHost = clip;
+
+                // Defer politely if Class Modder plugin has a user custom aura icon mounted
+                if (hasClassModderAuraOverride(iconHost) || hasClassModderAuraOverride(clip)) {
+                    if (_focusOverlayByClip[clip] != null) {
+                        restoreFocusClip(clip);
+                    }
+                    continue;
+                }
+
+                var existing:Sprite = _focusOverlayByClip[clip] as Sprite;
+                if (existing != null && existing.parent == iconHost && existing.name == FOCUS_OV_NAME) {
+                    var hidNew:Boolean = hideOtherIconChildren(clip, iconHost, existing);
+                    var movedTop:Boolean = bringFocusOverlayToFront(clip, iconHost, existing);
+                    if (base != null) syncFocusAuraDim(base, forceDimResync || hidNew || movedTop);
+                    continue;
+                }
+
+                restoreFocusClip(clip);
+
+                var b:Rectangle = new Rectangle(0, 0, 26, 24);
+                if (base != null) {
+                    b = new Rectangle(2, 2, 38, 35);
+                    try {
+                        var bg:DisplayObject = base["bg"] as DisplayObject;
+                        if (bg != null && bg.width > 10 && bg.height > 10) {
+                            b = new Rectangle(bg.x + 2, bg.y + 2, bg.width - 4, bg.height - 4);
+                        }
+                    } catch (eBg:*) {}
+                } else {
+                    try {
+                        var cb:Rectangle = clip.getBounds(clip);
+                        if (cb.width >= 10 && cb.height >= 10 && cb.width <= 64) {
+                            b = cb;
+                        }
+                    } catch (eCb:*) {}
+                }
+
+                var ov:Sprite = new Sprite();
+                ov.name = FOCUS_OV_NAME;
+                ov.mouseEnabled = false;
+                ov.mouseChildren = false;
+                drawFocusSingleRing(ov, b);
+
+                hideOtherIconChildren(clip, iconHost, ov);
+
+                if (iconHost == clip) {
+                    var insAt:int = clip.numChildren;
+                    for (var k:int = 0; k < clip.numChildren; k++) {
+                        if (clip.getChildAt(k) is TextField) {
+                            insAt = k;
+                            break;
+                        }
+                    }
+                    clip.addChildAt(ov, insAt);
+                } else {
+                    iconHost.addChild(ov);
+                }
+                _focusOverlayByClip[clip] = ov;
+
+                if (base != null) {
+                    syncFocusAuraDim(base, true);
+                }
+            }
+        }
+    }
+}

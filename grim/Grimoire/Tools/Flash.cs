@@ -768,15 +768,46 @@ namespace Grimoire.Tools
             //if (nameColor != "0") Call("ChangeColorName", nameColor[0]);
         }
 
+        private static readonly string[] HandledPextCommands =
+        {
+            "\"initUserDatas\"",
+            "\"loadInventoryBig\"",
+            "\"moveToArea\"",
+            "\"clearAuras\"",
+            "\"getDrop\"",
+            "\"dropItem\"",
+            "\"mtls\"",
+            "\"sAct\""
+        };
+
+        private static bool ContainsHandledPextCommand(string text)
+        {
+            if (text.IndexOf("\"json\"", StringComparison.Ordinal) < 0)
+                return false;
+            for (int i = 0; i < HandledPextCommands.Length; i++)
+            {
+                if (text.IndexOf(HandledPextCommands[i], StringComparison.Ordinal) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
         public static string ProcessPext(string text)
         {
-            dynamic packet = JsonConvert.DeserializeObject<dynamic>(text);
-            string type = packet["params"].type;
-            dynamic data = packet["params"].dataObj;
-            if (type == "json")
+            // Fast pre-filter: skip JSON/dynamic deserialization for 90%+ of high-frequency combat/movement pext events
+            if (string.IsNullOrEmpty(text) || !ContainsHandledPextCommand(text))
+                return text;
+
+            JObject packet = JObject.Parse(text);
+            JToken p = packet["params"];
+            if (p == null)
+                return text;
+            string type = (string)p["type"];
+            JObject data = p["dataObj"] as JObject;
+            if (type == "json" && data != null)
             {
-                //Console.WriteLine($"cmd: {data.cmd}");
-                switch ((string)data.cmd)
+                string cmd = (string)data["cmd"];
+                switch (cmd)
                 {
                     case "initUserDatas":
                         Flash.setPreVars();
@@ -788,12 +819,9 @@ namespace Grimoire.Tools
 
                     case "moveToArea":
                         Interlocked.Increment(ref _areaChangeSeq);
-                        //data.areaName = $"{BotManager.Instance.tbMapSpoof.Text}";
-                        World.realmap = data.areaName.ToString();
+                        World.realmap = data["areaName"]?.ToString() ?? string.Empty;
                         if (BotManager.Instance.chkMapSpoofer.Checked)
                             World.spoofMap(data: data);
-                        
-                        //Console.WriteLine("is it saved ?? " + World.realmap);
 
                         AuraManager.SelfAura.Update();
                         AuraManager.resetMonsterAura();
@@ -806,101 +834,34 @@ namespace Grimoire.Tools
                         break;
 
                     case "getDrop":
-                        HandleGetDropData(data is JObject getDropObj ? getDropObj : JObject.FromObject(data));
+                        HandleGetDropData(data);
                         break;
 
                     case "dropItem":
-                        HandleDropItemData(data is JObject dropItemObj ? dropItemObj : JObject.FromObject(data));
+                        HandleDropItemData(data);
                         break;
 
                     case "mtls":
-                        /*example packet: 
-                        //Respawned enemy
-    {"t":"xt","b":{"r":-1,"o":{"cmd":"mtls","id":21,"o":{"intState":1,"intHP":55480,"intMP":100}}}} 
-                        //Out from combat enemy
-    {"t":"xt","b":{"r":-1,"o":{"cmd":"mtls","id":21,"o":{"intState":1,"intAct":1,"intSG":0,"intHP":55480,"intMP":100}}}} 
-                            */
-                        int MonID = (int)data.id;
-                        JObject json = (JObject)data.o;
-                        int intSG = json["intSG"]?.Value<int>() ?? -1;
+                        int MonID = data["id"]?.Value<int>() ?? 0;
+                        JObject json = data["o"] as JObject;
+                        int intSG = json?["intSG"]?.Value<int>() ?? -1;
                         if (json != null && intSG == -1 && OptionsManager.RespawnProvoke)
                         {
                             if (World.AvailableMonsters(false).Any(x => x.MonMapID == MonID))
                             {
                                 _ = delayedTask(50);
-                                // OptionsManager.SetProvokeMonsters();
-                                // LogForm.Instance.AppendDebug($"Provoked id={MonID} on its respawn");
                             }
-                            //Filter once more provoke after monster respawn
                         }
                         break;
-
-                    /*case "getQuests":
-						JObject quests = (JObject)data["quests"];
-						Dictionary<int, Quest> dictionary = quests?.ToObject<Dictionary<int, Quest>>();
-						if (dictionary != null && dictionary.Count > 0)
-						{
-							Player.Quests.OnQuestsLoaded(dictionary.Select((KeyValuePair<int, Quest> q) => q.Value).ToList());
-						}
-						break;*/
-
-                    /*case "ccqr":
-						var comp = data.ToObject<CompletedQuest>();
-						Player.Quests.OnQuestCompleted(comp);
-						break;*/
-
-                    /*case "loadShop":
-						JObject shopinfo = (JObject)data["shopinfo"];
-						if (shopinfo != null)
-						{
-							World.OnShopLoaded(shopinfo.ToObject<ShopInfo>());
-						}
-						break;*/
 
                     case "sAct":
                         if (OptionsManager.InfiniteRange)
                             OptionsManager.SetInfiniteRange();
                         break;
 
-                    /* 
-                    case "retrieveUserData":
-                    case "retrieveUserDatas":
-                        string mapname = Player.Map;
-                        if (BotManager.Instance.chkMapSpoofer.Checked)
-                            mapname = BotManager.Instance.tbMapSpoof.Text;
-                        World.UpdateAreaName(mapname, "00FFAA,AAFFAA");
-                        break;
-
-                    case "uotls":
-                        if (OptionsManager.HidePlayers)
-                            OptionsManager.DestroyPlayers();
-                        break;*/
-
                     default:
                         return text;
                 }
-            }
-            if (type == "str")
-            {
-                /*
-                string act = data[0].ToString();
-                string strFrm = data[3].ToString();
-                //"dataObj":["exitArea","-1","86789","kuzyph"]
-                if (act.EqualsIgnoreCase("exitArea"))
-                {
-                    string mapname = Player.Map;
-                    if (BotManager.Instance.chkMapSpoofer.Checked)
-                        mapname = BotManager.Instance.tbMapSpoof.Text;
-                    World.UpdateAreaName(mapname, "00FFAA,FFAAAA");
-                }
-                else if (act.EqualsIgnoreCase("uotls") 
-                    && strFrm.ContainsIgnoreCase("Frame"))
-                {
-                    string mapname = Player.Map;
-                    if (BotManager.Instance.chkMapSpoofer.Checked)
-                        mapname = BotManager.Instance.tbMapSpoof.Text;
-                    World.UpdateAreaName(mapname, "00FFAA,AAFFAA");
-                }*/
             }
             return text;
         }

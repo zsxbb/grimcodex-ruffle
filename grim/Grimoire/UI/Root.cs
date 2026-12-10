@@ -333,6 +333,7 @@ namespace Grimoire.UI
                 InitFlashMovie(ClientConfig.GetValue(ClientConfig.C_FLASH));
                 enableOptionsToolStripMenuItem.Checked = true;
                 OptionsManager.Start();
+                Grimoire.Tools.CodexInterface.CodexInterfaceManager.Start();
 
                 Task.Delay(350).ContinueWith(_ =>
                 {
@@ -531,6 +532,7 @@ namespace Grimoire.UI
 
         private void Root_FormClosing(object sender, FormClosingEventArgs e)
         {
+            try { Grimoire.Tools.CodexInterface.CodexInterfaceManager.Stop(); } catch { }
             try { Maid.MaidCodexForm.ShutdownAllWorkers(); } catch { }
 
             try

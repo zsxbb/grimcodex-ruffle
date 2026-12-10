@@ -32,6 +32,18 @@ namespace Grimoire.Tools
 				SetValue("protectFavorites", value.ToString().ToLower());
 			}
 		}
+		public static bool PreviewOnAvatar
+		{
+			get
+			{
+				string val = GetValue("previewOnAvatar");
+				return val != null && (val.Equals("true", System.StringComparison.OrdinalIgnoreCase) || val == "1");
+			}
+			set
+			{
+				SetValue("previewOnAvatar", value.ToString().ToLower());
+			}
+		}
 		//public const string C_REPLACESKILLONLOAD = "replaceSkillOnLoadCmd";
 
 		public static string GetValue(string key)

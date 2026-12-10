@@ -330,6 +330,8 @@
     <Compile Include="Grimoire\Tools\CodexBankManager.cs" />
     <Compile Include="Grimoire\Tools\VoiceChatManager.cs" />
     <Compile Include="Grimoire\Tools\ClientConfig.cs" />
+    <Compile Include="Grimoire\Tools\CodexInterface\CodexInterfaceManager.cs" />
+    <Compile Include="Grimoire\Tools\CodexInterface\CodexInterfacePayload.cs" />
     <Compile Include="Grimoire\Botting\Bot.cs" />
     <Compile Include="Grimoire\Botting\BotUtilities.cs" />
     <Compile Include="Grimoire\Botting\Commands\Combat\CmdAttack.cs" />
