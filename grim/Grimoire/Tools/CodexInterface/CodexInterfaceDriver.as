@@ -1,6 +1,5 @@
 package {
     import flash.display.Bitmap;
-    import flash.display.BitmapData;
     import flash.display.CapsStyle;
     import flash.display.DisplayObject;
     import flash.display.DisplayObjectContainer;
@@ -56,9 +55,6 @@ package {
         // Strong button -> PanelState map so named MouseEvent handlers can never be GC'd
         private var _btnToState:Dictionary = new Dictionary(false);
 
-        // Last-selected tracking per LPFLayoutBank (weak keys -> {lastI, lastB, active})
-        private var _bankSelTrack:Dictionary = new Dictionary(true);
-
         // --- Consumable (Potion/Elixir/Tonic/Scroll) Row Icon Cache (Zero-Leak, O(1) steady-state) ---
         private var _consumableByName:Object = {};
         private var _consumableNames:Array = [];
@@ -67,9 +63,25 @@ package {
         private var _rowIconState:Dictionary = new Dictionary(true);
         private var _scanListFrames:Array = [];
 
-        // --- Inventory UI (Hide top "Class" tab + Vertical Class Filter Rail above Armor) ---
+        // --- Inventory UI (Hide top "Class" tab + Vertical Class Filter Rail above Armor + All/Potion Sort & Multi-Use) ---
         private static const INV_TAB_CYCLE:Array = [0, 1, 3, 4];
         private static const INV_GRAD_MTX:Matrix = new Matrix();
+        private static const INV_ALL_SORT_ORDER:Array = [
+            "Sword", "Axe", "Gauntlet", "Dagger", "HandGun", "Rifle", "Gun", "Whip", "Bow", "Mace", "Polearm", "Staff", "Wand",
+            "Class", "Armor", "Helm", "Cape", "Pet",
+            "Misc", "Earring", "Amulet", "Necklace", "Belt", "Ring",
+            "Enhancement", "Item", "Note", "Resource", "Quest Item", "ServerUse",
+            "House", "Wall Item", "Floor Item", "Guild"
+        ];
+        private static var _invAllRankMap:Object = null;
+        private static const POTION_ROW_H:int = 30;
+        private static const POTION_LIST_H:int = 336;
+        private static const POTION_POOL_MAX:int = 16;
+        private static const MULTI_USE_DELAY_MS:int = 750;
+        private static const MULTI_EQUIP_DELAY_MS:int = 950;
+        private static const MULTI_EQUIP_TO_EQUIP_MS:int = 1600;
+        private static const MULTI_LOCKDOWN_MAX_MS:int = 2500;
+        private static const KB_REPEAT_MS:int = 55;
         private var _invFrames:Dictionary = new Dictionary(true);
         private var _invFrameList:Array = [];
         private var _invUiMap:Dictionary = new Dictionary(false);
@@ -81,6 +93,27 @@ package {
         private var _inPopupUpdate:Boolean = false;
         private var _cachedOutfitSig:String = "";
         private var _lastOutfitSigFrame:int = -999;
+
+        // --- Decoupled Sequential Potion Multi-Use Queue (survives Inventory close, zero idle cost) ---
+        private var _multiQueue:Array = [];
+        private var _multiNextAt:int = 0;
+        private var _multiQueueRoom:int = -1;
+        private var _multiWaitLockdown:Boolean = false;
+        private var _multiLockdownStartAt:int = 0;
+        private var _rowBadgeByRow:Dictionary = new Dictionary(true);
+        private var _favStoreCls:Class = null;
+
+        // --- Safe Arrow & Space Keyboard Navigation (blocks character arrow walk while popups are open) ---
+        private var _kbStage:Stage = null;
+        private var _kbSwallowed:Object = {};
+        private var _kbArmedFrame:DisplayObject = null;
+        private var _kbBankSide:String = "bank";
+        private var _kbCursorItem:Object = null;
+        private var _kbCursorRowY:int = -1;
+        private var _kbHoverRow:Sprite = null;
+        private var _kbLastMoveAt:int = 0;
+        private var _kbLastSpaceAt:int = 0;
+        private var _kbTmpRows:Array = [];
 
         // --- Built-in "Focus" Aura Icon Replacement (Clean Single-Ring, 12/3/6/9 Clock) ---
         private static const FOCUS_DIM_CT:ColorTransform = new ColorTransform(0.18, 0.18, 0.18, 1, -24, -24, -24, 0);
@@ -235,6 +268,7 @@ package {
                 if ((_frameCounter % 15) == 0) {
                     try {
                         if (_store["__grimCodexUiOwner"] != this) {
+                            clearMultiPotionQueue();
                             cleanupAllPanels();
                             cleanupPopupHook();
                             cleanupFocusHooks();
@@ -246,6 +280,11 @@ package {
                         syncFromCsStore();
                     } catch (e0:*) {}
                 }
+            }
+
+            // O(1) fast-path: only runs when a multi-potion sequence is actively queued
+            if (_multiQueue.length > 0) {
+                tickMultiPotionQueue();
             }
 
             // Ensure EXIT_FRAME hook is live (zero-frame seamless pre-render updates for popups & Focus)
@@ -357,6 +396,7 @@ package {
                 if (popupChildren == 0 && !_popupDirty && _panelList.length == 0 && _invFrameList.length == 0) {
                     _lastPopupChildCount = 0;
                     _scanListFrames.length = 0;
+                    if (_kbStage != null) cleanupKbNavHooks();
                     return;
                 }
 
@@ -418,6 +458,9 @@ package {
 
                 // Update Potion/Elixir/Tonic/Scroll icons on visible pooled rows (at most ~12-16 rows, O(1) steady-state)
                 syncAllListConsumableIcons();
+
+                // Attach/detach safe Arrow & Space keyboard nav hooks only while a list frame is open
+                syncKbNavHooks();
             } finally {
                 _inPopupUpdate = false;
             }
@@ -1654,6 +1697,7 @@ package {
         }
 
         private function cleanupAllPanels():void {
+            cleanupKbNavHooks();
             for (var i:int = _panelList.length - 1; i >= 0; i--) {
                 var st:Object = _panelList[i];
                 if (st.panel != null) delete _panels[st.panel];
@@ -1684,12 +1728,27 @@ package {
                 return _iconClsCache[linkage] as Class;
             }
             var cls:Class = null;
-            try {
-                if (_gameRoot != null && _gameRoot.world != null) {
+            var worldReady:Boolean = (_gameRoot != null && _gameRoot.world != null);
+            if (worldReady) {
+                try {
                     cls = _gameRoot.world.getClass(linkage) as Class;
-                }
-            } catch (e:*) {}
-            _iconClsCache[linkage] = cls;
+                } catch (e1:*) {}
+            }
+            if (cls == null) {
+                try {
+                    var dom:ApplicationDomain = ApplicationDomain.currentDomain;
+                    while (dom != null) {
+                        if (dom.hasDefinition(linkage)) {
+                            cls = dom.getDefinition(linkage) as Class;
+                            break;
+                        }
+                        dom = dom.parentDomain;
+                    }
+                } catch (e2:*) {}
+            }
+            if (cls != null || worldReady) {
+                _iconClsCache[linkage] = cls;
+            }
             return cls;
         }
 
@@ -1930,9 +1989,15 @@ package {
                 btnQ: null,
                 btnE: null,
                 subStrip: null,
+                nativeListArea: null,
+                tfSearch: null,
                 classFilterActive: false,
                 armorFromAll: false,
                 armorSubSet: null,
+                potionSubActive: false,
+                potionSubSet: null,
+                activeSubIdx: 0,
+                customListMode: "",
                 suppressHooks: false,
                 lastVisibleTab: 0,
                 allSubEnabled: [true, true, true, true, true, true, true, true, true, true, true],
@@ -1942,7 +2007,39 @@ package {
                 classBtns: new Dictionary(false),
                 hookedSubSets: new Dictionary(false),
                 hookedSubBtns: [],
-                keyStage: null
+                keyStage: null,
+                multiBtn: null,
+                multiBtnTf: null,
+                multiMode: false,
+                multiOrder: [],
+                multiBtnSig: "",
+                potionListArea: null,
+                potionListHolder: null,
+                potionSbTrack: null,
+                potionSbThumb: null,
+                potionTfEmpty: null,
+                potionView: [],
+                potionActiveRows: {},
+                potionRowPool: [],
+                potionScrollY: 0,
+                potionScrollRect: new Rectangle(0, 0, 322, POTION_LIST_H),
+                potionRowW: 322,
+                potionListW: 334,
+                potionThumbH: 0,
+                potionDragOff: 0,
+                potionDragStage: null,
+                potionWheelStage: null,
+                potionSelItem: null,
+                lastPotionViewSig: "",
+                lastPotionCheckFrame: -999,
+                lastPotionSearchQ: "",
+                lastPotionInvLen: -1,
+                lastPotionFavVer: -1,
+                tmpPotionView: [],
+                tmpRelKeys: [],
+                tmpSigParts: [],
+                hookedPreviewBtns: [],
+                multiPreviewActive: false
             };
 
             locateInvParts(invSt);
@@ -1958,6 +2055,7 @@ package {
                 var c:DisplayObject = frame.getChildAt(i);
                 if (!(c is Sprite)) continue;
                 var sp:Sprite = c as Sprite;
+                if (sp.name != null && sp.name.indexOf("__grim") == 0) continue;
                 var rx:int = Math.round(sp.x);
                 var ry:int = Math.round(sp.y);
 
@@ -1983,6 +2081,16 @@ package {
                     invSt.btnE = sp;
                 } else if (invSt.subStrip == null && rx == 14 && ry == 100) {
                     invSt.subStrip = sp;
+                } else if (invSt.nativeListArea == null && rx == 50 && ry == 100) {
+                    invSt.nativeListArea = sp;
+                } else if (invSt.tfSearch == null && rx == 14 && ry == 40) {
+                    for (var s:int = 0; s < sp.numChildren; s++) {
+                        var sc:DisplayObject = sp.getChildAt(s);
+                        if (sc is TextField && TextField(sc).type == TextFieldType.INPUT) {
+                            invSt.tfSearch = sc as TextField;
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -2093,11 +2201,14 @@ package {
             if (pos < 0) pos = 0;
             var nextPos:int = (pos + dir + INV_TAB_CYCLE.length) % INV_TAB_CYCLE.length;
             var nextTab:int = int(INV_TAB_CYCLE[nextPos]);
+            exitPotionTab(invSt);
+            invSt.activeSubIdx = 0;
             invSt.classFilterActive = false;
             invSt.armorFromAll = false;
             invSt.lastVisibleTab = nextTab;
             clickNativeTab(invSt, nextTab);
             collapseInvTopTabs(invSt);
+            updatePotionTabUi(invSt);
             syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
         }
 
@@ -2109,6 +2220,7 @@ package {
             // Runs at priority -100 right after LPFFrameInvAQ.onTabClick/onSubClick/onQClick/onEClick/onRowClick
             // finishes rebuild() -> drawTabs()/layoutRows(), preventing any 1-frame gap or brown-bag icon flash.
             collapseInvTopTabs(invSt);
+            updatePotionTabUi(invSt);
             syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
         }
 
@@ -2120,6 +2232,8 @@ package {
 
             var clickedIdx:int = int(info.idx);
             var wasArmorFromAll:Boolean = Boolean(invSt.armorFromAll);
+            exitPotionTab(invSt);
+            invSt.activeSubIdx = 0;
             invSt.classFilterActive = false;
             invSt.armorFromAll = false;
             invSt.lastVisibleTab = clickedIdx;
@@ -2129,6 +2243,7 @@ package {
                 ev.stopImmediatePropagation();
                 clickActiveSubBtn(invSt, 0);
                 collapseInvTopTabs(invSt);
+                updatePotionTabUi(invSt);
                 syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
             }
         }
@@ -2170,6 +2285,8 @@ package {
                 if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click");
             } catch (e0:*) {}
 
+            exitPotionTab(invSt);
+            invSt.activeSubIdx = 0;
             invSt.classFilterActive = true;
             invSt.armorFromAll = false;
             invSt.armorSubSet = null;
@@ -2203,6 +2320,8 @@ package {
             if (k == 3 && (nativeTab == 0 || invSt.classFilterActive)) {
                 if (!Boolean(invSt.allSubEnabled[3])) return;
                 ev.stopImmediatePropagation();
+                exitPotionTab(invSt);
+                invSt.activeSubIdx = 3;
                 invSt.classFilterActive = false;
                 invSt.armorFromAll = true;
                 clickNativeTab(invSt, 1);     // Items pool excludes Classes, includes 100% of Armors
@@ -2221,6 +2340,7 @@ package {
                     return;
                 }
                 ev.stopImmediatePropagation();
+                invSt.activeSubIdx = k;
                 invSt.classFilterActive = false;
                 invSt.armorFromAll = false;
                 invSt.armorSubSet = null;
@@ -2228,9 +2348,28 @@ package {
                 if (k > 0) {
                     clickActiveSubBtn(invSt, k);
                 }
+                if (k == 9) {
+                    enterPotionTab(invSt);
+                } else {
+                    exitPotionTab(invSt);
+                }
                 invSt.lastClassDrawSig = "";
                 updateInvState(invSt);
                 syncConsumableIconsForFrame(invSt.frame as DisplayObjectContainer);
+                return;
+            }
+
+            // Case 3: Normal vertical subfilter click on All / Items / Misc
+            var sbClicked:Sprite = ev.currentTarget as Sprite;
+            if (k == 0 || (sbClicked != null && sbClicked.buttonMode)) {
+                invSt.activeSubIdx = k;
+                if (k == 9) {
+                    if (!invSt.potionSubActive) {
+                        enterPotionTab(invSt);
+                    }
+                } else if (invSt.potionSubActive) {
+                    exitPotionTab(invSt);
+                }
             }
         }
 
@@ -2256,7 +2395,6 @@ package {
                 if (myAv == null) return;
                 var arr:Array = myAv.items as Array;
                 if (arr != null) {
-                    var favCls:Class = getIconClassCached("FavStore");
                     for (var i:int = 0; i < arr.length; i++) {
                         var it:Object = arr[i];
                         if (it == null) continue;
@@ -2271,9 +2409,7 @@ package {
                         else if (st == "Misc" || st == "Earring" || st == "Amulet" || st == "Necklace" || st == "Belt" || st == "Ring") en[7] = true;
                         else if (st == "Note" || st == "Resource" || st == "Quest Item" || st == "ServerUse" || (st == "Item" && !isConsumableItem(it))) en[8] = true;
                         if (isConsumableItem(it)) en[9] = true;
-                        if (!en[10] && favCls != null) {
-                            try { if (favCls["has"](it.ItemID)) en[10] = true; } catch (eF:*) {}
-                        }
+                        if (!en[10] && isItemFavorite(it.ItemID)) en[10] = true;
                     }
                 }
             } catch (e:*) {}
@@ -2460,9 +2596,10 @@ package {
             if (invSt.subStrip != null && (invSt.subStrip as DisplayObject).parent != frame) {
                 invSt.subStrip = null;
             }
-            if (invSt.tabClip == null || invSt.subStrip == null) {
+            if (invSt.tabClip == null || invSt.subStrip == null || invSt.nativeListArea == null || invSt.tfSearch == null) {
+                var hadTabs:Boolean = (invSt.tabClip != null);
                 locateInvParts(invSt);
-                bindInvControls(invSt);
+                if (!hadTabs) bindInvControls(invSt);
                 if (invSt.tabClip == null) return;
             }
             if (invSt.keyStage == null && frame.stage != null) {
@@ -2513,8 +2650,18 @@ package {
 
             // 2. Update active vertical subfilter rail (insert Class icon above Armor on 11-icon inventory rails)
             var subSet:Sprite = getVisibleSubSet(invSt);
-            if (subSet == null) return;
-            if (subSet.getChildByName("10") == null) return;
+            if (subSet == null || subSet.getChildByName("10") == null) {
+                exitPotionTab(invSt);
+                updatePotionTabUi(invSt);
+                return;
+            }
+
+            if (invSt.potionSubActive) {
+                if (nativeTab == 2 || nativeTab == 4 || invSt.classFilterActive || invSt.armorFromAll
+                    || (invSt.potionSubSet != null && invSt.potionSubSet != subSet)) {
+                    exitPotionTab(invSt);
+                }
+            }
 
             ensureSubSetHooks(invSt, subSet);
             var clsBtn:Sprite = ensureClassSubButton(invSt, subSet);
@@ -2570,10 +2717,14 @@ package {
                     if (sb0 != null) drawSubButtonBox(sb0, 28, false);
                 }
             }
+
+            // 3. Update Potion Tab auto-sorted virtual list + Multi toggle button + Preview Use(N) hook
+            updatePotionTabUi(invSt);
         }
 
         private function disposeInvState(invSt:Object):void {
             if (invSt == null) return;
+            disposePotionTabState(invSt);
             try {
                 var frm:DisplayObject = invSt.frame as DisplayObject;
                 if (frm != null) {
@@ -2630,6 +2781,1861 @@ package {
             invSt.btnQ = null;
             invSt.btnE = null;
             invSt.subStrip = null;
+            invSt.nativeListArea = null;
+            invSt.tfSearch = null;
+        }
+
+        // =========================================================================
+        // FEATURE 3: Potion Tab Auto-Sort (Fav -> Tonic/Elixir/Potion/Etc -> A-Z)
+        //          + "Multi" Toggle Button Next to "House" & Smart Delayed Use
+        // =========================================================================
+
+        private function getFavStoreClass():Class {
+            if (_favStoreCls != null) return _favStoreCls;
+            var cls:Class = getIconClassCached("liteAssets.draw.FavStore");
+            if (cls == null) cls = getIconClassCached("FavStore");
+            if (cls != null) _favStoreCls = cls;
+            return cls;
+        }
+
+        private function getFavStoreVersion():int {
+            var favCls:Class = getFavStoreClass();
+            if (favCls == null) return -1;
+            try {
+                return int(favCls["version"]);
+            } catch (e:*) {}
+            return -1;
+        }
+
+        private function makeNativeTF(size:int, color:uint, bold:Boolean = false):TextField {
+            try {
+                var rowCls:Class = getIconClassCached("LPFElementInvAQRow");
+                if (rowCls != null) {
+                    var ntf:TextField = rowCls["makeTF"](size, color, bold) as TextField;
+                    if (ntf != null) return ntf;
+                }
+            } catch (e:*) {}
+            var tf:TextField = new TextField();
+            tf.selectable = false;
+            tf.mouseEnabled = false;
+            tf.autoSize = "left";
+            tf.defaultTextFormat = new TextFormat("Arial", size, color, bold);
+            return tf;
+        }
+
+        private function isItemFavorite(itemId:*):Boolean {
+            var favCls:Class = getFavStoreClass();
+            if (favCls == null) return false;
+            try {
+                return Boolean(favCls["has"](itemId));
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function getPotionSortRank(it:Object):int {
+            if (it == null || it.sLink == null) return 3;
+            var lk:String = String(it.sLink).toLowerCase();
+            if (lk == "tonic") return 0;
+            if (lk == "elixir") return 1;
+            if (lk == "potion") return 2;
+            return 3;
+        }
+
+        private function compareInvAllItems(a:Object, b:Object):int {
+            if (_invAllRankMap == null) {
+                _invAllRankMap = {};
+                for (var r:int = 0; r < INV_ALL_SORT_ORDER.length; r++) {
+                    _invAllRankMap[INV_ALL_SORT_ORDER[r]] = r;
+                }
+            }
+            // 1. All Favorites (star) at the very top
+            var fa:Boolean = isItemFavorite(a.ItemID);
+            var fb:Boolean = isItemFavorite(b.ItemID);
+            if (fa != fb) return fa ? -1 : 1;
+
+            // 2. Type order with Weapons (Sword..) first, then Gear, then Misc/Potions, then House
+            var rka:* = _invAllRankMap[a.sType];
+            var rkb:* = _invAllRankMap[b.sType];
+            var ra:int = (rka == null) ? 10000 : int(rka);
+            var rb:int = (rkb == null) ? 10000 : int(rkb);
+            if (ra != rb) return (ra < rb) ? -1 : 1;
+            if (ra == 10000) {
+                var ta:String = String(a.sType);
+                var tb:String = String(b.sType);
+                if (ta != tb) return (ta < tb) ? -1 : 1;
+            }
+
+            // 3. Alphabetical by sName (A-Z), Level desc, ItemID asc
+            var sa:String = (a.sName != null) ? String(a.sName) : "";
+            var sb:String = (b.sName != null) ? String(b.sName) : "";
+            if (sa != sb) return (sa < sb) ? -1 : 1;
+
+            var la:int = int(a.iLvl);
+            var lb:int = int(b.iLvl);
+            if (la != lb) return (la > lb) ? -1 : 1;
+
+            var ia:int = int(a.ItemID);
+            var ib:int = int(b.ItemID);
+            if (ia != ib) return (ia < ib) ? -1 : 1;
+            return 0;
+        }
+
+        private function comparePotionItems(a:Object, b:Object):int {
+            // 1. All Favorites (star) at the very top (Option B), then sorted by category within Fav and non-Fav
+            var fa:Boolean = isItemFavorite(a.ItemID);
+            var fb:Boolean = isItemFavorite(b.ItemID);
+            if (fa != fb) return fa ? -1 : 1;
+
+            // 2. Category rank: Tonic (0) -> Elixir (1) -> Potion (2) -> Etc (3)
+            var ra:int = getPotionSortRank(a);
+            var rb:int = getPotionSortRank(b);
+            if (ra != rb) return (ra < rb) ? -1 : 1;
+
+            // 3. Alphabetical by sName (A-Z)
+            var na:String = (a.sName != null) ? String(a.sName).toLowerCase() : "";
+            var nb:String = (b.sName != null) ? String(b.sName).toLowerCase() : "";
+            if (na != nb) return (na < nb) ? -1 : 1;
+
+            var sa:String = (a.sName != null) ? String(a.sName) : "";
+            var sb:String = (b.sName != null) ? String(b.sName) : "";
+            if (sa != sb) return (sa < sb) ? -1 : 1;
+
+            // 4. Level desc, then ItemID asc (matches LPFFrameInvAQ.compareItems)
+            var la:int = int(a.iLvl);
+            var lb:int = int(b.iLvl);
+            if (la != lb) return (la > lb) ? -1 : 1;
+
+            var ia:int = int(a.ItemID);
+            var ib:int = int(b.ItemID);
+            if (ia != ib) return (ia < ib) ? -1 : 1;
+            return 0;
+        }
+
+        private function potionPoolAllowsItem(tabIdx:int, it:Object):Boolean {
+            if (tabIdx == 0) return true;
+            if (tabIdx == 2 || tabIdx == 4) return false;
+            var isCls:Boolean = false;
+            var isMisc:Boolean = false;
+            var isHouse:Boolean = false;
+            try {
+                var invCatCls:Class = getIconClassCached("InvCat");
+                if (invCatCls != null) {
+                    isCls = Boolean(invCatCls["isClass"](it));
+                    isMisc = !isCls && Boolean(invCatCls["isMisc"](it));
+                    isHouse = Boolean(invCatCls["isHouse"](it));
+                } else {
+                    isCls = (it.sType == "Class");
+                    isMisc = !isCls && (it.sType == "Item" || it.sType == "Note" || it.sType == "Quest Item" || it.sType == "Resource");
+                    isHouse = (int(it.bHouse) == 1);
+                }
+            } catch (e:*) {
+                isMisc = true;
+            }
+            var isBag:Boolean = !isCls && !isMisc && !isHouse;
+            if (tabIdx == 1) return isBag;
+            if (tabIdx == 3) return isMisc;
+            return false;
+        }
+
+        private function enterPotionTab(invSt:Object):void {
+            invSt.potionSubActive = true;
+            invSt.potionSubSet = getVisibleSubSet(invSt);
+            invSt.potionScrollY = 0;
+            invSt.lastPotionViewSig = "";
+            invSt.lastPotionCheckFrame = -999;
+            invSt.lastPotionSearchQ = "";
+            invSt.lastPotionInvLen = -1;
+            invSt.lastPotionFavVer = -1;
+            invSt.multiBtnSig = "";
+        }
+
+        private function exitPotionTab(invSt:Object):void {
+            if (!invSt.potionSubActive && !invSt.multiMode && invSt.multiOrder.length == 0) return;
+            var wasMultiPreview:Boolean = Boolean(invSt.multiPreviewActive);
+            invSt.potionSubActive = false;
+            invSt.potionSubSet = null;
+            invSt.activeSubIdx = 0;
+            invSt.customListMode = "";
+            invSt.multiMode = false;
+            invSt.multiOrder.length = 0;
+            invSt.multiBtnSig = "";
+            invSt.lastPotionViewSig = "";
+            invSt.potionSelItem = null;
+            invSt.multiPreviewActive = false;
+            removePotionDragListeners(invSt);
+            if (invSt.multiBtn != null) {
+                (invSt.multiBtn as Sprite).visible = false;
+            }
+            if (invSt.potionListArea != null) {
+                (invSt.potionListArea as Sprite).visible = false;
+            }
+            if (invSt.nativeListArea != null) {
+                (invSt.nativeListArea as Sprite).visible = true;
+            }
+            if (wasMultiPreview) {
+                hidePreviewPanelForInv(invSt);
+            }
+        }
+
+        private function findInvLayout(invSt:Object):Object {
+            var cur:DisplayObject = invSt.frame as DisplayObject;
+            for (var i:int = 0; i < 6 && cur != null; i++) {
+                if ("previewPanel" in cur && "iSel" in cur) {
+                    return cur;
+                }
+                cur = cur.parent;
+            }
+            return null;
+        }
+
+        private function hidePreviewPanelForInv(invSt:Object):void {
+            try {
+                var lay:Object = findInvLayout(invSt);
+                if (lay != null && lay.previewPanel != null) {
+                    lay.previewPanel.fHide();
+                }
+            } catch (e:*) {}
+        }
+
+        private function ensureMultiButton(invSt:Object):Sprite {
+            var btn:Sprite = invSt.multiBtn as Sprite;
+            var frame:MovieClip = invSt.frame as MovieClip;
+            if (frame == null) return null;
+            if (btn != null && btn.parent == frame) return btn;
+
+            btn = new Sprite();
+            btn.name = "__grimMultiBtn";
+            btn.buttonMode = true;
+            btn.mouseChildren = false;
+            btn.visible = false;
+
+            var tf:TextField = makeNativeTF(11, 0xBBBBBB, false);
+            tf.text = "Multi";
+            btn.addChild(tf);
+
+            _invUiMap[btn] = { kind: "multi", invSt: invSt };
+            btn.addEventListener(MouseEvent.CLICK, onMultiBtnClick, false, 10, false);
+            btn.addEventListener(MouseEvent.ROLL_OVER, onMultiBtnOver, false, 0, false);
+            btn.addEventListener(MouseEvent.ROLL_OUT, onMultiBtnOut, false, 0, false);
+
+            frame.addChild(btn);
+            invSt.multiBtn = btn;
+            invSt.multiBtnTf = tf;
+            return btn;
+        }
+
+        private function syncMultiButton(invSt:Object):void {
+            var btn:Sprite = ensureMultiButton(invSt);
+            if (btn == null) return;
+
+            if (!invSt.potionSubActive) {
+                if (btn.visible) btn.visible = false;
+                return;
+            }
+
+            var tabs:Array = invSt.tabs as Array;
+            var tabClip:Sprite = invSt.tabClip as Sprite;
+            var btnE:Sprite = invSt.btnE as Sprite;
+            if (tabs == null || tabs.length < 5 || tabClip == null) return;
+
+            var tab4:Sprite = tabs[4] as Sprite;
+            if (tab4 == null) return;
+
+            var w4:Number = (tab4.numChildren > 0 && tab4.getChildAt(0) is TextField)
+                ? (int(TextField(tab4.getChildAt(0)).textWidth) + 16)
+                : Math.round(tab4.width);
+
+            var startX:int = Math.round(tabClip.x + tab4.x + w4 + 4);
+            var maxRight:int = (btnE != null) ? Math.round(btnE.x - 4) : 360;
+            var availW:int = maxRight - startX;
+            if (availW < 28) {
+                startX = Math.max(tabClip.x + 2, maxRight - 36);
+                availW = maxRight - startX;
+            }
+
+            var isOn:Boolean = Boolean(invSt.multiMode);
+            var selCount:int = (invSt.multiOrder != null) ? invSt.multiOrder.length : 0;
+            var labelStr:String = (isOn && selCount > 0) ? ("Multi " + selCount) : "Multi";
+            var sig:String = startX + "|" + availW + "|" + (isOn ? "1" : "0") + "|" + labelStr;
+
+            if (!btn.visible) btn.visible = true;
+            if (sig == invSt.multiBtnSig) return;
+            invSt.multiBtnSig = sig;
+
+            var tf:TextField = invSt.multiBtnTf as TextField;
+            tf.scaleX = 1.0;
+            tf.scaleY = 1.0;
+            tf.text = labelStr;
+            var fmt:TextFormat = tf.getTextFormat(0, tf.length);
+            if (fmt != null) {
+                fmt.color = isOn ? 0xFFFFFF : 0xBBBBBB;
+                fmt.bold = isOn;
+                tf.setTextFormat(fmt);
+            } else {
+                tf.textColor = isOn ? 0xFFFFFF : 0xBBBBBB;
+            }
+
+            var desiredW:int = Math.round(tf.textWidth) + 12;
+            var btnW:int = Math.min(availW, Math.max(38, desiredW));
+            if (btnW < 28) btnW = 28;
+            if (tf.textWidth + 6 > btnW && tf.textWidth > 0) {
+                var sc:Number = Math.max(0.76, (btnW - 6) / tf.textWidth);
+                tf.scaleX = sc;
+                tf.scaleY = sc;
+            }
+
+            var btnH:int = 22;
+            btn.x = startX;
+            btn.y = 71;
+
+            var g:Graphics = btn.graphics;
+            g.clear();
+            if (isOn) {
+                g.lineStyle(1, 13145646, 1, true);
+                g.beginFill(4862488);
+                g.drawRoundRect(0, 0, btnW, btnH, 10, 10);
+                g.endFill();
+            } else {
+                INV_GRAD_MTX.createGradientBox(btnW, btnH, Math.PI / 2, 0, 0);
+                g.lineStyle(1, 3815994, 1, true);
+                g.beginGradientFill(GradientType.LINEAR, [1776411, 986895], [1, 1], [0, 255], INV_GRAD_MTX);
+                g.drawRoundRect(0, 0, btnW, btnH, 10, 10);
+                g.endFill();
+            }
+
+            tf.x = Math.round((btnW - tf.width) * 0.5);
+            tf.y = Math.round((btnH - tf.height) * 0.5);
+
+            var frame:MovieClip = invSt.frame as MovieClip;
+            if (frame != null && btn.parent == frame && frame.getChildIndex(btn) < frame.numChildren - 1) {
+                frame.setChildIndex(btn, frame.numChildren - 1);
+            }
+        }
+
+        private function onMultiBtnClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null) return;
+            var invSt:Object = info.invSt;
+            if (invSt == null || !invSt.potionSubActive) return;
+            ev.stopImmediatePropagation();
+
+            try {
+                if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click");
+            } catch (e0:*) {}
+
+            invSt.multiMode = !Boolean(invSt.multiMode);
+            invSt.multiOrder.length = 0;
+            invSt.multiBtnSig = "";
+
+            if (!invSt.multiMode && invSt.multiPreviewActive) {
+                invSt.multiPreviewActive = false;
+                hidePreviewPanelForInv(invSt);
+            } else if (invSt.multiMode) {
+                hidePreviewPanelForInv(invSt);
+            }
+
+            syncMultiButton(invSt);
+            refreshPotionActiveRows(invSt);
+            showMultiBtnTooltip(invSt);
+        }
+
+        private function showMultiBtnTooltip(invSt:Object):void {
+            try {
+                if (_gameRoot != null && _gameRoot.ui != null && _gameRoot.ui.ToolTip != null) {
+                    var txt:String = invSt.multiMode
+                        ? ("Multi-select: ON (" + invSt.multiOrder.length + " selected)")
+                        : "Multi-select potions (use sequentially)";
+                    _gameRoot.ui.ToolTip.openWith({"str": txt});
+                }
+            } catch (e:*) {}
+        }
+
+        private function onMultiBtnOver(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null || info.invSt == null) return;
+            showMultiBtnTooltip(info.invSt);
+        }
+
+        private function onMultiBtnOut(ev:MouseEvent):void {
+            hideTooltip();
+        }
+
+        private function ensurePotionListArea(invSt:Object):Sprite {
+            var area:Sprite = invSt.potionListArea as Sprite;
+            var frame:MovieClip = invSt.frame as MovieClip;
+            if (frame == null) return null;
+            if (area != null && area.parent == frame) return area;
+
+            var listW:int = 334;
+            try {
+                if (("w" in frame) && Number(frame["w"]) > 200) {
+                    listW = int(Number(frame["w"]) - 14 - 50);
+                } else if (invSt.nativeListArea != null && (invSt.nativeListArea as DisplayObject).width > 200) {
+                    listW = Math.round((invSt.nativeListArea as DisplayObject).width);
+                }
+            } catch (eW:*) {}
+            invSt.potionListW = listW;
+            invSt.potionRowW = listW - 12;
+
+            area = new Sprite();
+            area.name = "__grimPotionListArea";
+            area.x = 50;
+            area.y = 100;
+            area.visible = false;
+
+            var bg:Shape = new Shape();
+            var g:Graphics = bg.graphics;
+            g.beginFill(657930);
+            g.drawRoundRect(0, 0, listW, POTION_LIST_H, 8, 8);
+            g.endFill();
+
+            var holder:Sprite = new Sprite();
+            holder.name = "__grimPotionListHolder";
+
+            var border:Shape = new Shape();
+            g = border.graphics;
+            g.lineStyle(1, 2763306, 1, true);
+            g.drawRoundRect(0, 0, listW, POTION_LIST_H, 8, 8);
+
+            var sbTrack:Sprite = new Sprite();
+            sbTrack.name = "__grimPotionSbTrack";
+            sbTrack.x = listW - 10;
+            sbTrack.y = 2;
+            g = sbTrack.graphics;
+            g.beginFill(1710618);
+            g.drawRoundRect(0, 0, 8, POTION_LIST_H - 4, 8, 8);
+            g.endFill();
+
+            var sbThumb:Sprite = new Sprite();
+            sbThumb.name = "__grimPotionSbThumb";
+            sbTrack.addChild(sbThumb);
+
+            _invUiMap[sbTrack] = { kind: "potSbTrack", invSt: invSt };
+            sbTrack.addEventListener(MouseEvent.MOUSE_DOWN, onPotionTrackDown, false, 0, false);
+
+            var tfEmpty:TextField = makeNativeTF(12, 7829367, false);
+            tfEmpty.visible = false;
+
+            area.addChild(bg);
+            area.addChild(holder);
+            area.addChild(border);
+            area.addChild(sbTrack);
+            area.addChild(tfEmpty);
+
+            frame.addChild(area);
+            invSt.potionListArea = area;
+            invSt.potionListHolder = holder;
+            invSt.potionSbTrack = sbTrack;
+            invSt.potionSbThumb = sbThumb;
+            invSt.potionTfEmpty = tfEmpty;
+
+            if (frame.stage != null && invSt.potionWheelStage == null) {
+                invSt.potionWheelStage = frame.stage;
+                frame.stage.addEventListener(MouseEvent.MOUSE_WHEEL, onPotionStageWheel, true, 50, false);
+            }
+            return area;
+        }
+
+        private function buildCustomInvViewAndSig(invSt:Object, mode:String, nativeTab:int, outList:Array):String {
+            var q:String = (invSt.tfSearch != null) ? String(TextField(invSt.tfSearch).text) : "";
+            var qLow:String = q.toLowerCase();
+            var hasQ:Boolean = qLow.length > 0;
+
+            var parts:Array = invSt.tmpSigParts as Array;
+            parts.length = 0;
+            parts.push(mode, String(nativeTab), qLow);
+            try {
+                var myAv:Object = (_gameRoot != null && _gameRoot.world != null) ? _gameRoot.world.myAvatar : null;
+                var items:Array = (myAv != null && myAv.items is Array) ? (myAv.items as Array) : null;
+                var i:int;
+                var it:Object;
+                var nm:String;
+                var favBit:String;
+                if (mode == "potion") {
+                    if (items != null) {
+                        for (i = 0; i < items.length; i++) {
+                            it = items[i];
+                            if (it == null || it.sType != "Item" || !isConsumableItem(it)) continue;
+                            if (!potionPoolAllowsItem(nativeTab, it)) continue;
+                            if (hasQ) {
+                                nm = (it.sName != null) ? String(it.sName).toLowerCase() : "";
+                                if (nm.indexOf(qLow) < 0) continue;
+                            }
+                            outList.push(it);
+                            favBit = isItemFavorite(it.ItemID) ? "1" : "0";
+                            parts.push(int(it.ItemID) + ":" + int(it.iQty) + ":" + int(it.bEquip) + ":" + favBit);
+                        }
+                    }
+                } else if (mode == "all") {
+                    if (items != null) {
+                        for (i = 0; i < items.length; i++) {
+                            it = items[i];
+                            if (it == null) continue;
+                            if (hasQ) {
+                                nm = (it.sName != null) ? String(it.sName).toLowerCase() : "";
+                                if (nm.indexOf(qLow) < 0) continue;
+                            }
+                            outList.push(it);
+                            favBit = isItemFavorite(it.ItemID) ? "1" : "0";
+                            parts.push(int(it.ItemID) + ":" + int(it.iQty) + ":" + int(it.bEquip) + ":" + int(it.bWear) + ":" + favBit);
+                        }
+                    }
+                    var hItems:Array = (myAv != null && myAv.houseitems is Array) ? (myAv.houseitems as Array) : null;
+                    if (hItems != null) {
+                        for (i = 0; i < hItems.length; i++) {
+                            it = hItems[i];
+                            if (it == null) continue;
+                            if (hasQ) {
+                                nm = (it.sName != null) ? String(it.sName).toLowerCase() : "";
+                                if (nm.indexOf(qLow) < 0) continue;
+                            }
+                            outList.push(it);
+                            favBit = isItemFavorite(it.ItemID) ? "1" : "0";
+                            parts.push("H" + int(it.ItemID) + ":" + int(it.iQty) + ":" + int(it.bEquip) + ":" + favBit);
+                        }
+                    }
+                }
+            } catch (e:*) {}
+
+            var sig:String = parts.join("|");
+            parts.length = 0;
+            return sig;
+        }
+
+        private function getMultiOrderIndex(invSt:Object, item:Object):int {
+            if (item == null || invSt.multiOrder == null) return -1;
+            var targetId:int = int(item.ItemID);
+            var arr:Array = invSt.multiOrder as Array;
+            for (var i:int = 0; i < arr.length; i++) {
+                if (arr[i] != null && int(arr[i].ItemID) == targetId) return i;
+            }
+            return -1;
+        }
+
+        private function pruneMultiOrder(invSt:Object):Boolean {
+            var arr:Array = invSt.multiOrder as Array;
+            if (arr == null || arr.length == 0) return false;
+            var view:Array = invSt.potionView as Array;
+            var changed:Boolean = false;
+            for (var i:int = arr.length - 1; i >= 0; i--) {
+                var cur:Object = arr[i];
+                var found:Object = null;
+                if (cur != null && view != null) {
+                    var cid:int = int(cur.ItemID);
+                    for (var j:int = 0; j < view.length; j++) {
+                        if (view[j] != null && int(view[j].ItemID) == cid && int(view[j].iQty) > 0) {
+                            found = view[j];
+                            break;
+                        }
+                    }
+                }
+                if (found == null) {
+                    arr.splice(i, 1);
+                    changed = true;
+                } else {
+                    arr[i] = found;
+                }
+            }
+            return changed;
+        }
+
+        private function acquirePotionRow(invSt:Object):Sprite {
+            var pool:Array = invSt.potionRowPool as Array;
+            if (pool.length > 0) {
+                return pool.pop() as Sprite;
+            }
+            var rowCls:Class = getIconClassCached("LPFElementInvAQRow");
+            if (rowCls == null) return null;
+            var row:Sprite = new rowCls() as Sprite;
+            if (row == null) return null;
+            _invUiMap[row] = { kind: "potRow", invSt: invSt };
+            row.addEventListener(MouseEvent.CLICK, onPotionRowClick, false, 0, false);
+            row.addEventListener(MouseEvent.ROLL_OVER, onPotionRowOver, false, 0, false);
+            row.addEventListener(MouseEvent.ROLL_OUT, onPotionRowOut, false, 0, false);
+            return row;
+        }
+
+        private function releasePotionRow(invSt:Object, row:Sprite):void {
+            if (row == null) return;
+            try { row["setHover"](false); } catch (eH:*) {}
+            syncRowOrderBadge(row, -1);
+            if (row.parent != null) row.parent.removeChild(row);
+            var pool:Array = invSt.potionRowPool as Array;
+            if (pool.length < POTION_POOL_MAX) {
+                pool.push(row);
+            } else {
+                destroyPotionRow(row);
+            }
+        }
+
+        private function destroyPotionRow(row:Sprite):void {
+            if (row == null) return;
+            try {
+                row.removeEventListener(MouseEvent.CLICK, onPotionRowClick);
+                row.removeEventListener(MouseEvent.ROLL_OVER, onPotionRowOver);
+                row.removeEventListener(MouseEvent.ROLL_OUT, onPotionRowOut);
+            } catch (eEv:*) {}
+            delete _invUiMap[row];
+            delete _rowIconState[row];
+            var badge:Sprite = _rowBadgeByRow[row] as Sprite;
+            if (badge != null) {
+                if (badge.parent != null) badge.parent.removeChild(badge);
+                delete _rowBadgeByRow[row];
+            }
+            try { row["destroy"](); } catch (eD:*) {}
+            if (row.parent != null) row.parent.removeChild(row);
+        }
+
+        private function syncRowOrderBadge(row:Sprite, orderIdx:int):void {
+            if (row == null) return;
+            var badge:Sprite = _rowBadgeByRow[row] as Sprite;
+            if (orderIdx < 0) {
+                if (badge != null && badge.visible) badge.visible = false;
+                return;
+            }
+            if (badge == null) {
+                badge = new Sprite();
+                badge.name = "__grimOrderBadge";
+                badge.mouseEnabled = false;
+                badge.mouseChildren = false;
+                var tf:TextField = makeNativeTF(9, 0x16120A, true);
+                tf.name = "tNum";
+                badge.addChild(tf);
+                row.addChild(badge);
+                _rowBadgeByRow[row] = badge;
+            } else if (badge.parent != row) {
+                row.addChild(badge);
+            }
+            badge.visible = true;
+            var numStr:String = String(orderIdx + 1);
+            var numTf:TextField = badge.getChildAt(0) as TextField;
+            if (numTf != null && numTf.text != numStr) {
+                numTf.text = numStr;
+                var bw:int = (numStr.length > 1) ? 16 : 13;
+                var bh:int = 13;
+                var g:Graphics = badge.graphics;
+                g.clear();
+                g.lineStyle(1, 0x2A1C06, 1, true);
+                g.beginFill(0xE6B83A, 1.0);
+                g.drawRoundRect(0, 0, bw, bh, 6, 6);
+                g.endFill();
+                numTf.x = Math.round((bw - numTf.width) * 0.5);
+                numTf.y = Math.round((bh - numTf.height) * 0.5);
+            }
+            badge.x = 22;
+            badge.y = 15;
+            if (row.getChildIndex(badge) < row.numChildren - 1) {
+                row.setChildIndex(badge, row.numChildren - 1);
+            }
+        }
+
+        private function bindPotionRow(invSt:Object, row:Sprite, item:Object):void {
+            var isSel:Boolean;
+            var orderIdx:int = -1;
+            if (invSt.multiMode) {
+                orderIdx = getMultiOrderIndex(invSt, item);
+                isSel = (orderIdx >= 0);
+            } else {
+                isSel = (item === invSt.potionSelItem);
+            }
+            var isEq:Boolean = (item != null && (int(item.bEquip) == 1 || int(item.bWear) == 1));
+            row["rowW"] = invSt.potionRowW;
+            row["bind"](item, _gameRoot as MovieClip, isSel, isEq);
+            syncConsumableIconOnRow(row);
+            syncRowOrderBadge(row, orderIdx);
+        }
+
+        private function layoutPotionRows(invSt:Object, forceRebind:Boolean):void {
+            var holder:Sprite = invSt.potionListHolder as Sprite;
+            if (holder == null) return;
+            var view:Array = invSt.potionView as Array;
+            var count:int = (view != null) ? view.length : 0;
+            var listW:int = int(invSt.potionListW);
+            var desiredRowW:int = (count * POTION_ROW_H > POTION_LIST_H) ? (listW - 12) : (listW - 2);
+            if (desiredRowW != invSt.potionRowW) {
+                invSt.potionRowW = desiredRowW;
+                forceRebind = true;
+            }
+
+            var maxScroll:int = count * POTION_ROW_H - POTION_LIST_H;
+            if (maxScroll < 0) maxScroll = 0;
+            if (invSt.potionScrollY > maxScroll) invSt.potionScrollY = maxScroll;
+            if (invSt.potionScrollY < 0) invSt.potionScrollY = 0;
+
+            var sr:Rectangle = invSt.potionScrollRect as Rectangle;
+            sr.x = 0;
+            sr.y = invSt.potionScrollY;
+            sr.width = invSt.potionRowW;
+            sr.height = POTION_LIST_H;
+            holder.scrollRect = sr;
+
+            var firstIdx:int = int(invSt.potionScrollY / POTION_ROW_H);
+            var lastIdx:int = int((invSt.potionScrollY + POTION_LIST_H - 1) / POTION_ROW_H);
+            if (lastIdx > count - 1) lastIdx = count - 1;
+
+            var activeRows:Object = invSt.potionActiveRows;
+            var toRelease:Array = invSt.tmpRelKeys as Array;
+            toRelease.length = 0;
+            for (var key:String in activeRows) {
+                var idx:int = int(key);
+                if (idx < firstIdx || idx > lastIdx || count == 0) {
+                    toRelease.push(idx);
+                }
+            }
+            for (var r:int = 0; r < toRelease.length; r++) {
+                var relIdx:int = int(toRelease[r]);
+                releasePotionRow(invSt, activeRows[relIdx] as Sprite);
+                delete activeRows[relIdx];
+            }
+            toRelease.length = 0;
+
+            for (var i:int = firstIdx; i <= lastIdx; i++) {
+                var it:Object = view[i];
+                var row:Sprite = activeRows[i] as Sprite;
+                if (row == null) {
+                    row = acquirePotionRow(invSt);
+                    if (row == null) continue;
+                    activeRows[i] = row;
+                    bindPotionRow(invSt, row, it);
+                    row.x = 0;
+                    row.y = i * POTION_ROW_H;
+                    holder.addChild(row);
+                } else if (forceRebind || row["item"] !== it) {
+                    bindPotionRow(invSt, row, it);
+                    row.y = i * POTION_ROW_H;
+                }
+            }
+
+            var tfEmpty:TextField = invSt.potionTfEmpty as TextField;
+            if (tfEmpty != null) {
+                if (count == 0) {
+                    var q:String = (invSt.tfSearch != null) ? String(TextField(invSt.tfSearch).text) : "";
+                    tfEmpty.text = (q.length > 0) ? ("No results for \"" + q + "\"") : "No items";
+                    tfEmpty.x = Math.round((listW - tfEmpty.width) * 0.5);
+                    tfEmpty.y = Math.round((POTION_LIST_H - tfEmpty.height) * 0.5);
+                    tfEmpty.visible = true;
+                } else {
+                    tfEmpty.visible = false;
+                }
+            }
+
+            updatePotionScrollbar(invSt);
+        }
+
+        private function refreshPotionActiveRows(invSt:Object):void {
+            var activeRows:Object = invSt.potionActiveRows;
+            if (activeRows == null) return;
+            for (var key:String in activeRows) {
+                var row:Sprite = activeRows[key] as Sprite;
+                if (row != null && row["item"] != null) {
+                    bindPotionRow(invSt, row, row["item"]);
+                }
+            }
+        }
+
+        private function updatePotionScrollbar(invSt:Object):void {
+            var sbTrack:Sprite = invSt.potionSbTrack as Sprite;
+            var sbThumb:Sprite = invSt.potionSbThumb as Sprite;
+            if (sbTrack == null || sbThumb == null) return;
+            var totalH:int = invSt.potionView.length * POTION_ROW_H;
+            if (totalH <= POTION_LIST_H) {
+                sbTrack.visible = false;
+                return;
+            }
+            sbTrack.visible = true;
+            var trackH:int = POTION_LIST_H - 4;
+            var thumbH:int = int(POTION_LIST_H * POTION_LIST_H / totalH);
+            if (thumbH < 24) thumbH = 24;
+            if (thumbH > trackH) thumbH = trackH;
+            if (thumbH != invSt.potionThumbH) {
+                invSt.potionThumbH = thumbH;
+                INV_GRAD_MTX.createGradientBox(8, thumbH, 0, 0, 0);
+                var g:Graphics = sbThumb.graphics;
+                g.clear();
+                g.lineStyle(1, 13145646, 1, true);
+                g.beginGradientFill(GradientType.LINEAR, [8912896, 14155776, 8912896], [1, 1, 1], [0, 127, 255], INV_GRAD_MTX);
+                g.drawRoundRect(0, 0, 8, thumbH, 8, 8);
+                g.endFill();
+            }
+            sbThumb.y = int((trackH - thumbH) * invSt.potionScrollY / (totalH - POTION_LIST_H));
+        }
+
+        private function onPotionStageWheel(ev:MouseEvent):void {
+            if (_invFrameList.length == 0) return;
+            var invSt:Object = _invFrameList[_invFrameList.length - 1];
+            if (invSt == null || invSt.customListMode == "") return;
+            var area:Sprite = invSt.potionListArea as Sprite;
+            if (area == null || !area.visible || area.stage == null) return;
+            if (!area.hitTestPoint(ev.stageX, ev.stageY, true)) return;
+            ev.stopImmediatePropagation();
+            if (invSt.potionView.length * POTION_ROW_H <= POTION_LIST_H) return;
+            invSt.potionScrollY -= ev.delta * (POTION_ROW_H / 3);
+            layoutPotionRows(invSt, false);
+        }
+
+        private function onPotionTrackDown(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null || info.invSt == null) return;
+            var invSt:Object = info.invSt;
+            var sbTrack:Sprite = invSt.potionSbTrack as Sprite;
+            var sbThumb:Sprite = invSt.potionSbThumb as Sprite;
+            if (sbTrack == null || sbThumb == null) return;
+
+            if (ev.target == sbThumb) {
+                removePotionDragListeners(invSt);
+                invSt.potionDragOff = sbTrack.mouseY - sbThumb.y;
+                var stg:Stage = getActiveStage();
+                if (stg != null) {
+                    invSt.potionDragStage = stg;
+                    stg.addEventListener(MouseEvent.MOUSE_MOVE, onPotionDragMove, false, 0, false);
+                    stg.addEventListener(MouseEvent.MOUSE_UP, onPotionDragUp, false, 0, false);
+                }
+            } else {
+                invSt.potionScrollY += (sbTrack.mouseY < sbThumb.y) ? -POTION_LIST_H : POTION_LIST_H;
+                layoutPotionRows(invSt, false);
+            }
+        }
+
+        private function onPotionDragMove(ev:MouseEvent):void {
+            if (_invFrameList.length == 0) return;
+            var invSt:Object = _invFrameList[_invFrameList.length - 1];
+            if (invSt == null || invSt.customListMode == "" || invSt.potionDragStage == null) return;
+            var sbTrack:Sprite = invSt.potionSbTrack as Sprite;
+            if (sbTrack == null) return;
+            var availTrack:Number = (POTION_LIST_H - 4) - invSt.potionThumbH;
+            var maxScroll:int = invSt.potionView.length * POTION_ROW_H - POTION_LIST_H;
+            if (availTrack <= 0 || maxScroll <= 0) return;
+            var pos:Number = sbTrack.mouseY - invSt.potionDragOff;
+            if (pos < 0) pos = 0;
+            else if (pos > availTrack) pos = availTrack;
+            invSt.potionScrollY = int((pos / availTrack) * maxScroll);
+            layoutPotionRows(invSt, false);
+            ev.updateAfterEvent();
+        }
+
+        private function onPotionDragUp(ev:MouseEvent):void {
+            for (var i:int = 0; i < _invFrameList.length; i++) {
+                removePotionDragListeners(_invFrameList[i]);
+            }
+        }
+
+        private function removePotionDragListeners(invSt:Object):void {
+            if (invSt == null || invSt.potionDragStage == null) return;
+            try {
+                invSt.potionDragStage.removeEventListener(MouseEvent.MOUSE_MOVE, onPotionDragMove);
+                invSt.potionDragStage.removeEventListener(MouseEvent.MOUSE_UP, onPotionDragUp);
+            } catch (e:*) {}
+            invSt.potionDragStage = null;
+        }
+
+        private function onPotionRowOver(ev:MouseEvent):void {
+            var row:Sprite = ev.currentTarget as Sprite;
+            if (row != null) {
+                try { row["setHover"](true); } catch (e:*) {}
+            }
+        }
+
+        private function onPotionRowOut(ev:MouseEvent):void {
+            var row:Sprite = ev.currentTarget as Sprite;
+            if (row != null) {
+                try { row["setHover"](false); } catch (e:*) {}
+            }
+        }
+
+        private function togglePotionMultiItem(invSt:Object, item:Object):void {
+            if (invSt == null || item == null) return;
+            try {
+                if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click");
+            } catch (eSnd:*) {}
+
+            var arr:Array = invSt.multiOrder as Array;
+            var existingIdx:int = getMultiOrderIndex(invSt, item);
+            if (existingIdx >= 0) {
+                arr.splice(existingIdx, 1);
+            } else {
+                arr.push(item);
+            }
+
+            invSt.multiBtnSig = "";
+            syncMultiButton(invSt);
+            refreshPotionActiveRows(invSt);
+
+            if (arr.length > 0) {
+                var latest:Object = arr[arr.length - 1];
+                invSt.potionSelItem = latest;
+                try {
+                    invSt.frame["update"]({ "eventType": "listItemASel", "fData": latest });
+                } catch (eUpd2:*) {}
+                syncMultiPreviewButtons(invSt);
+            } else {
+                invSt.potionSelItem = null;
+                invSt.multiPreviewActive = false;
+                hidePreviewPanelForInv(invSt);
+            }
+        }
+
+        private function onPotionRowClick(ev:MouseEvent):void {
+            var row:Sprite = ev.currentTarget as Sprite;
+            var info:Object = (row != null) ? _invUiMap[row] : null;
+            if (info == null || info.invSt == null) return;
+            var invSt:Object = info.invSt;
+            var item:Object = row["item"];
+            if (item == null || _gameRoot == null) return;
+            try {
+                if (Boolean(_gameRoot.isGreedyModalInStack())) return;
+            } catch (eM:*) {}
+
+            ev.stopPropagation();
+
+            if (!invSt.multiMode) {
+                invSt.potionSelItem = item;
+                refreshPotionActiveRows(invSt);
+                try {
+                    invSt.frame["update"]({ "eventType": "listItemASel", "fData": item });
+                } catch (eUpd:*) {}
+                return;
+            }
+
+            // Multi-select mode ON: toggle item in ordered click list
+            togglePotionMultiItem(invSt, item);
+        }
+
+        private function syncMultiPreviewButtons(invSt:Object):void {
+            var inMulti:Boolean = Boolean(invSt.potionSubActive && invSt.multiMode);
+            var selCount:int = (inMulti && invSt.multiOrder != null) ? invSt.multiOrder.length : 0;
+            if (!inMulti && !invSt.multiPreviewActive) return;
+
+            var lay:Object = findInvLayout(invSt);
+            if (lay == null || lay.previewPanel == null) return;
+            var prevPanel:DisplayObjectContainer = lay.previewPanel as DisplayObjectContainer;
+            if (prevPanel == null || !prevPanel.visible) return;
+
+            var btn1:MovieClip = null;
+            var btn2:MovieClip = null;
+            try {
+                var frList:Array = lay.previewPanel.frames as Array;
+                if (frList != null) {
+                    for (var fi:int = 0; fi < frList.length; fi++) {
+                        var fe:Object = frList[fi];
+                        if (fe == null || !(fe.mc is MovieClip)) continue;
+                        var ets:Array = fe.eventTypes as Array;
+                        if (ets != null) {
+                            if (ets.indexOf("previewButton1Update") >= 0) btn1 = fe.mc as MovieClip;
+                            else if (ets.indexOf("previewButton2Update") >= 0) btn2 = fe.mc as MovieClip;
+                        }
+                    }
+                }
+            } catch (eFr:*) {}
+            if (btn1 == null && btn2 == null) {
+                var maxY:Number = -1;
+                var n:int = prevPanel.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var ch0:DisplayObject = prevPanel.getChildAt(i);
+                    if (ch0 != null && getQualifiedClassName(ch0) == "LPFFrameGenericButton") {
+                        if (ch0.y > maxY) maxY = ch0.y;
+                    }
+                }
+                if (maxY < 0) return;
+                for (var j:int = 0; j < n; j++) {
+                    var ch:DisplayObject = prevPanel.getChildAt(j);
+                    if (ch != null && getQualifiedClassName(ch) == "LPFFrameGenericButton") {
+                        var mc:MovieClip = ch as MovieClip;
+                        if (mc != null && Math.abs(mc.y - maxY) <= 12) {
+                            if (mc.x < 120) btn1 = mc;
+                            else btn2 = mc;
+                        }
+                    }
+                }
+            }
+
+            if (inMulti) {
+                invSt.multiPreviewActive = true;
+                // Hide Consume button (btn1) in Multi mode
+                if (btn1 != null && btn1.visible) {
+                    btn1.visible = false;
+                }
+                if (btn2 != null) {
+                    if (selCount > 0) {
+                        if (_invUiMap[btn2] == null) {
+                            _invUiMap[btn2] = { kind: "multiUseBtn", invSt: invSt };
+                            btn2.addEventListener(MouseEvent.CLICK, onMultiUseBtnClick, false, 100, false);
+                            invSt.hookedPreviewBtns.push(btn2);
+                        }
+                        var wantLabel:String = "Use (" + selCount + ")";
+                        try {
+                            if (btn2["t1"] != null && btn2["t1"].text != "") btn2["t1"].text = "";
+                            if (btn2["t2"] != null && btn2["t2"].text != wantLabel) btn2["t2"].text = wantLabel;
+                            if (btn2["btn1"] != null && btn2["btn1"].visible) btn2["btn1"].visible = false;
+                            if (btn2["btn2"] != null && !btn2["btn2"].visible) btn2["btn2"].visible = true;
+                            btn2.visible = true;
+                            btn2.mouseEnabled = true;
+                            btn2.mouseChildren = true;
+                        } catch (eB2:*) {}
+                    } else if (btn2.visible) {
+                        // Multi mode ON with 0 selected (browsing with arrows): hide action button until Space/Click selects one
+                        btn2.visible = false;
+                    }
+                }
+            } else {
+                invSt.multiPreviewActive = false;
+            }
+        }
+
+        private function onMultiUseBtnClick(ev:MouseEvent):void {
+            var info:Object = _invUiMap[ev.currentTarget];
+            if (info == null || info.invSt == null) return;
+            var invSt:Object = info.invSt;
+            if (!invSt.potionSubActive || !invSt.multiMode || invSt.multiOrder == null || invSt.multiOrder.length == 0) {
+                return; // Let AQW's native handler run normally
+            }
+
+            ev.stopImmediatePropagation();
+            try {
+                if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click");
+            } catch (eS:*) {}
+
+            startMultiPotionUse(invSt.multiOrder as Array);
+
+            invSt.multiOrder.length = 0;
+            invSt.potionSelItem = null;
+            invSt.multiPreviewActive = false;
+            invSt.multiBtnSig = "";
+            syncMultiButton(invSt);
+            refreshPotionActiveRows(invSt);
+            hidePreviewPanelForInv(invSt);
+        }
+
+        private function updatePotionTabUi(invSt:Object):void {
+            syncMultiButton(invSt);
+
+            var nativeTab:int = detectNativeTabIdx(invSt);
+            var wantMode:String = "";
+            if (invSt.potionSubActive) {
+                wantMode = "potion";
+            } else if (nativeTab == 0 && !invSt.classFilterActive && !invSt.armorFromAll && int(invSt.activeSubIdx) == 0) {
+                wantMode = "all";
+            }
+
+            if (wantMode != invSt.customListMode) {
+                invSt.customListMode = wantMode;
+                invSt.potionScrollY = 0;
+                invSt.lastPotionViewSig = "";
+                invSt.lastPotionCheckFrame = -999;
+                invSt.lastPotionSearchQ = "";
+                invSt.lastPotionInvLen = -1;
+                invSt.lastPotionFavVer = -1;
+            }
+
+            if (wantMode == "") {
+                if (invSt.potionListArea != null && (invSt.potionListArea as Sprite).visible) {
+                    (invSt.potionListArea as Sprite).visible = false;
+                }
+                if (invSt.nativeListArea != null && !(invSt.nativeListArea as Sprite).visible) {
+                    (invSt.nativeListArea as Sprite).visible = true;
+                }
+                return;
+            }
+
+            var area:Sprite = ensurePotionListArea(invSt);
+            if (area == null) return;
+            if (invSt.nativeListArea != null && (invSt.nativeListArea as Sprite).visible) {
+                (invSt.nativeListArea as Sprite).visible = false;
+            }
+            if (!area.visible) {
+                area.visible = true;
+            }
+
+            // Sync single-select highlight with layout.iSel / layout.eSel when Multi is OFF
+            if (!invSt.multiMode) {
+                try {
+                    var lay:Object = findInvLayout(invSt);
+                    var curSel:Object = (lay != null) ? ((lay.iSel != null) ? lay.iSel : lay.eSel) : null;
+                    if (curSel !== invSt.potionSelItem) {
+                        invSt.potionSelItem = curSel;
+                        refreshPotionActiveRows(invSt);
+                    }
+                } catch (eSel:*) {}
+            }
+
+            var curQ:String = (invSt.tfSearch != null) ? String(TextField(invSt.tfSearch).text) : "";
+            var curInvLen:int = -1;
+            try {
+                if (_gameRoot != null && _gameRoot.world != null && _gameRoot.world.myAvatar != null) {
+                    var av:Object = _gameRoot.world.myAvatar;
+                    var iLen:int = (av.items is Array) ? (av.items as Array).length : 0;
+                    var hLen:int = (wantMode == "all" && av.houseitems is Array) ? (av.houseitems as Array).length : 0;
+                    curInvLen = iLen * 10000 + hLen;
+                }
+            } catch (eLen:*) {}
+
+            var curFavVer:int = getFavStoreVersion();
+            var checkInterval:int = (wantMode == "all") ? 15 : 6;
+            var needCheck:Boolean = (invSt.lastPotionViewSig == "")
+                || (curQ != invSt.lastPotionSearchQ)
+                || (curInvLen != invSt.lastPotionInvLen)
+                || (curFavVer != invSt.lastPotionFavVer)
+                || ((_frameCounter - int(invSt.lastPotionCheckFrame)) >= checkInterval);
+
+            if (needCheck) {
+                invSt.lastPotionCheckFrame = _frameCounter;
+                invSt.lastPotionSearchQ = curQ;
+                invSt.lastPotionInvLen = curInvLen;
+                invSt.lastPotionFavVer = curFavVer;
+
+                var tmpView:Array = invSt.tmpPotionView as Array;
+                tmpView.length = 0;
+                var sig:String = buildCustomInvViewAndSig(invSt, wantMode, nativeTab, tmpView);
+                if (sig != invSt.lastPotionViewSig) {
+                    invSt.lastPotionViewSig = sig;
+                    tmpView.sort(wantMode == "potion" ? comparePotionItems : compareInvAllItems);
+                    var liveView:Array = invSt.potionView as Array;
+                    liveView.length = 0;
+                    for (var vi:int = 0; vi < tmpView.length; vi++) {
+                        liveView.push(tmpView[vi]);
+                    }
+                    tmpView.length = 0;
+                    if (wantMode == "potion" && pruneMultiOrder(invSt)) {
+                        invSt.multiBtnSig = "";
+                        syncMultiButton(invSt);
+                        if (invSt.multiMode && invSt.multiOrder.length == 0) {
+                            invSt.multiPreviewActive = false;
+                            hidePreviewPanelForInv(invSt);
+                        }
+                    }
+                    layoutPotionRows(invSt, true);
+                } else {
+                    tmpView.length = 0;
+                }
+            }
+
+            if (wantMode == "potion") {
+                syncMultiPreviewButtons(invSt);
+            }
+        }
+
+        private function disposePotionTabState(invSt:Object):void {
+            if (invSt == null) return;
+            removePotionDragListeners(invSt);
+            try {
+                if (invSt.potionWheelStage != null) {
+                    invSt.potionWheelStage.removeEventListener(MouseEvent.MOUSE_WHEEL, onPotionStageWheel, true);
+                    invSt.potionWheelStage = null;
+                }
+            } catch (eW:*) {}
+            try {
+                if (invSt.multiBtn != null) {
+                    var mb:Sprite = invSt.multiBtn as Sprite;
+                    mb.removeEventListener(MouseEvent.CLICK, onMultiBtnClick);
+                    mb.removeEventListener(MouseEvent.ROLL_OVER, onMultiBtnOver);
+                    mb.removeEventListener(MouseEvent.ROLL_OUT, onMultiBtnOut);
+                    delete _invUiMap[mb];
+                    if (mb.parent != null) mb.parent.removeChild(mb);
+                    invSt.multiBtn = null;
+                    invSt.multiBtnTf = null;
+                }
+            } catch (eM:*) {}
+            try {
+                if (invSt.potionSbTrack != null) {
+                    (invSt.potionSbTrack as Sprite).removeEventListener(MouseEvent.MOUSE_DOWN, onPotionTrackDown);
+                    delete _invUiMap[invSt.potionSbTrack];
+                }
+            } catch (eSb:*) {}
+            try {
+                var act:Object = invSt.potionActiveRows;
+                if (act != null) {
+                    for (var k:String in act) {
+                        destroyPotionRow(act[k] as Sprite);
+                    }
+                    invSt.potionActiveRows = {};
+                }
+                var pool:Array = invSt.potionRowPool as Array;
+                if (pool != null) {
+                    for (var p:int = 0; p < pool.length; p++) {
+                        destroyPotionRow(pool[p] as Sprite);
+                    }
+                    pool.length = 0;
+                }
+            } catch (eR:*) {}
+            try {
+                if (invSt.potionListArea != null) {
+                    var la:Sprite = invSt.potionListArea as Sprite;
+                    if (la.parent != null) la.parent.removeChild(la);
+                    invSt.potionListArea = null;
+                }
+                if (invSt.nativeListArea != null) {
+                    (invSt.nativeListArea as Sprite).visible = true;
+                }
+            } catch (eA:*) {}
+            try {
+                var pb:Array = invSt.hookedPreviewBtns as Array;
+                if (pb != null) {
+                    for (var b:int = 0; b < pb.length; b++) {
+                        var btn:Sprite = pb[b] as Sprite;
+                        if (btn != null) {
+                            btn.removeEventListener(MouseEvent.CLICK, onMultiUseBtnClick);
+                            delete _invUiMap[btn];
+                        }
+                    }
+                    pb.length = 0;
+                }
+            } catch (ePb:*) {}
+            if (invSt.multiOrder != null) invSt.multiOrder.length = 0;
+            if (invSt.potionView != null) invSt.potionView.length = 0;
+            if (invSt.tmpPotionView != null) invSt.tmpPotionView.length = 0;
+            if (invSt.tmpRelKeys != null) invSt.tmpRelKeys.length = 0;
+            if (invSt.tmpSigParts != null) invSt.tmpSigParts.length = 0;
+            invSt.potionSubActive = false;
+            invSt.potionSubSet = null;
+            invSt.activeSubIdx = 0;
+            invSt.customListMode = "";
+            invSt.multiMode = false;
+            invSt.potionListHolder = null;
+            invSt.potionSbTrack = null;
+            invSt.potionSbThumb = null;
+            invSt.potionTfEmpty = null;
+            invSt.potionSelItem = null;
+            invSt.multiPreviewActive = false;
+        }
+
+        // --- Decoupled Smart Delayed Multi-Use Queue (runs safely even after Inventory closes) ---
+
+        private function clearMultiPotionQueue():void {
+            _multiQueue.length = 0;
+            _multiNextAt = 0;
+            _multiQueueRoom = -1;
+            _multiWaitLockdown = false;
+            _multiLockdownStartAt = 0;
+        }
+
+        private function startMultiPotionUse(selectedItems:Array):void {
+            clearMultiPotionQueue();
+            if (selectedItems == null || selectedItems.length == 0 || _gameRoot == null || _gameRoot.world == null) return;
+
+            try {
+                _multiQueueRoom = int(_gameRoot.world.curRoom);
+            } catch (eR:*) {
+                _multiQueueRoom = -1;
+            }
+
+            for (var i:int = 0; i < selectedItems.length; i++) {
+                var it:Object = selectedItems[i];
+                if (it == null) continue;
+                var lk:String = (it.sLink != null) ? String(it.sLink).toLowerCase() : "";
+                // Smart mode (Option B): Tonic & Elixir -> direct Use (serverUseItem), Potion & Scroll -> Equip to Slot 6
+                var act:String = (lk == "tonic" || lk == "elixir") ? "use" : "equip";
+                _multiQueue.push({
+                    itemId: int(it.ItemID),
+                    action: act
+                });
+            }
+
+            _multiNextAt = 0;
+            _multiWaitLockdown = false;
+            if (_multiQueue.length > 0) {
+                tickMultiPotionQueue();
+            }
+        }
+
+        private function findLiveAvatarItemById(itemId:int):Object {
+            try {
+                var arr:Array = _gameRoot.world.myAvatar.items as Array;
+                if (arr == null) return null;
+                for (var i:int = 0; i < arr.length; i++) {
+                    var it:Object = arr[i];
+                    if (it != null && int(it.ItemID) == itemId) return it;
+                }
+            } catch (e:*) {}
+            return null;
+        }
+
+        private function tickMultiPotionQueue():void {
+            if (_multiQueue.length == 0) return;
+            if (_gameRoot == null || _gameRoot.world == null || _gameRoot.world.myAvatar == null || _gameRoot.sfc == null) {
+                clearMultiPotionQueue();
+                return;
+            }
+
+            var world:Object = _gameRoot.world;
+            try {
+                // Cancel safely if player changed rooms or died
+                if (_multiQueueRoom >= 0 && int(world.curRoom) != _multiQueueRoom) {
+                    clearMultiPotionQueue();
+                    return;
+                }
+                var dl:Object = world.myAvatar.dataLeaf;
+                if (dl != null && ("intState" in dl) && int(dl.intState) == 0) {
+                    clearMultiPotionQueue();
+                    return;
+                }
+            } catch (eGuard:*) {}
+
+            var now:int = getTimer();
+            if (_multiWaitLockdown) {
+                var locked:Boolean = false;
+                try { locked = Boolean(world.lockdownPots); } catch (eLk:*) {}
+                if (locked && (now - _multiLockdownStartAt) < MULTI_LOCKDOWN_MAX_MS) {
+                    return;
+                }
+                _multiWaitLockdown = false;
+            }
+            if (now < _multiNextAt) return;
+
+            var entry:Object = _multiQueue.shift();
+            if (entry == null) return;
+
+            var liveItem:Object = findLiveAvatarItemById(int(entry.itemId));
+            if (liveItem == null || int(liveItem.iQty) <= 0) {
+                // Item no longer owned or quantity depleted; proceed immediately to next item
+                _multiNextAt = now + 50;
+                return;
+            }
+
+            var didAct:Boolean = false;
+            if (entry.action == "use") {
+                try {
+                    world.sendUseItemRequest(liveItem);
+                    if (_gameRoot.mixer != null) _gameRoot.mixer.playSound("Good");
+                    didAct = true;
+                } catch (eUse:*) {}
+                if (_multiQueue.length > 0) {
+                    _multiNextAt = now + (didAct ? MULTI_USE_DELAY_MS : 100);
+                }
+            } else {
+                // Equip Potion / Scroll to Slot 6 (skip safely if already equipped so we never accidentally unequip)
+                if (int(liveItem.bEquip) != 1) {
+                    try {
+                        _gameRoot.toggleItemEquip(liveItem);
+                        didAct = true;
+                    } catch (eEq:*) {}
+                }
+                if (_multiQueue.length > 0) {
+                    var nextEntry:Object = _multiQueue[0];
+                    var nextIsEquip:Boolean = (nextEntry != null && nextEntry.action == "equip");
+                    if (didAct) {
+                        _multiNextAt = now + (nextIsEquip ? MULTI_EQUIP_TO_EQUIP_MS : MULTI_EQUIP_DELAY_MS);
+                        _multiWaitLockdown = true;
+                        _multiLockdownStartAt = now;
+                    } else {
+                        _multiNextAt = now + 80;
+                    }
+                }
+            }
+        }
+
+        // =========================================================================
+        // FEATURE 4: Safe Arrow & Space Keyboard Navigation (Blocks Character Walk)
+        // =========================================================================
+
+        private function syncKbNavHooks():void {
+            if (_scanListFrames.length == 0) {
+                if (_kbStage != null) cleanupKbNavHooks();
+                return;
+            }
+            // If armed frame was closed or detached, disarm cleanly
+            if (_kbArmedFrame != null && (_kbArmedFrame.stage == null || _scanListFrames.indexOf(_kbArmedFrame) < 0)) {
+                clearKbHover();
+                _kbArmedFrame = null;
+                _kbCursorItem = null;
+                _kbCursorRowY = -1;
+            }
+            var stg:Stage = getActiveStage();
+            if (stg == null || stg == _kbStage) return;
+            cleanupKbNavHooks();
+            _kbStage = stg;
+            stg.addEventListener(KeyboardEvent.KEY_DOWN, onKbStageKeyDown, true, 200, false);
+            stg.addEventListener(KeyboardEvent.KEY_DOWN, onKbStageKeyDown, false, 200, false);
+            stg.addEventListener(KeyboardEvent.KEY_UP, onKbStageKeyUp, true, 200, false);
+            stg.addEventListener(KeyboardEvent.KEY_UP, onKbStageKeyUp, false, 200, false);
+            stg.addEventListener(MouseEvent.MOUSE_DOWN, onKbStageMouseDown, true, 10, false);
+        }
+
+        private function cleanupKbNavHooks():void {
+            clearKbHover();
+            if (_kbStage != null) {
+                try {
+                    _kbStage.removeEventListener(KeyboardEvent.KEY_DOWN, onKbStageKeyDown, true);
+                    _kbStage.removeEventListener(KeyboardEvent.KEY_DOWN, onKbStageKeyDown, false);
+                    _kbStage.removeEventListener(KeyboardEvent.KEY_UP, onKbStageKeyUp, true);
+                    _kbStage.removeEventListener(KeyboardEvent.KEY_UP, onKbStageKeyUp, false);
+                    _kbStage.removeEventListener(MouseEvent.MOUSE_DOWN, onKbStageMouseDown, true);
+                } catch (e:*) {}
+                _kbStage = null;
+            }
+            _kbSwallowed = {};
+            _kbArmedFrame = null;
+            _kbCursorItem = null;
+            _kbCursorRowY = -1;
+            _kbTmpRows.length = 0;
+        }
+
+        private function clearKbHover():void {
+            if (_kbHoverRow != null) {
+                try { _kbHoverRow["setHover"](false); } catch (e:*) {}
+                _kbHoverRow = null;
+            }
+        }
+
+        private function isDisplayBranchVisible(obj:DisplayObject):Boolean {
+            var cur:DisplayObject = obj;
+            for (var d:int = 0; d < 8 && cur != null; d++) {
+                if (!cur.visible) return false;
+                if (cur == _hookedPopup) return true;
+                cur = cur.parent;
+            }
+            return obj != null && obj.stage != null;
+        }
+
+        private function getActiveKbListFrame():DisplayObjectContainer {
+            for (var i:int = _scanListFrames.length - 1; i >= 0; i--) {
+                var frm:DisplayObjectContainer = _scanListFrames[i] as DisplayObjectContainer;
+                if (frm != null && frm.stage != null && isDisplayBranchVisible(frm)) {
+                    return frm;
+                }
+            }
+            return null;
+        }
+
+        private function isTypingFocus(stg:Stage):Boolean {
+            if (stg == null) return false;
+            try {
+                var foc:Object = stg.focus;
+                if (foc is TextField && TextField(foc).type == TextFieldType.INPUT) return true;
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function isBankMultiOn():Boolean {
+            try {
+                if (_gameRoot != null && _gameRoot.litePreference != null && _gameRoot.litePreference.data != null && _gameRoot.litePreference.data.dOptions != null) {
+                    return _gameRoot.litePreference.data.dOptions.bankMulti == true;
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function getLocalXInAncestor(child:DisplayObject, ancestor:DisplayObject):Number {
+            var lx:Number = 0;
+            var cur:DisplayObject = child;
+            for (var d:int = 0; d < 8 && cur != null && cur != ancestor; d++) {
+                lx += cur.x;
+                cur = cur.parent;
+            }
+            return lx;
+        }
+
+        private function onKbStageMouseDown(ev:MouseEvent):void {
+            if (_scanListFrames.length == 0) return;
+            var cur:DisplayObject = ev.target as DisplayObject;
+            var hitRow:Sprite = null;
+            for (var d:int = 0; d < 5 && cur != null; d++) {
+                if (getQualifiedClassName(cur) == "LPFElementInvAQRow") {
+                    hitRow = cur as Sprite;
+                    break;
+                }
+                cur = cur.parent;
+            }
+            if (hitRow == null) return;
+
+            var owner:DisplayObjectContainer = null;
+            var anc:DisplayObject = hitRow.parent;
+            for (var a:int = 0; a < 8 && anc != null; a++) {
+                if (_scanListFrames.indexOf(anc) >= 0) {
+                    owner = anc as DisplayObjectContainer;
+                    break;
+                }
+                anc = anc.parent;
+            }
+            if (owner == null) return;
+
+            clearKbHover();
+            _kbArmedFrame = owner;
+            _kbCursorItem = hitRow["item"];
+            _kbCursorRowY = Math.round(hitRow.y);
+            if (getQualifiedClassName(owner) == "LPFFrameBankAQ") {
+                _kbBankSide = (getLocalXInAncestor(hitRow, owner) < 400) ? "bank" : "inv";
+            }
+        }
+
+        private function isMultiActiveOnFrame(frame:DisplayObjectContainer):Boolean {
+            if (frame == null) return false;
+            var clsName:String = getQualifiedClassName(frame);
+            if (clsName == "LPFFrameBankAQ") return isBankMultiOn();
+            if (clsName == "LPFFrameInvAQ") {
+                var invSt:Object = _invFrames[frame];
+                return invSt != null && invSt.customListMode == "potion" && Boolean(invSt.multiMode);
+            }
+            return false;
+        }
+
+        private function onKbStageKeyUp(ev:KeyboardEvent):void {
+            var kc:uint = ev.keyCode;
+            if (_kbSwallowed[kc]) {
+                ev.stopImmediatePropagation();
+                delete _kbSwallowed[kc];
+            }
+        }
+
+        private function onKbStageKeyDown(ev:KeyboardEvent):void {
+            var kc:uint = ev.keyCode;
+            var isArrow:Boolean = (kc == 37 || kc == 38 || kc == 39 || kc == 40);
+            var isSpace:Boolean = (kc == 32);
+            if (!isArrow && !isSpace) return;
+
+            var activeFrame:DisplayObjectContainer = getActiveKbListFrame();
+            if (activeFrame == null) return;
+            if (isTypingFocus(_kbStage)) return;
+            try {
+                if (_gameRoot != null && Boolean(_gameRoot.isGreedyModalInStack())) return;
+            } catch (eMod:*) {}
+
+            var multiOn:Boolean = isMultiActiveOnFrame(activeFrame);
+            if (isSpace) {
+                if (!multiOn || _kbArmedFrame != activeFrame || _kbCursorItem == null) return;
+                ev.stopImmediatePropagation();
+                _kbSwallowed[kc] = true;
+                var spNow:int = getTimer();
+                if ((spNow - _kbLastSpaceAt) < 80) return;
+                _kbLastSpaceAt = spNow;
+                handleKbSpaceInMulti(activeFrame);
+                return;
+            }
+
+            // Always block Arrow keys from reaching AQW character movement while a list popup is open
+            ev.stopImmediatePropagation();
+            _kbSwallowed[kc] = true;
+
+            var now:int = getTimer();
+            if ((now - _kbLastMoveAt) < KB_REPEAT_MS) return;
+            _kbLastMoveAt = now;
+
+            // Activate directly on first arrow press (panel starts empty until arrow or mouse click)
+            if (_kbArmedFrame != activeFrame) {
+                clearKbHover();
+                _kbArmedFrame = activeFrame;
+                _kbCursorItem = null;
+                _kbCursorRowY = -1;
+                _kbBankSide = "bank";
+            }
+
+            var clsName:String = getQualifiedClassName(activeFrame);
+            // Left / Right: switch Bank column (Bank <-> Inventory); blocked no-op in Inv/Shop/Merge
+            if (kc == 37 || kc == 39) {
+                if (clsName == "LPFFrameBankAQ") {
+                    switchBankColumnNav(activeFrame, (kc == 37) ? "bank" : "inv");
+                }
+                return;
+            }
+
+            var dir:int = (kc == 40) ? 1 : -1;
+            if (clsName == "LPFFrameInvAQ") {
+                var invSt:Object = _invFrames[activeFrame];
+                if (invSt != null && invSt.customListMode != "") {
+                    stepCustomInvListNav(invSt, dir);
+                    return;
+                }
+            }
+            stepNativeListNav(activeFrame, clsName == "LPFFrameBankAQ", dir);
+        }
+
+        private function findItemIndexInArray(arr:Array, target:Object):int {
+            if (arr == null || target == null) return -1;
+            for (var i:int = 0; i < arr.length; i++) {
+                if (arr[i] === target) return i;
+            }
+            var tid:int = int(target.ItemID);
+            if (tid > 0) {
+                for (var j:int = 0; j < arr.length; j++) {
+                    if (arr[j] != null && int(arr[j].ItemID) == tid) return j;
+                }
+            }
+            return -1;
+        }
+
+        private function stepCustomInvListNav(invSt:Object, dir:int):void {
+            var view:Array = invSt.potionView as Array;
+            if (view == null || view.length == 0) return;
+
+            var curIdx:int = findItemIndexInArray(view, _kbCursorItem);
+            if (curIdx < 0 && !invSt.multiMode) {
+                curIdx = findItemIndexInArray(view, invSt.potionSelItem);
+            }
+
+            var nextIdx:int;
+            if (curIdx < 0) {
+                // Nothing selected yet: start at first visible row
+                nextIdx = int(invSt.potionScrollY / POTION_ROW_H);
+                if (nextIdx < 0) nextIdx = 0;
+                else if (nextIdx >= view.length) nextIdx = view.length - 1;
+            } else {
+                nextIdx = curIdx + dir;
+                if (nextIdx < 0) nextIdx = 0;
+                else if (nextIdx >= view.length) nextIdx = view.length - 1;
+                if (nextIdx == curIdx) return;
+            }
+
+            var rowTop:int = nextIdx * POTION_ROW_H;
+            var rowBot:int = rowTop + POTION_ROW_H;
+            if (rowTop < invSt.potionScrollY) {
+                invSt.potionScrollY = rowTop;
+            } else if (rowBot > invSt.potionScrollY + POTION_LIST_H) {
+                invSt.potionScrollY = rowBot - POTION_LIST_H;
+            }
+            layoutPotionRows(invSt, false);
+
+            var nextItem:Object = view[nextIdx];
+            _kbCursorItem = nextItem;
+            _kbCursorRowY = rowTop;
+
+            if (invSt.customListMode == "potion" && invSt.multiMode) {
+                // Multi ON: move hover cursor & show preview without auto-selecting; Space toggles select
+                clearKbHover();
+                var targetRow:Sprite = invSt.potionActiveRows[nextIdx] as Sprite;
+                if (targetRow != null) {
+                    try { targetRow["setHover"](true); } catch (eH:*) {}
+                    _kbHoverRow = targetRow;
+                }
+                try {
+                    invSt.frame["update"]({ "eventType": "listItemASel", "fData": nextItem });
+                } catch (ePr:*) {}
+                syncMultiPreviewButtons(invSt);
+            } else {
+                clearKbHover();
+                invSt.potionSelItem = nextItem;
+                refreshPotionActiveRows(invSt);
+                try {
+                    invSt.frame["update"]({ "eventType": "listItemASel", "fData": nextItem });
+                } catch (eUpd:*) {}
+            }
+        }
+
+        private function findNativeListHolder(container:DisplayObjectContainer, rootFrame:DisplayObjectContainer, wantBankSide:String, depth:int):DisplayObjectContainer {
+            if (container == null || !container.visible || depth > 3) return null;
+            if (container.name == "__grimPotionListArea" || container.name == "__grimPotionListHolder") return null;
+
+            if (container.scrollRect != null && container.numChildren > 0) {
+                for (var r:int = 0; r < container.numChildren; r++) {
+                    var rc:DisplayObject = container.getChildAt(r);
+                    if (rc != null && rc.visible && getQualifiedClassName(rc) == "LPFElementInvAQRow") {
+                        if (wantBankSide != null) {
+                            var lx:Number = getLocalXInAncestor(container, rootFrame);
+                            var isLeft:Boolean = (lx < 400);
+                            if ((wantBankSide == "bank" && !isLeft) || (wantBankSide == "inv" && isLeft)) {
+                                return null;
+                            }
+                        }
+                        return container;
+                    }
+                }
+            }
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var c:DisplayObjectContainer = container.getChildAt(i) as DisplayObjectContainer;
+                if (c == null || !c.visible) continue;
+                var found:DisplayObjectContainer = findNativeListHolder(c, rootFrame, wantBankSide, depth + 1);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private function collectVisibleRowsSorted(holder:DisplayObjectContainer, outRows:Array):void {
+            outRows.length = 0;
+            if (holder == null) return;
+            var n:int = holder.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var c:DisplayObject = holder.getChildAt(i);
+                if (c != null && c.visible && getQualifiedClassName(c) == "LPFElementInvAQRow") {
+                    outRows.push(c);
+                }
+            }
+            outRows.sortOn("y", Array.NUMERIC);
+        }
+
+        private function findRowInList(rows:Array, targetItem:Object, fallbackY:int):Sprite {
+            var i:int;
+            var r:Sprite;
+            if (targetItem != null) {
+                for (i = 0; i < rows.length; i++) {
+                    r = rows[i] as Sprite;
+                    if (r["item"] === targetItem) return r;
+                }
+                var tid:int = int(targetItem.ItemID);
+                if (tid > 0) {
+                    for (i = 0; i < rows.length; i++) {
+                        r = rows[i] as Sprite;
+                        if (r["item"] != null && int(r["item"].ItemID) == tid) return r;
+                    }
+                }
+            }
+            if (fallbackY >= 0) {
+                for (i = 0; i < rows.length; i++) {
+                    r = rows[i] as Sprite;
+                    if (Math.round(r.y) == fallbackY) return r;
+                }
+            }
+            return null;
+        }
+
+        private function findRowByY(rows:Array, targetY:int):Sprite {
+            for (var i:int = 0; i < rows.length; i++) {
+                var r:Sprite = rows[i] as Sprite;
+                if (Math.round(r.y) == targetY) return r;
+            }
+            return null;
+        }
+
+        private function dispatchNativeWheelOnHolder(holder:DisplayObjectContainer, wheelDelta:int):void {
+            if (holder == null || holder.parent == null || wheelDelta == 0) return;
+            var area:DisplayObjectContainer = holder.parent;
+            try {
+                area.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_WHEEL, true, false, 60, 60, null, false, false, false, false, wheelDelta));
+            } catch (e:*) {}
+        }
+
+        private function showBankPreviewForItem(bankFrame:DisplayObjectContainer, item:Object):void {
+            if (bankFrame == null || item == null) return;
+            try {
+                var lay:Object = bankFrame.parent;
+                if (lay != null && lay.previewPanel != null) {
+                    lay.previewPanel.Show(item);
+                }
+            } catch (e:*) {}
+        }
+
+        private function pickFirstVisibleRow(rows:Array, sr:Rectangle):Sprite {
+            if (rows == null || rows.length == 0) return null;
+            var pickRow:Sprite = rows[0] as Sprite;
+            if (sr != null) {
+                for (var i:int = 0; i < rows.length; i++) {
+                    var cand:Sprite = rows[i] as Sprite;
+                    if (cand != null && cand.y >= sr.y - 1) {
+                        pickRow = cand;
+                        break;
+                    }
+                }
+            }
+            return pickRow;
+        }
+
+        private function stepNativeListNav(frame:DisplayObjectContainer, isBank:Boolean, dir:int):void {
+            var holder:DisplayObjectContainer = findNativeListHolder(frame, frame, isBank ? _kbBankSide : null, 0);
+            if (holder == null) return;
+
+            collectVisibleRowsSorted(holder, _kbTmpRows);
+            if (_kbTmpRows.length == 0) return;
+
+            var sr:Rectangle = holder.scrollRect;
+            var curRow:Sprite = findRowInList(_kbTmpRows, _kbCursorItem, _kbCursorRowY);
+            var targetRow:Sprite = null;
+            var targetY:int = 0;
+
+            if (curRow == null) {
+                // Nothing selected yet: start directly at first visible row
+                targetRow = pickFirstVisibleRow(_kbTmpRows, sr);
+                if (targetRow == null || targetRow["item"] == null) return;
+                targetY = Math.round(targetRow.y);
+            } else {
+                targetY = Math.round(curRow.y) + dir * POTION_ROW_H;
+                if (targetY < 0) return;
+                targetRow = findRowByY(_kbTmpRows, targetY);
+
+                // Auto-scroll native list synchronously if target row is off-screen or clipped
+                if (sr != null) {
+                    var ticks:int = 0;
+                    if (dir > 0 && (targetRow == null || targetY + POTION_ROW_H > sr.y + sr.height)) {
+                        var overBot:Number = (targetY + POTION_ROW_H) - (sr.y + sr.height);
+                        ticks = -Math.max(3, int(Math.ceil(overBot / 10)));
+                    } else if (dir < 0 && (targetRow == null || targetY < sr.y)) {
+                        var overTop:Number = sr.y - targetY;
+                        ticks = Math.max(3, int(Math.ceil(overTop / 10)));
+                    }
+                    if (ticks != 0) {
+                        dispatchNativeWheelOnHolder(holder, ticks);
+                        collectVisibleRowsSorted(holder, _kbTmpRows);
+                        targetRow = findRowByY(_kbTmpRows, targetY);
+                    }
+                }
+            }
+
+            if (targetRow == null || targetRow["item"] == null) return;
+
+            _kbCursorItem = targetRow["item"];
+            _kbCursorRowY = targetY;
+
+            if (isBank && isBankMultiOn()) {
+                // Bank Multi ON: move hover highlight & preview without toggling selection; Space toggles
+                clearKbHover();
+                try { targetRow["setHover"](true); } catch (eH:*) {}
+                _kbHoverRow = targetRow;
+                showBankPreviewForItem(frame, _kbCursorItem);
+            } else {
+                clearKbHover();
+                try {
+                    targetRow.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false));
+                } catch (eClk:*) {}
+            }
+        }
+
+        private function switchBankColumnNav(bankFrame:DisplayObjectContainer, targetSide:String):void {
+            if (_kbBankSide == targetSide && _kbCursorItem != null) return;
+            var holder:DisplayObjectContainer = findNativeListHolder(bankFrame, bankFrame, targetSide, 0);
+            if (holder == null) return;
+
+            collectVisibleRowsSorted(holder, _kbTmpRows);
+            if (_kbTmpRows.length == 0) return;
+
+            _kbBankSide = targetSide;
+            clearKbHover();
+
+            var pickRow:Sprite = pickFirstVisibleRow(_kbTmpRows, holder.scrollRect);
+            if (pickRow == null || pickRow["item"] == null) return;
+
+            _kbCursorItem = pickRow["item"];
+            _kbCursorRowY = Math.round(pickRow.y);
+
+            if (isBankMultiOn()) {
+                try { pickRow["setHover"](true); } catch (eH:*) {}
+                _kbHoverRow = pickRow;
+                showBankPreviewForItem(bankFrame, _kbCursorItem);
+            } else {
+                try {
+                    pickRow.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false));
+                } catch (eClk:*) {}
+            }
+        }
+
+        private function handleKbSpaceInMulti(activeFrame:DisplayObjectContainer):void {
+            var clsName:String = getQualifiedClassName(activeFrame);
+            if (clsName == "LPFFrameInvAQ") {
+                var invSt:Object = _invFrames[activeFrame];
+                if (invSt != null && invSt.customListMode == "potion" && invSt.multiMode && _kbCursorItem != null) {
+                    togglePotionMultiItem(invSt, _kbCursorItem);
+                    // Keep cursor row hover visual after toggle
+                    var idx:int = findItemIndexInArray(invSt.potionView as Array, _kbCursorItem);
+                    if (idx >= 0) {
+                        var row:Sprite = invSt.potionActiveRows[idx] as Sprite;
+                        if (row != null) {
+                            clearKbHover();
+                            try { row["setHover"](true); } catch (eH1:*) {}
+                            _kbHoverRow = row;
+                        }
+                    }
+                }
+                return;
+            }
+            if (clsName == "LPFFrameBankAQ" && isBankMultiOn()) {
+                var holder:DisplayObjectContainer = findNativeListHolder(activeFrame, activeFrame, _kbBankSide, 0);
+                if (holder == null) return;
+                collectVisibleRowsSorted(holder, _kbTmpRows);
+                var bRow:Sprite = findRowInList(_kbTmpRows, _kbCursorItem, _kbCursorRowY);
+                if (bRow != null) {
+                    try {
+                        bRow.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false));
+                        clearKbHover();
+                        bRow["setHover"](true);
+                        _kbHoverRow = bRow;
+                    } catch (eSp:*) {}
+                }
+            }
         }
 
         // =========================================================================

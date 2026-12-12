@@ -108,7 +108,7 @@ namespace Grimoire.Botting.Commands.Misc
             cleanMsg = cleanMsg.Replace(">", "").Replace("<", "");
 
             if (Clear)
-                LogForm.Instance.txtLogDebug.Clear();
+                LogForm.Instance.ClearDebug();
             else if (Debug)
                 LogForm.Instance.AppendDebug(cleanMsg, doAnyway: true);
             else

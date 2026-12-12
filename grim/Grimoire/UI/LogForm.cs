@@ -3,10 +3,12 @@ using DarkUI.Forms;
 using Grimoire.Botting;
 using Grimoire.Tools;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Text;
 using System.Windows.Forms;
 
 namespace Grimoire.UI
@@ -128,6 +130,7 @@ namespace Grimoire.UI
 			{
 				this.Font = new Font(font, (float)fontSize, FontStyle.Regular, GraphicsUnit.Point, 0);
 			}
+			FlushPendingLogs();
 		}
 
 		private void LogForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -158,35 +161,148 @@ namespace Grimoire.UI
 		}
 
 		private const int MaxLogTextLength = 200000;
+		private readonly object _pendingLogsLock = new object();
+		private readonly Dictionary<TextBox, StringBuilder> _pendingLogs = new Dictionary<TextBox, StringBuilder>();
 
-		private static void AppendToLogBox(TextBox box, string text)
+		private void BufferPendingLog(TextBox box, string text)
 		{
-			if (box == null || box.IsDisposed || string.IsNullOrEmpty(text))
-				return;
-
-			Action append = () =>
+			lock (_pendingLogsLock)
 			{
-				if (box.IsDisposed)
-					return;
-				if (text.Contains("{CLEAR}"))
-					box.Clear();
-				if (box.TextLength > MaxLogTextLength)
+				if (!_pendingLogs.TryGetValue(box, out StringBuilder sb))
 				{
-					string current = box.Text;
+					sb = new StringBuilder();
+					_pendingLogs[box] = sb;
+				}
+				if (text.Contains("{CLEAR}"))
+					sb.Clear();
+				sb.Append(text);
+				sb.Append("\r\n");
+				if (sb.Length > MaxLogTextLength)
+				{
+					string current = sb.ToString();
 					int cut = current.Length / 2;
 					int nl = current.IndexOf('\n', cut);
-					box.Text = nl >= 0 && nl + 1 < current.Length ? current.Substring(nl + 1) : string.Empty;
-					box.SelectionStart = box.TextLength;
+					sb.Clear();
+					if (nl >= 0 && nl + 1 < current.Length)
+						sb.Append(current, nl + 1, current.Length - (nl + 1));
 				}
-				box.AppendText(text + "\r\n");
-			};
+			}
+		}
 
-			if (box.InvokeRequired)
+		private static void AppendRawOnUiThread(TextBox box, string chunk)
+		{
+			if (box == null || box.IsDisposed || string.IsNullOrEmpty(chunk))
+				return;
+
+			if (box.TextLength + chunk.Length > MaxLogTextLength)
 			{
-				if (box.IsHandleCreated)
+				string combined = box.Text + chunk;
+				if (combined.Length > MaxLogTextLength)
 				{
-					try { box.BeginInvoke(append); } catch { }
+					int cut = combined.Length / 2;
+					int nl = combined.IndexOf('\n', cut);
+					box.Text = nl >= 0 && nl + 1 < combined.Length ? combined.Substring(nl + 1) : string.Empty;
+					box.SelectionStart = box.TextLength;
+					return;
 				}
+			}
+			box.AppendText(chunk);
+		}
+
+		private void FlushPendingBox(TextBox box)
+		{
+			if (box == null || box.IsDisposed)
+				return;
+
+			string pending = null;
+			lock (_pendingLogsLock)
+			{
+				if (_pendingLogs.TryGetValue(box, out StringBuilder sb) && sb.Length > 0)
+				{
+					pending = sb.ToString();
+					sb.Clear();
+				}
+			}
+
+			if (!string.IsNullOrEmpty(pending))
+			{
+				AppendRawOnUiThread(box, pending);
+			}
+		}
+
+		private void FlushPendingLogs()
+		{
+			if (IsDisposed || !IsHandleCreated)
+				return;
+
+			FlushPendingBox(txtLogDebug);
+			FlushPendingBox(txtLogScript);
+			FlushPendingBox(txtLogChat);
+			FlushPendingBox(txtLogDrops);
+		}
+
+		private void AppendTextOnUiThread(TextBox box, string text)
+		{
+			if (box == null || box.IsDisposed)
+				return;
+
+			if (text.Contains("{CLEAR}"))
+			{
+				lock (_pendingLogsLock)
+				{
+					if (_pendingLogs.TryGetValue(box, out StringBuilder sb))
+						sb.Clear();
+				}
+				box.Clear();
+			}
+			else
+			{
+				FlushPendingBox(box);
+			}
+
+			AppendRawOnUiThread(box, text + "\r\n");
+		}
+
+		public void ClearDebug()
+		{
+			lock (_pendingLogsLock)
+			{
+				if (txtLogDebug != null && _pendingLogs.TryGetValue(txtLogDebug, out StringBuilder sb))
+					sb.Clear();
+			}
+
+			if (IsDisposed || !IsHandleCreated || txtLogDebug == null || txtLogDebug.IsDisposed)
+				return;
+
+			if (InvokeRequired)
+			{
+				try { BeginInvoke((Action)(() => { if (!txtLogDebug.IsDisposed) txtLogDebug.Clear(); })); } catch { }
+			}
+			else
+			{
+				txtLogDebug.Clear();
+			}
+		}
+
+		private void AppendToLogBox(TextBox box, string text)
+		{
+			if (box == null || box.IsDisposed || IsDisposed || string.IsNullOrEmpty(text))
+				return;
+
+			// WinForms Control.InvokeRequired returns false before any handle is created,
+			// which would execute AppendText on a ThreadPool thread and create the TextBox HWND
+			// without a message loop, deadlocking the UI thread when Show() runs later.
+			if (!IsHandleCreated)
+			{
+				BufferPendingLog(box, text);
+				return;
+			}
+
+			Action append = () => AppendTextOnUiThread(box, text);
+
+			if (InvokeRequired)
+			{
+				try { BeginInvoke(append); } catch { }
 			}
 			else
 			{

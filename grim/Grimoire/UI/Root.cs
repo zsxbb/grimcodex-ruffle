@@ -130,6 +130,7 @@ namespace Grimoire.UI
             this.BackColor = UISkinManager.BaseColor;
             InitializeComponent();
             Instance = this;
+            _ = LogForm.Instance;
             InitializeMenuHoverAutoClose();
             this.Text = title;
             if (GrimDarkForm.AppLogoIcon != null)

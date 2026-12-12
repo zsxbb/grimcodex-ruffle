@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.3.5\nNew Feature:\n- Different Button Filter Armor and Class 1 Click\n- Potion icon: Tonic, Elixir, Pots, Scroll, etc.\n- Preview Sets on Inventory, Shop, and Bank Layout\n- New Focus Aura Icon - Easy Look",
+  "changelog": "GrimCodex Ruffle v1.3.6\n1. Arrow Select\n2. Potion Sort dan Multi Potion Select\n3. Patch Log and Double Tab",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

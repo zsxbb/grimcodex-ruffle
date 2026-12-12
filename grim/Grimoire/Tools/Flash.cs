@@ -442,14 +442,18 @@ namespace Grimoire.Tools
                         LogForm.Instance.AppendDebug($"SWFDebug: {args[0]}");
                     break;
                 case "openWebsite":
-                    if (args != null && args.Length > 0)
-					{
-						Process.Start(new ProcessStartInfo
-						{
-							FileName = (string)args[0],
-							UseShellExecute = true
-						});
-					}
+                    // Ruffle handles AQW's native flash.net.navigateToURL() via --open-url-mode allow.
+                    // Skipping grimoire.swf's legacy ActiveX openWebsite hook prevents opening duplicate tabs.
+                    if (string.Equals(Bridge?.EngineName, "ruffle", StringComparison.OrdinalIgnoreCase))
+                        break;
+                    if (args != null && args.Length > 0 && args[0] is string url && !string.IsNullOrWhiteSpace(url))
+                    {
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = url,
+                            UseShellExecute = true
+                        });
+                    }
                     break;
 
                 case "connection":

@@ -12,8 +12,8 @@ namespace Grimoire
 {
 	internal static class Program
 	{
-		public static readonly string Version = "v1.3.5";
-		public static readonly string ReleaseDate = "10-12-2026";
+		public static readonly string Version = "v1.3.6";
+		public static readonly string ReleaseDate = "13-12-2026";
 		public static string PluginsPath { get; private set; }
 		public static Tools.Plugins.PluginManager PluginsManager { get; private set; }
 
