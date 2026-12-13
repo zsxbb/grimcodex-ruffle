@@ -137,6 +137,8 @@ namespace Grimoire.Tools.Maid
         private volatile bool _bankLoadingStarted;
         private volatile bool _classNeedsEquip;
         private volatile bool _isAlive = true;
+        private volatile bool _autoGoto = true;
+        private volatile bool _autoAttack = true;
 
         private TaskCompletionSource<bool> _policyTcs;
         private TaskCompletionSource<bool> _loginRespTcs;
@@ -186,7 +188,9 @@ namespace Grimoire.Tools.Maid
             bool waitSkill,
             string joinMap,
             Action<MaidCodexIpcStatus> onStatus,
-            Action<string> onLog)
+            Action<string> onLog,
+            bool autoGoto = true,
+            bool autoAttack = true)
         {
             _username = (username ?? "").Trim();
             _password = password ?? "";
@@ -198,9 +202,22 @@ namespace Grimoire.Tools.Maid
                 : skillCombo.Trim();
             _skillComboRefs = ParseSkillCombo(_skillComboText);
             _waitSkill = waitSkill;
+            _autoGoto = autoGoto;
+            _autoAttack = autoAttack;
             _onStatus = onStatus;
             _onLog = onLog;
             _classNeedsEquip = !string.IsNullOrWhiteSpace(_className);
+        }
+
+        public void SetAutomationModes(bool autoGoto, bool autoAttack)
+        {
+            bool changed = (_autoGoto != autoGoto) || (_autoAttack != autoAttack);
+            _autoGoto = autoGoto;
+            _autoAttack = autoAttack;
+            if (changed)
+            {
+                Log($"Mode -> Auto Goto: {(autoGoto ? "ON" : "OFF")}, Auto-Attack: {(autoAttack ? "ON" : "OFF")}");
+            }
         }
 
         private static string NormalizeMapSpec(string mapSpec)
@@ -1098,7 +1115,8 @@ namespace Grimoire.Tools.Maid
 
                     string master;
                     lock (_configLock) master = _masterIgn;
-                    if (!string.IsNullOrWhiteSpace(master) &&
+                    if (_autoGoto &&
+                        !string.IsNullOrWhiteSpace(master) &&
                         uname.Equals(master, StringComparison.OrdinalIgnoreCase) &&
                         _isAlive)
                     {
@@ -1929,65 +1947,68 @@ namespace Grimoire.Tools.Maid
                         continue;
                     }
 
-                    // 3. Follow Master Name (map + cell)
-                    string masterIgn;
-                    lock (_configLock)
+                    // 3. Follow Master Name (map + cell) when Auto Goto is enabled
+                    if (_autoGoto)
                     {
-                        masterIgn = _masterIgn;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(masterIgn) &&
-                        !masterIgn.Equals(_canonicalUsername, StringComparison.OrdinalIgnoreCase))
-                    {
-                        PlayerEntry masterEntry = null;
-                        lock (_stateLock)
+                        string masterIgn;
+                        lock (_configLock)
                         {
-                            _players.TryGetValue(masterIgn, out masterEntry);
+                            masterIgn = _masterIgn;
                         }
 
-                        if (masterEntry == null)
+                        if (!string.IsNullOrWhiteSpace(masterIgn) &&
+                            !masterIgn.Equals(_canonicalUsername, StringComparison.OrdinalIgnoreCase))
                         {
-                            int now = Environment.TickCount;
-                            if (lastGotoTick == 0 || unchecked(now - lastGotoTick) >= 2800)
+                            PlayerEntry masterEntry = null;
+                            lock (_stateLock)
                             {
-                                lastGotoTick = now;
-                                EmitStatus("Following", $"Going to {masterIgn}...");
-                                if (!string.Equals(lastGotoLogMap, _mapName, StringComparison.OrdinalIgnoreCase) ||
-                                    lastGotoLogTick == 0 || unchecked(now - lastGotoLogTick) >= 15000)
-                                {
-                                    lastGotoLogMap = _mapName;
-                                    lastGotoLogTick = now;
-                                    Log($"Following {masterIgn}...");
-                                }
-                                SendRaw($"%xt%zm%cmd%1%goto%{masterIgn}%");
+                                _players.TryGetValue(masterIgn, out masterEntry);
                             }
-                            await SafeDelay(400, ct).ConfigureAwait(false);
-                            continue;
-                        }
 
-                        if (!string.IsNullOrWhiteSpace(masterEntry.Cell) &&
-                            !masterEntry.Cell.Equals(_myCell, StringComparison.OrdinalIgnoreCase))
-                        {
-                            int now = Environment.TickCount;
-                            if (lastGotoTick == 0 || unchecked(now - lastGotoTick) >= 700)
+                            if (masterEntry == null)
                             {
-                                lastGotoTick = now;
-                                MoveToCell(masterEntry.Cell, string.IsNullOrEmpty(masterEntry.Pad) ? "Left" : masterEntry.Pad);
-                                await SafeDelay(300, ct).ConfigureAwait(false);
+                                int now = Environment.TickCount;
+                                if (lastGotoTick == 0 || unchecked(now - lastGotoTick) >= 2800)
+                                {
+                                    lastGotoTick = now;
+                                    EmitStatus("Following", $"Going to {masterIgn}...");
+                                    if (!string.Equals(lastGotoLogMap, _mapName, StringComparison.OrdinalIgnoreCase) ||
+                                        lastGotoLogTick == 0 || unchecked(now - lastGotoLogTick) >= 15000)
+                                    {
+                                        lastGotoLogMap = _mapName;
+                                        lastGotoLogTick = now;
+                                        Log($"Following {masterIgn}...");
+                                    }
+                                    SendRaw($"%xt%zm%cmd%1%goto%{masterIgn}%");
+                                }
+                                await SafeDelay(400, ct).ConfigureAwait(false);
                                 continue;
                             }
+
+                            if (!string.IsNullOrWhiteSpace(masterEntry.Cell) &&
+                                !masterEntry.Cell.Equals(_myCell, StringComparison.OrdinalIgnoreCase))
+                            {
+                                int now = Environment.TickCount;
+                                if (lastGotoTick == 0 || unchecked(now - lastGotoTick) >= 700)
+                                {
+                                    lastGotoTick = now;
+                                    MoveToCell(masterEntry.Cell, string.IsNullOrEmpty(masterEntry.Pad) ? "Left" : masterEntry.Pad);
+                                    await SafeDelay(300, ct).ConfigureAwait(false);
+                                    continue;
+                                }
+                            }
                         }
                     }
 
-                    // 4. Auto Attack (infinite range + sAct cooldowns + AoE + party buff/heal)
-                    bool attacking = TryCombatStep(ref skillCycleIdx);
+                    // 4. Auto Attack (exact same monster detection, attack & buff logic)
+                    bool attacking = _autoAttack && TryCombatStep(ref skillCycleIdx);
 
                     // 5. Periodic status update
                     int tickNow = Environment.TickCount;
                     if (lastStatusTick == 0 || unchecked(tickNow - lastStatusTick) >= 1000)
                     {
                         lastStatusTick = tickNow;
-                        string state = attacking ? "Attacking" : "Following";
+                        string state = attacking ? "Attacking" : (_autoGoto ? "Following" : "Connected");
                         EmitStatus(state, _mapName);
                     }
 

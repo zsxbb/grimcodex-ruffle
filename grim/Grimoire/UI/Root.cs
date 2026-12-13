@@ -208,7 +208,13 @@ namespace Grimoire.UI
         {
             CodexThemeEngine.InvalidateDpiCache(this);
             base.OnDpiChanged(e);
+            if (this.IsHandleCreated)
+                this.MaximizedBounds = Screen.FromHandle(this.Handle).WorkingArea;
             LayoutToolbarControls();
+            if (gameContainer != null && !gameContainer.IsDisposed && FlashBridge != null)
+            {
+                FlashBridge.Resize(gameContainer.ClientSize.Width, gameContainer.ClientSize.Height);
+            }
         }
 
         private void UpdateWindowMinimizedState()

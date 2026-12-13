@@ -1001,7 +1001,10 @@ impl MainWindow {
         // on its way nearly all the time (the second resize failed on Vulkan). So first
         // everything on its way is let through: the picture being recorded and the frames
         // queued behind it, then what the present thread was sent.
-        if matches!(event, WindowEvent::Resized(_)) {
+        if matches!(
+            event,
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+        ) {
             if let Some(mut player) = self.player.get() {
                 ruffle_render_wgpu::render_thread::settle::<crate::gui::MovieView>(
                     player.renderer_mut(),
@@ -1061,6 +1064,39 @@ impl MainWindow {
                 if matches!(self.loaded, LoadingState::WaitingForResize) {
                     self.loaded = LoadingState::Loaded;
                 }
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.frame_since_render = true;
+                self.low_resource_frames_drawn = 0;
+
+                #[cfg(windows)]
+                if let Some(parent) = self.preferences.cli.parent_hwnd
+                    && let Some((phys_w, phys_h)) =
+                        crate::windows::sync_embedded_size(self.gui.window(), parent)
+                {
+                    self.gui.resize(PhysicalSize::new(phys_w, phys_h));
+                }
+
+                let size = self.gui.window().inner_size();
+                if size.width > 0 && size.height > 0 {
+                    if size != self.gui.size() {
+                        self.gui.resize(size);
+                    } else {
+                        self.gui.reconfigure_surface();
+                    }
+                    if let Some(mut player) = self.player.get() {
+                        let render_scale = self.gui.movie_render_scale();
+                        player.set_viewport_dimensions(ViewportDimensions {
+                            width: crate::grimcodex::drawn_len_for(size.width, render_scale),
+                            height: crate::grimcodex::drawn_len_for(
+                                size.height.saturating_sub(self.gui.height_offset() as u32),
+                                render_scale,
+                            ),
+                            scale_factor: scale_factor * render_scale,
+                        });
+                    }
+                }
+                self.gui.window().request_redraw();
             }
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
@@ -2598,11 +2634,20 @@ impl ApplicationHandler<RuffleEvent> for App {
                     }
                     GrimIpcCommand::Resize { width, height } => {
                         #[cfg(windows)]
-                        if let Some(parent) = main_window.preferences.cli.parent_hwnd
-                            && !crate::windows::embedded_size_needs_sync(
-                                main_window.gui.window(),
-                                parent,
-                            )
+                        let parent_needs_sync = main_window
+                            .preferences
+                            .cli
+                            .parent_hwnd
+                            .map(|parent| {
+                                crate::windows::embedded_size_needs_sync(
+                                    main_window.gui.window(),
+                                    parent,
+                                )
+                            })
+                            .unwrap_or(true);
+                        #[cfg(windows)]
+                        if !parent_needs_sync
+                            && main_window.gui.size() == main_window.gui.window().inner_size()
                         {
                             return;
                         }
@@ -2621,7 +2666,20 @@ impl ApplicationHandler<RuffleEvent> for App {
                         {
                             // `sync_embedded_size` calls `SetWindowPos`, which triggers `WM_SIZE`
                             // -> `WindowEvent::Resized` with exact physical dimensions.
+                            // Also catch up if the child HWND already matches parent but `gui.size()`
+                            // is still stale (e.g. after a DPI scale change).
                             crate::windows::sync_embedded_size(main_window.gui.window(), parent)
+                                .or_else(|| {
+                                    let inner = main_window.gui.window().inner_size();
+                                    if inner.width > 0
+                                        && inner.height > 0
+                                        && inner != main_window.gui.size()
+                                    {
+                                        Some((inner.width, inner.height))
+                                    } else {
+                                        None
+                                    }
+                                })
                         } else {
                             Some((width.max(1), height.max(1)))
                         };

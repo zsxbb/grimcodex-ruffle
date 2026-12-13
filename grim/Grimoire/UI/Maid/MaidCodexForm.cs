@@ -275,12 +275,13 @@ namespace Grimoire.UI.Maid
             SaveAccounts();
             foreach (var pane in _panes.ToList())
             {
-                if (!pane.IsRunning &&
-                    !string.IsNullOrWhiteSpace(pane.Config.Username) &&
+                if (!string.IsNullOrWhiteSpace(pane.Config.Username) &&
                     !string.IsNullOrWhiteSpace(pane.Config.Password))
                 {
-                    pane.TriggerEnable();
-                    await Task.Delay(500);
+                    bool wasRunning = pane.IsRunning;
+                    pane.TriggerEnableBoth();
+                    if (!wasRunning && pane.IsRunning)
+                        await Task.Delay(500);
                 }
             }
         }
@@ -289,7 +290,7 @@ namespace Grimoire.UI.Maid
         {
             foreach (var pane in _panes.ToList())
             {
-                if (pane.IsRunning)
+                if (pane.IsRunning || pane.HasAnyModeEnabled)
                     pane.StopWorker(forceKillAfterTimeout: true);
             }
         }
@@ -393,7 +394,8 @@ namespace Grimoire.UI.Maid
             private DarkTextBox _txtJoinMap;
             private DarkButton _btnJoinMap;
 
-            private DarkCheckBox _chkEnableMaid;
+            private DarkCheckBox _chkAutoGoto;
+            private DarkCheckBox _chkAutoAttack;
             private DarkButton _btnApplyLive;
 
             private TableLayoutPanel _statusBar;
@@ -411,6 +413,9 @@ namespace Grimoire.UI.Maid
             private bool _userPickedServer;
 
             public bool IsRunning => _isRunning;
+            public bool HasAnyModeEnabled =>
+                (_chkAutoGoto != null && !_chkAutoGoto.IsDisposed && _chkAutoGoto.Checked) ||
+                (_chkAutoAttack != null && !_chkAutoAttack.IsDisposed && _chkAutoAttack.Checked);
 
             public MaidCodexAccountPane(
                 MaidCodexAccountConfig config,
@@ -674,33 +679,46 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(_cmbServer, 1, 6);
                 _fieldsGrid.Controls.Add(_btnUseMainServer, 2, 6);
 
-                // 2. Action bar: Enable Maid (Codex Pill Switch) + Apply (full headless, no Show Window)
+                // 2. Action bar: Auto Goto + Auto-Attack (2 side-by-side Codex Pill Switches) + Apply
                 _actionBar = new TableLayoutPanel
                 {
                     Dock = DockStyle.Top,
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    ColumnCount = 3,
+                    ColumnCount = 4,
                     RowCount = 1,
                     Margin = new Padding(0, 10, 0, 6),
                     Padding = Padding.Empty
                 };
                 _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _actionBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-                _chkEnableMaid = new DarkCheckBox
+                _chkAutoGoto = new DarkCheckBox
                 {
-                    Name = "chkEnableMaidCodex",
+                    Name = "chkAutoGotoMaidCodex",
                     Tag = "codex-switch",
-                    Text = "Enable Maid",
+                    Text = "Auto Goto",
                     AutoSize = false,
-                    Size = new Size(138, 25),
+                    Size = new Size(118, 25),
+                    Margin = new Padding(0, 1, 10, 1),
+                    Anchor = AnchorStyles.Left
+                };
+                _chkAutoGoto.CheckedChanged += ModeToggle_CheckedChanged;
+
+                _chkAutoAttack = new DarkCheckBox
+                {
+                    Name = "chkAutoAttackMaidCodex",
+                    Tag = "codex-switch",
+                    Text = "Auto-Attack",
+                    AutoSize = false,
+                    Size = new Size(128, 25),
                     Margin = new Padding(0, 1, 8, 1),
                     Anchor = AnchorStyles.Left
                 };
-                _chkEnableMaid.CheckedChanged += ChkEnableMaid_CheckedChanged;
+                _chkAutoAttack.CheckedChanged += ModeToggle_CheckedChanged;
 
                 _btnApplyLive = CreateCompactButton("Apply", 64);
                 _btnApplyLive.Enabled = false;
@@ -720,8 +738,9 @@ namespace Grimoire.UI.Maid
                         Config.JoinMap);
                 };
 
-                _actionBar.Controls.Add(_chkEnableMaid, 0, 0);
-                _actionBar.Controls.Add(_btnApplyLive, 2, 0);
+                _actionBar.Controls.Add(_chkAutoGoto, 0, 0);
+                _actionBar.Controls.Add(_chkAutoAttack, 1, 0);
+                _actionBar.Controls.Add(_btnApplyLive, 3, 0);
 
                 // 3. Compact status line + small top-right Clear Logs action
                 _statusBar = new TableLayoutPanel
@@ -799,19 +818,8 @@ namespace Grimoire.UI.Maid
                 try
                 {
                     float dpi = CodexThemeEngine.GetDpiScale(this);
-                    if (_chkEnableMaid != null && !_chkEnableMaid.IsDisposed)
-                    {
-                        _chkEnableMaid.Tag = "codex-switch";
-                        int h = Math.Max(24, (int)Math.Round(25f * dpi));
-                        int textW = TextRenderer.MeasureText(
-                            _chkEnableMaid.Text,
-                            _chkEnableMaid.Font,
-                            new Size(int.MaxValue, h),
-                            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
-                        int pillW = (int)Math.Round(34f * dpi);
-                        _chkEnableMaid.Size = new Size(pillW + textW + (int)Math.Round(18f * dpi), h);
-                        _chkEnableMaid.Invalidate();
-                    }
+                    ApplyPillSwitchSizing(_chkAutoGoto, dpi);
+                    ApplyPillSwitchSizing(_chkAutoAttack, dpi);
 
                     if (_txtLog != null && !_txtLog.IsDisposed)
                     {
@@ -828,6 +836,23 @@ namespace Grimoire.UI.Maid
                     }
                 }
                 catch { }
+            }
+
+            private static void ApplyPillSwitchSizing(DarkCheckBox chk, float dpi)
+            {
+                if (chk == null || chk.IsDisposed)
+                    return;
+
+                chk.Tag = "codex-switch";
+                int h = Math.Max(24, (int)Math.Round(25f * dpi));
+                int textW = TextRenderer.MeasureText(
+                    chk.Text,
+                    chk.Font,
+                    new Size(int.MaxValue, h),
+                    TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+                int pillW = (int)Math.Round(34f * dpi);
+                chk.Size = new Size(pillW + textW + (int)Math.Round(18f * dpi), h);
+                chk.Invalidate();
             }
 
             private static DarkLabel CreateFieldLabel(string text)
@@ -932,10 +957,17 @@ namespace Grimoire.UI.Maid
                 RefreshTabTitle();
             }
 
-            public void TriggerEnable()
+            public void TriggerEnableBoth()
             {
-                if (_chkEnableMaid.Checked) return;
-                _chkEnableMaid.Checked = true;
+                if (string.IsNullOrWhiteSpace(Config.Username) || string.IsNullOrWhiteSpace(Config.Password))
+                    return;
+
+                bool alreadyBoth = _chkAutoGoto.Checked && _chkAutoAttack.Checked;
+                if (alreadyBoth && _isRunning)
+                    return;
+
+                SetModeChecksSilently(true, true);
+                ApplyModeState();
             }
 
             private void RefreshTabTitle()
@@ -959,12 +991,21 @@ namespace Grimoire.UI.Maid
                 return selected.Trim();
             }
 
-            private void ChkEnableMaid_CheckedChanged(object sender, EventArgs e)
+            private void ModeToggle_CheckedChanged(object sender, EventArgs e)
             {
                 if (_suppressEnableEvent)
                     return;
 
-                if (_chkEnableMaid.Checked)
+                ApplyModeState();
+            }
+
+            private void ApplyModeState()
+            {
+                bool autoGoto = _chkAutoGoto.Checked;
+                bool autoAttack = _chkAutoAttack.Checked;
+                bool wantRunning = autoGoto || autoAttack;
+
+                if (wantRunning)
                 {
                     if (string.IsNullOrWhiteSpace(Config.Username) || string.IsNullOrWhiteSpace(Config.Password))
                     {
@@ -973,12 +1014,22 @@ namespace Grimoire.UI.Maid
                             "Maid Codex",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Warning);
-                        SetEnableCheckSilently(false);
+                        SetModeChecksSilently(false, false);
                         return;
                     }
 
                     _onConfigChanged?.Invoke();
-                    StartWorker();
+
+                    if (!_isRunning)
+                    {
+                        StartWorker(autoGoto, autoAttack);
+                    }
+                    else
+                    {
+                        MaidCodexSocketClient client;
+                        lock (_clientLock) client = _client;
+                        client?.SetAutomationModes(autoGoto, autoAttack);
+                    }
                 }
                 else
                 {
@@ -986,7 +1037,7 @@ namespace Grimoire.UI.Maid
                 }
             }
 
-            private void StartWorker()
+            private void StartWorker(bool autoGoto, bool autoAttack)
             {
                 if (_isRunning)
                     return;
@@ -997,7 +1048,7 @@ namespace Grimoire.UI.Maid
                 UpdateStatus("Starting...", Color.Gold);
 
                 string serverToUse = ResolveEffectiveServer();
-                AppendLog($"Starting '{Config.Username}' on {serverToUse} (Master: {(string.IsNullOrWhiteSpace(Config.MasterIgn) ? "-" : Config.MasterIgn)}).");
+                AppendLog($"Starting '{Config.Username}' on {serverToUse} (Master: {(string.IsNullOrWhiteSpace(Config.MasterIgn) ? "-" : Config.MasterIgn)}, Goto: {(autoGoto ? "ON" : "OFF")}, Attack: {(autoAttack ? "ON" : "OFF")}).");
 
                 var client = new MaidCodexSocketClient(
                     Config.Username,
@@ -1009,7 +1060,9 @@ namespace Grimoire.UI.Maid
                     Config.WaitSkill,
                     Config.JoinMap,
                     HandleWorkerStatus,
-                    AppendLog);
+                    AppendLog,
+                    autoGoto,
+                    autoAttack);
 
                 lock (_clientLock)
                 {
@@ -1033,7 +1086,7 @@ namespace Grimoire.UI.Maid
                 {
                     _isRunning = false;
                     lock (_clientLock) _client = null;
-                    SetEnableCheckSilently(false);
+                    SetModeChecksSilently(false, false);
                     SetControlsForRunning(false);
                     RefreshTabTitle();
                     UpdateStatus("Offline", Color.Silver);
@@ -1087,13 +1140,16 @@ namespace Grimoire.UI.Maid
                 }
 
                 if (!_isRunning && client == null)
+                {
+                    SetModeChecksSilently(false, false);
                     return;
+                }
 
                 _isRunning = false;
                 UpdateStatus("Logging Out...", Color.Gold);
                 AppendLog("Logging out & stopping...");
 
-                SetEnableCheckSilently(false);
+                SetModeChecksSilently(false, false);
                 SetControlsForRunning(false);
                 RefreshTabTitle();
 
@@ -1113,15 +1169,21 @@ namespace Grimoire.UI.Maid
                 }
             }
 
-            private void SetEnableCheckSilently(bool value)
+            private void SetModeChecksSilently(bool autoGoto, bool autoAttack)
             {
                 RunOnUi(() =>
                 {
-                    if (_chkEnableMaid.IsDisposed) return;
+                    if ((_chkAutoGoto == null || _chkAutoGoto.IsDisposed) &&
+                        (_chkAutoAttack == null || _chkAutoAttack.IsDisposed))
+                        return;
+
                     _suppressEnableEvent = true;
                     try
                     {
-                        _chkEnableMaid.Checked = value;
+                        if (_chkAutoGoto != null && !_chkAutoGoto.IsDisposed)
+                            _chkAutoGoto.Checked = autoGoto;
+                        if (_chkAutoAttack != null && !_chkAutoAttack.IsDisposed)
+                            _chkAutoAttack.Checked = autoAttack;
                     }
                     finally
                     {

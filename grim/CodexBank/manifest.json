@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.3.6\n1. Arrow Select\n2. Potion Sort dan Multi Potion Select\n3. Patch Log and Double Tab",
+  "changelog": "GrimCodex Ruffle v1.3.7\nNew:\n1. BANK LAYOUT and Saved Select\n2. Keyboard Arrow Select on Inventory/Bank/Shop\n3. Potion Sort dan Multi Potion Select\n4. /join and :emoji: to scroll all database (use keyboard)\n5. Maid Codex: Separated Goto and AutoAttack toggle\nPatch:\n1. Patch Log and Double Tab\n2. Fix: Resolution Issue for some devices.",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

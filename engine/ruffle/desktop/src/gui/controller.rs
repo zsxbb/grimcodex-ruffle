@@ -326,6 +326,10 @@ impl GuiController {
         &self.window
     }
 
+    pub fn size(&self) -> PhysicalSize<u32> {
+        self.size
+    }
+
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
         if size.width > 0 && size.height > 0 && size != self.size {
             self.size = size;

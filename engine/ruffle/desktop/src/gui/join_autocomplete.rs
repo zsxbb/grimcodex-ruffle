@@ -25,6 +25,8 @@ const COLOR_HOVER_BG: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 20)
 const COLOR_JOIN_BLUE: Color32 = Color32::from_rgb(96, 165, 250);
 const COLOR_MAP_WHITE: Color32 = Color32::from_rgb(245, 247, 250);
 const COLOR_SLUG_DARK_GRAY: Color32 = Color32::from_rgb(112, 118, 130);
+const COLOR_SCROLL_TRACK: Color32 = Color32::from_rgba_premultiplied(16, 18, 22, 32);
+const COLOR_SCROLL_THUMB: Color32 = Color32::from_rgba_premultiplied(64, 110, 165, 170);
 
 #[derive(Debug, Clone)]
 pub struct MapEntry {
@@ -59,6 +61,8 @@ pub struct JoinAutocomplete {
     dismissed_text: Option<String>,
     matches: Vec<usize>,
     selected: usize,
+    scroll_offset: usize,
+    last_pointer_pos: Option<egui::Pos2>,
     /// Tracks whether we consumed KeyDown for Tab/Up/Down/Esc so we can eat the matching KeyUp.
     consumed_nav_key: bool,
 }
@@ -79,6 +83,8 @@ impl JoinAutocomplete {
             dismissed_text: None,
             matches: Vec::new(),
             selected: 0,
+            scroll_offset: 0,
+            last_pointer_pos: None,
             consumed_nav_key: false,
         }
     }
@@ -101,6 +107,8 @@ impl JoinAutocomplete {
         if self.dismissed_text.as_deref() == Some(state.text.as_str()) {
             self.active_state = None;
             self.matches.clear();
+            self.selected = 0;
+            self.scroll_offset = 0;
             self.last_text = state.text;
             return;
         }
@@ -113,6 +121,7 @@ impl JoinAutocomplete {
             self.active_state = None;
             self.matches.clear();
             self.selected = 0;
+            self.scroll_offset = 0;
             self.last_text = state.text;
             return;
         };
@@ -123,11 +132,12 @@ impl JoinAutocomplete {
 
         let text_changed = state.text != self.last_text;
         if text_changed || self.active_state.is_none() {
-            self.matches = compute_matches(&self.entries, query, MAX_VISIBLE);
+            compute_matches_into(&self.entries, query, &mut self.matches);
             if text_changed {
                 self.selected = 0;
-            } else if self.selected >= self.matches.len() {
-                self.selected = 0;
+                self.scroll_offset = 0;
+            } else {
+                self.ensure_selected_visible();
             }
             self.last_text = state.text.clone();
         }
@@ -168,20 +178,12 @@ impl JoinAutocomplete {
             }
             Key::Named(NamedKey::ArrowDown) => {
                 self.consumed_nav_key = true;
-                if !self.matches.is_empty() {
-                    self.selected = (self.selected + 1) % self.matches.len();
-                }
+                self.move_selection(1);
                 KeyAction::UiChanged
             }
             Key::Named(NamedKey::ArrowUp) => {
                 self.consumed_nav_key = true;
-                if !self.matches.is_empty() {
-                    self.selected = if self.selected == 0 {
-                        self.matches.len() - 1
-                    } else {
-                        self.selected - 1
-                    };
-                }
+                self.move_selection(-1);
                 KeyAction::UiChanged
             }
             Key::Named(NamedKey::Escape) => {
@@ -189,9 +191,71 @@ impl JoinAutocomplete {
                 self.dismissed_text = Some(self.last_text.clone());
                 self.active_state = None;
                 self.matches.clear();
+                self.selected = 0;
+                self.scroll_offset = 0;
+                self.last_pointer_pos = None;
                 KeyAction::UiChanged
             }
             _ => KeyAction::NotHandled,
+        }
+    }
+
+    fn move_selection(&mut self, delta: isize) {
+        let len = self.matches.len();
+        if len == 0 {
+            self.selected = 0;
+            self.scroll_offset = 0;
+            return;
+        }
+        if delta > 0 {
+            self.selected = (self.selected + 1) % len;
+        } else if delta < 0 {
+            self.selected = if self.selected == 0 {
+                len - 1
+            } else {
+                self.selected - 1
+            };
+        }
+        self.ensure_selected_visible();
+    }
+
+    fn scroll_window(&mut self, delta_rows: isize) {
+        let len = self.matches.len();
+        if len <= MAX_VISIBLE {
+            return;
+        }
+        let max_offset = len - MAX_VISIBLE;
+        if delta_rows > 0 {
+            self.scroll_offset = (self.scroll_offset + delta_rows as usize).min(max_offset);
+        } else if delta_rows < 0 {
+            self.scroll_offset = self.scroll_offset.saturating_sub(delta_rows.unsigned_abs());
+        }
+        let visible_end = self.scroll_offset + MAX_VISIBLE - 1;
+        if self.selected < self.scroll_offset {
+            self.selected = self.scroll_offset;
+        } else if self.selected > visible_end {
+            self.selected = visible_end;
+        }
+    }
+
+    fn ensure_selected_visible(&mut self) {
+        let len = self.matches.len();
+        if len == 0 {
+            self.selected = 0;
+            self.scroll_offset = 0;
+            return;
+        }
+        if self.selected >= len {
+            self.selected = 0;
+        }
+        let max_offset = len.saturating_sub(MAX_VISIBLE);
+        if self.scroll_offset > max_offset {
+            self.scroll_offset = max_offset;
+        }
+        if self.selected < self.scroll_offset {
+            self.scroll_offset = self.selected;
+        } else if self.selected >= self.scroll_offset + MAX_VISIBLE {
+            self.scroll_offset = self.selected + 1 - MAX_VISIBLE;
         }
     }
 
@@ -213,6 +277,8 @@ impl JoinAutocomplete {
         self.active_state = None;
         self.matches.clear();
         self.selected = 0;
+        self.scroll_offset = 0;
+        self.last_pointer_pos = None;
 
         updated
     }
@@ -255,7 +321,12 @@ impl JoinAutocomplete {
             .clamp(POPUP_MIN_WIDTH, POPUP_MAX_WIDTH)
             .min((screen.width() - 12.0).max(160.0));
 
-        let rows_h = self.matches.len() as f32 * ROW_HEIGHT;
+        self.ensure_selected_visible();
+        let total = self.matches.len();
+        let visible_count = total.min(MAX_VISIBLE);
+        let has_scrollbar = total > MAX_VISIBLE;
+
+        let rows_h = visible_count as f32 * ROW_HEIGHT;
         let padding_v = 6.0;
         let estimated_h = rows_h + padding_v;
 
@@ -272,6 +343,32 @@ impl JoinAutocomplete {
                 .min((screen.bottom() - estimated_h - 6.0).max(screen.top() + 6.0));
         }
 
+        let popup_rect = Rect::from_min_size(pos2(popup_x, popup_y), vec2(popup_width, estimated_h));
+        let (cur_pointer_pos, scroll_y) = egui_ctx.input(|i| {
+            let mut wheel_y = 0.0f32;
+            for ev in &i.events {
+                if let egui::Event::MouseWheel { delta, .. } = ev {
+                    wheel_y += delta.y;
+                }
+            }
+            (i.pointer.hover_pos(), wheel_y)
+        });
+        let pointer_moved = cur_pointer_pos != self.last_pointer_pos;
+        self.last_pointer_pos = cur_pointer_pos;
+
+        if has_scrollbar
+            && scroll_y != 0.0
+            && cur_pointer_pos.is_some_and(|p| popup_rect.contains(p))
+        {
+            if scroll_y < 0.0 {
+                self.scroll_window(1);
+            } else {
+                self.scroll_window(-1);
+            }
+        }
+
+        let visible_start = self.scroll_offset;
+        let visible_end = (visible_start + visible_count).min(total);
         let mut clicked_pos: Option<usize> = None;
 
         Area::new(Id::new("grimcodex_join_autocomplete"))
@@ -288,7 +385,12 @@ impl JoinAutocomplete {
                         ui.set_width(popup_width - 8.0);
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-                        for (pos, &entry_idx) in self.matches.iter().enumerate() {
+                        let right_pad = if has_scrollbar { 6.0 } else { 0.0 };
+                        let mut first_row_rect: Option<Rect> = None;
+                        let mut last_row_rect: Option<Rect> = None;
+
+                        for pos in visible_start..visible_end {
+                            let entry_idx = self.matches[pos];
                             let entry = &self.entries[entry_idx];
                             let is_selected = pos == self.selected;
 
@@ -296,38 +398,83 @@ impl JoinAutocomplete {
                                 vec2(ui.available_width(), ROW_HEIGHT),
                                 Sense::click(),
                             );
+                            if first_row_rect.is_none() {
+                                first_row_rect = Some(rect);
+                            }
+                            last_row_rect = Some(rect);
 
-                            if response.hovered() {
+                            if pointer_moved && response.hovered() {
                                 self.selected = pos;
                             }
                             if response.clicked() {
                                 clicked_pos = Some(pos);
                             }
 
+                            let row_rect = if has_scrollbar {
+                                Rect::from_min_max(rect.min, pos2(rect.right() - right_pad, rect.bottom()))
+                            } else {
+                                rect
+                            };
+
                             let painter = ui.painter();
                             if is_selected {
                                 painter.rect_filled(
-                                    rect,
+                                    row_rect,
                                     CornerRadius::same(3),
                                     COLOR_SELECTED_BG,
                                 );
                                 // Crisp blue accent bar on the left of the active row.
                                 let accent = Rect::from_min_max(
-                                    pos2(rect.left() + 1.0, rect.top() + 2.5),
-                                    pos2(rect.left() + 3.0, rect.bottom() - 2.5),
+                                    pos2(row_rect.left() + 1.0, row_rect.top() + 2.5),
+                                    pos2(row_rect.left() + 3.0, row_rect.bottom() - 2.5),
                                 );
                                 painter.rect_filled(accent, CornerRadius::same(1), COLOR_JOIN_BLUE);
                             } else if response.hovered() {
-                                painter.rect_filled(rect, CornerRadius::same(3), COLOR_HOVER_BG);
+                                painter.rect_filled(row_rect, CornerRadius::same(3), COLOR_HOVER_BG);
                             }
 
-                            let job = build_row_layout_job(entry, ui.available_width() - 12.0);
+                            let job = build_row_layout_job(entry, row_rect.width() - 12.0);
                             let galley = painter.layout_job(job);
-                            let text_y = rect.center().y - galley.size().y * 0.5;
+                            let text_y = row_rect.center().y - galley.size().y * 0.5;
                             painter.galley(
-                                pos2(rect.left() + 7.0, text_y),
+                                pos2(row_rect.left() + 7.0, text_y),
                                 galley,
                                 COLOR_MAP_WHITE,
+                            );
+                        }
+
+                        if has_scrollbar
+                            && let (Some(top_rect), Some(bot_rect)) = (first_row_rect, last_row_rect)
+                        {
+                            let track_top = top_rect.top() + 2.0;
+                            let track_bottom = bot_rect.bottom() - 2.0;
+                            let track_h = (track_bottom - track_top).max(1.0);
+                            let track_x = top_rect.right() - 3.5;
+                            let track_rect = Rect::from_min_max(
+                                pos2(track_x, track_top),
+                                pos2(track_x + 2.5, track_bottom),
+                            );
+                            let painter = ui.painter();
+                            painter.rect_filled(
+                                track_rect,
+                                CornerRadius::same(1),
+                                COLOR_SCROLL_TRACK,
+                            );
+
+                            let thumb_h = ((visible_count as f32 / total as f32) * track_h)
+                                .clamp(14.0, track_h);
+                            let max_offset = (total - visible_count).max(1);
+                            let progress = (self.scroll_offset as f32 / max_offset as f32)
+                                .clamp(0.0, 1.0);
+                            let thumb_y = track_top + progress * (track_h - thumb_h);
+                            let thumb_rect = Rect::from_min_max(
+                                pos2(track_x, thumb_y),
+                                pos2(track_x + 2.5, thumb_y + thumb_h),
+                            );
+                            painter.rect_filled(
+                                thumb_rect,
+                                CornerRadius::same(1),
+                                COLOR_SCROLL_THUMB,
                             );
                         }
                     });
@@ -344,6 +491,8 @@ impl JoinAutocomplete {
         self.active_state = None;
         self.matches.clear();
         self.selected = 0;
+        self.scroll_offset = 0;
+        self.last_pointer_pos = None;
         self.last_text.clear();
         self.dismissed_text = None;
     }
@@ -375,6 +524,8 @@ impl JoinAutocomplete {
                 self.last_text.clear();
                 self.matches.clear();
                 self.selected = 0;
+                self.scroll_offset = 0;
+                self.last_pointer_pos = None;
             }
         }
     }
@@ -458,10 +609,12 @@ pub fn parse_join_query(text: &str) -> Option<&str> {
     Some(after)
 }
 
-fn compute_matches(entries: &[MapEntry], raw_query: &str, limit: usize) -> Vec<usize> {
+fn compute_matches_into(entries: &[MapEntry], raw_query: &str, out: &mut Vec<usize>) {
+    out.clear();
     let q = raw_query.trim().to_ascii_lowercase();
     if q.is_empty() {
-        return (0..entries.len().min(limit)).collect();
+        out.extend(0..entries.len());
+        return;
     }
 
     let tokens: Vec<&str> = q.split_whitespace().collect();
@@ -529,7 +682,16 @@ fn compute_matches(entries: &[MapEntry], raw_query: &str, limit: usize) -> Vec<u
         })
     });
 
-    scored.into_iter().take(limit).map(|x| x.2).collect()
+    out.reserve(scored.len());
+    out.extend(scored.into_iter().map(|x| x.2));
+}
+
+#[cfg(test)]
+fn compute_matches(entries: &[MapEntry], raw_query: &str, limit: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    compute_matches_into(entries, raw_query, &mut out);
+    out.truncate(limit);
+    out
 }
 
 fn find_word_prefix(haystack: &str, needle: &str) -> Option<usize> {
@@ -673,6 +835,71 @@ mod tests {
         assert_eq!(parse_join_query("/join digitalmain-"), None);
         assert_eq!(parse_join_query("/join digitalmain-9999"), None);
         assert_eq!(parse_join_query("hello"), None);
+    }
+
+    #[test]
+    fn computes_all_matches_and_wraps_five_row_window() {
+        let entries = parse_csv(EMBEDDED_MAP_CSV);
+        let mut all_a = Vec::new();
+        compute_matches_into(&entries, "a", &mut all_a);
+        assert!(
+            all_a.len() > MAX_VISIBLE * 10,
+            "expected full match list (>50), got {}",
+            all_a.len()
+        );
+
+        let mut ac = JoinAutocomplete::new();
+        ac.matches = (0..12).collect();
+        ac.selected = 0;
+        ac.scroll_offset = 0;
+
+        // First 4 ArrowDown steps stay inside the initial [0..5) window.
+        for expected in 1..MAX_VISIBLE {
+            ac.move_selection(1);
+            assert_eq!(ac.selected, expected);
+            assert_eq!(ac.scroll_offset, 0);
+        }
+
+        // Next ArrowDown scrolls the 5-row window to [1..6).
+        ac.move_selection(1);
+        assert_eq!(ac.selected, 5);
+        assert_eq!(ac.scroll_offset, 1);
+
+        // Advance to the last item (11) -> window [7..12).
+        for _ in 6..12 {
+            ac.move_selection(1);
+        }
+        assert_eq!(ac.selected, 11);
+        assert_eq!(ac.scroll_offset, 7);
+
+        // One more ArrowDown at bottom wraps cleanly back to top (0, window [0..5)).
+        ac.move_selection(1);
+        assert_eq!(ac.selected, 0);
+        assert_eq!(ac.scroll_offset, 0);
+
+        // ArrowUp at top wraps cleanly to bottom (11, window [7..12)).
+        ac.move_selection(-1);
+        assert_eq!(ac.selected, 11);
+        assert_eq!(ac.scroll_offset, 7);
+
+        // Moving up within [7..12) keeps window fixed until passing top of window.
+        for expected in (7..11).rev() {
+            ac.move_selection(-1);
+            assert_eq!(ac.selected, expected);
+            assert_eq!(ac.scroll_offset, 7);
+        }
+        ac.move_selection(-1);
+        assert_eq!(ac.selected, 6);
+        assert_eq!(ac.scroll_offset, 6);
+
+        // Mouse-wheel scroll clamps and keeps selection visible.
+        ac.scroll_window(-100);
+        assert_eq!(ac.scroll_offset, 0);
+        assert!(ac.selected < MAX_VISIBLE);
+
+        ac.scroll_window(100);
+        assert_eq!(ac.scroll_offset, 7);
+        assert!((7..12).contains(&ac.selected));
     }
 }
 
