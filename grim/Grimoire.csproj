@@ -331,7 +331,7 @@
     <Compile Include="Grimoire\UI\GrimDarkForm.cs" />
     <Compile Include="Grimoire\UI\SuperLagKillerOverlay.cs" />
     <Compile Include="Grimoire\Tools\CodexBankManager.cs" />
-    <Compile Include="Grimoire\Tools\VoiceChatManager.cs" />
+    <Compile Include="Grimoire\Tools\CodexInterface\VoiceChatManager.cs" />
     <Compile Include="Grimoire\Tools\ClientConfig.cs" />
     <Compile Include="Grimoire\Tools\CodexInterface\CodexInterfaceManager.cs" />
     <Compile Include="Grimoire\Tools\CodexInterface\CodexInterfacePayload.cs" />
@@ -577,6 +577,9 @@
     <Compile Include="Grimoire\UI\BotManager.Designer.cs">
       <DependentUpon>BotManager.cs</DependentUpon>
     </Compile>
+    <Compile Include="Grimoire\UI\BotManager.EditTab.cs">
+      <DependentUpon>BotManager.cs</DependentUpon>
+    </Compile>
     <Compile Include="Grimoire\UI\CommandColorForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -773,6 +776,7 @@
       <Generator>PublicResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
+    <EmbeddedResource Include="Resources\AqwSplashLogo.png" />
   </ItemGroup>
   <ItemGroup>
     <BootstrapperPackage Include="Microsoft.Net.Framework.3.5.SP1">

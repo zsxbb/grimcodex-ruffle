@@ -64,7 +64,7 @@ namespace Grimoire.UI
             tbInputVol.Value = boostVal;
             lblInputVol.Text = $"Mic Boost (Input): {boostVal}%";
 
-            int volVal = Math.Max(0, Math.Min(200, (int)(VoiceChatManager.Instance.voiceVolume * 100f)));
+            int volVal = Math.Max(0, Math.Min(300, (int)(VoiceChatManager.Instance.voiceVolume * 100f)));
             tbOutputVol.Value = volVal;
             lblOutputVol.Text = $"Voice Volume (Output): {volVal}%";
             SyncTimerState();
@@ -105,12 +105,12 @@ namespace Grimoire.UI
 
         private void chkMute_CheckedChanged(object sender, EventArgs e)
         {
-            VoiceChatManager.Instance.isMuted = chkMute.Checked;
+            VoiceChatManager.Instance.SetMuted(chkMute.Checked);
         }
 
         private void chkDeafen_CheckedChanged(object sender, EventArgs e)
         {
-            VoiceChatManager.Instance.isDeafened = chkDeafen.Checked;
+            VoiceChatManager.Instance.SetDeafened(chkDeafen.Checked);
         }
 
         private void chkLoopback_CheckedChanged(object sender, EventArgs e)

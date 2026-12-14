@@ -6,6 +6,11 @@
 /Mods/
 /plugins/
 
+## Pure Rust rewrite (local-only, excluded from non-rs repo)
+/codex-rs/
+/dist-rs/
+/engine/ruffle/desktop/src/codex_host.rs
+
 ## Rust engine build artifacts & temp
 /engine/target/
 /engine/pgo-extracted/

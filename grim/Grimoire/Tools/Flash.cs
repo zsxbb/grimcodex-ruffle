@@ -43,7 +43,7 @@ namespace Grimoire.Tools
         public static event FlashErrorHandler FlashError;
 
         public static event Action<int> SwfLoadProgress;
-        public static volatile int LastSwfLoadProgress;
+        public static volatile int LastSwfLoadProgress = -1;
         public static event Action<Server[]> ServersLoaded;
 
         private static int _respawnSeq;
@@ -479,6 +479,7 @@ namespace Grimoire.Tools
                         if (pct >= 100)
                         {
                             Flash.Call("SetTitle", $"GrimCodex Ruffle {Program.Version}");
+                            CodexInterface.CodexInterfaceManager.NotifyGameSwfLoaded();
                         }
                     }
                     break;
@@ -531,6 +532,9 @@ namespace Grimoire.Tools
                     FlashCall2?.Invoke(name, args[0]);
                     FlashCall?.Invoke(Bridge, name, args[0]);
                     break;
+
+                case "codexVoice":
+                    return CodexInterface.CodexInterfaceManager.HandleVoiceCall(args);
             }
 
             return null;

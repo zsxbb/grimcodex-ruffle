@@ -14,6 +14,8 @@ use ruffle_core::events::{ImeEvent, ImeNotification, PlayerNotification};
 use ruffle_core::swf::HeaderExt;
 use ruffle_frontend_utils::content::ContentDescriptor;
 use ruffle_render::backend::ViewportDimensions;
+#[cfg(feature = "codex-host")]
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -40,6 +42,8 @@ struct MainWindow {
     /// whole display list, which stalls crowded scenes. Moves are coalesced and applied
     /// at most once per movie frame, plus right before any click.
     mouse_move_pending: bool,
+    /// Primary active touchscreen finger ID (maps `WindowEvent::Touch` to Flash left-mouse input).
+    active_touch_id: Option<u64>,
     /// AQW build (testing): a pointer fed to the movie instead of the real one (see
     /// `TestPointer`).
     test_pointer: Option<TestPointer>,
@@ -52,6 +56,7 @@ struct MainWindow {
     min_window_size: LogicalSize<u32>,
     max_window_size: PhysicalSize<u32>,
     no_gui: bool,
+    codex_host_mode: bool,
     preferred_width: Option<f64>,
     preferred_height: Option<f64>,
     start_fullscreen: bool,
@@ -1156,6 +1161,7 @@ impl MainWindow {
                 self.player.handle_event(PlayerEvent::FocusGained);
             }
             WindowEvent::Focused(false) => {
+                self.active_touch_id = None;
                 #[cfg(windows)]
                 if self.preferences.cli.parent_hwnd.is_some() {
                     crate::windows::release_embedded_capture_if_idle(self.gui.window(), true);
@@ -1229,6 +1235,79 @@ impl MainWindow {
                     crate::windows::release_embedded_capture_if_idle(self.gui.window(), false);
                 }
                 self.check_redraw();
+            }
+            WindowEvent::Touch(touch) => {
+                if self.gui.is_context_menu_visible() || self.test_pointer.is_some() {
+                    return;
+                }
+
+                use ruffle_core::events::MouseButton as RuffleMouseButton;
+                use winit::event::TouchPhase;
+
+                match touch.phase {
+                    TouchPhase::Started => {
+                        if self.active_touch_id.is_some() {
+                            return;
+                        }
+                        self.active_touch_id = Some(touch.id);
+
+                        #[cfg(windows)]
+                        if self.preferences.cli.parent_hwnd.is_some() {
+                            crate::windows::focus_embedded(self.gui.window());
+                        }
+
+                        self.mouse_pos = touch.location;
+                        self.mouse_move_pending = false;
+                        if let Some(mut player) = self.player.get() {
+                            player.set_mouse_in_stage(true);
+                        }
+                        let (x, y) = self.gui.window_to_movie_position(touch.location);
+                        self.player.handle_event(PlayerEvent::MouseMove { x, y });
+                        self.player.handle_event(PlayerEvent::MouseDown {
+                            x,
+                            y,
+                            button: RuffleMouseButton::Left,
+                            index: None,
+                        });
+                        self.check_redraw();
+                    }
+                    TouchPhase::Moved => {
+                        if self.active_touch_id != Some(touch.id) {
+                            return;
+                        }
+                        if touch.location == self.mouse_pos {
+                            return;
+                        }
+                        self.mouse_pos = touch.location;
+                        self.mouse_move_pending = true;
+                        if unbatched_mouse_moves() {
+                            self.flush_mouse_move();
+                        }
+                    }
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        if self.active_touch_id != Some(touch.id) {
+                            return;
+                        }
+                        self.active_touch_id = None;
+                        self.mouse_pos = touch.location;
+                        self.mouse_move_pending = false;
+                        let (x, y) = self.gui.window_to_movie_position(touch.location);
+                        self.player.handle_event(PlayerEvent::MouseMove { x, y });
+                        self.player.handle_event(PlayerEvent::MouseUp {
+                            x,
+                            y,
+                            button: RuffleMouseButton::Left,
+                        });
+                        #[cfg(windows)]
+                        if self.preferences.cli.parent_hwnd.is_some() {
+                            crate::windows::release_embedded_capture_if_idle(
+                                self.gui.window(),
+                                false,
+                            );
+                        }
+                        self.check_redraw();
+                    }
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 if self.gui.is_context_menu_visible() {
@@ -1569,13 +1648,14 @@ impl MainWindow {
         let height_offset = if self.gui.window().fullscreen().is_some() || self.no_gui {
             0.0
         } else {
-            MENU_HEIGHT as f64
+            self.gui.effective_menu_height_px() as f64
         };
 
         // To prevent issues like waiting on resize indefinitely (#11364) or desyncing the window state on Windows,
         // do not resize while window is maximized or embedded in a parent HWND.
-        let should_resize =
-            !self.gui.window().is_maximized() && self.preferences.cli.parent_hwnd.is_none();
+        let should_resize = !self.gui.window().is_maximized()
+            && self.preferences.cli.parent_hwnd.is_none()
+            && !self.codex_host_mode;
 
         let (viewport_size, state) = if should_resize {
             let movie_width = swf_header.stage_size().width().to_pixels();
@@ -2206,14 +2286,33 @@ impl MainWindow {
     }
 }
 
+#[cfg(feature = "codex-host")]
+struct ChildWindow {
+    id: String,
+    window: Arc<winit::window::Window>,
+    surface: wgpu::Surface<'static>,
+    surface_config: wgpu::SurfaceConfiguration,
+    egui_ctx: egui::Context,
+    egui_winit: egui_winit::State,
+    egui_renderer: egui_wgpu::Renderer,
+    size: PhysicalSize<u32>,
+}
+
 pub struct App {
     main_window: Option<MainWindow>,
+    #[cfg(feature = "codex-host")]
+    child_windows: HashMap<WindowId, ChildWindow>,
     runtime: Option<tokio::runtime::Runtime>,
     gilrs: Option<Gilrs>,
     event_loop_proxy: EventLoopProxy<RuffleEvent>,
     preferences: GlobalPreferences,
     font_database: fontdb::Database,
     in_process_bridge: Option<crate::grim_ipc::GrimIpcBridge>,
+    #[cfg(feature = "codex-host")]
+    codex_callbacks: Option<crate::codex_host::SharedCodexCallbacks>,
+    codex_top_bar_height: u32,
+    codex_title: Option<String>,
+    codex_initial_logical_size: Option<(u32, u32)>,
 }
 
 /// Enters the tokio runtime context.
@@ -2226,20 +2325,63 @@ macro_rules! enter_runtime {
 
 impl App {
     pub fn new(preferences: GlobalPreferences) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
-        Self::new_internal(preferences, None, false)
+        Self::new_internal(
+            preferences,
+            None,
+            false,
+            #[cfg(feature = "codex-host")]
+            None,
+            MENU_HEIGHT,
+            None,
+            None,
+        )
     }
 
     pub fn new_in_process(
         preferences: GlobalPreferences,
         bridge: crate::grim_ipc::GrimIpcBridge,
     ) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
-        Self::new_internal(preferences, Some(bridge), true)
+        Self::new_internal(
+            preferences,
+            Some(bridge),
+            true,
+            #[cfg(feature = "codex-host")]
+            None,
+            MENU_HEIGHT,
+            None,
+            None,
+        )
+    }
+
+    #[cfg(feature = "codex-host")]
+    pub fn new_codex_host(
+        preferences: GlobalPreferences,
+        bridge: crate::grim_ipc::GrimIpcBridge,
+        callbacks: crate::codex_host::SharedCodexCallbacks,
+        top_bar_height: u32,
+        window_title: String,
+        initial_logical_size: (u32, u32),
+    ) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
+        Self::new_internal(
+            preferences,
+            Some(bridge),
+            false,
+            Some(callbacks),
+            top_bar_height,
+            Some(window_title),
+            Some(initial_logical_size),
+        )
     }
 
     fn new_internal(
         preferences: GlobalPreferences,
         in_process_bridge: Option<crate::grim_ipc::GrimIpcBridge>,
         any_thread: bool,
+        #[cfg(feature = "codex-host")]
+        codex_callbacks: Option<crate::codex_host::SharedCodexCallbacks>,
+        codex_top_bar_height: u32,
+        codex_title: Option<String>,
+        codex_initial_logical_size: Option<(u32, u32)>,
     ) -> Result<(Self, EventLoop<RuffleEvent>), Error> {
         let mut builder = EventLoop::with_user_event();
         #[cfg(windows)]
@@ -2257,26 +2399,310 @@ impl App {
         let mut font_database = fontdb::Database::default();
         font_database.load_system_fonts();
 
-        let gilrs = Gilrs::new()
-            .inspect_err(|err| {
-                tracing::warn!("Gamepad support could not be initialized: {err}");
-            })
-            .ok();
+        // Skip USB gamepad enumeration in Pure Rust AQW host mode for faster startup.
+        #[cfg(feature = "codex-host")]
+        let skip_gilrs = codex_callbacks.is_some();
+        #[cfg(not(feature = "codex-host"))]
+        let skip_gilrs = false;
+        let gilrs = if skip_gilrs {
+            None
+        } else {
+            Gilrs::new()
+                .inspect_err(|err| {
+                    tracing::warn!("Gamepad support could not be initialized: {err}");
+                })
+                .ok()
+        };
         let event_loop_proxy = event_loop.create_proxy();
         let runtime = tokio::runtime::Runtime::new()?;
 
         Ok((
             Self {
                 main_window: None,
+                #[cfg(feature = "codex-host")]
+                child_windows: HashMap::new(),
                 runtime: Some(runtime),
                 gilrs,
                 event_loop_proxy,
                 font_database,
                 preferences,
                 in_process_bridge,
+                #[cfg(feature = "codex-host")]
+                codex_callbacks,
+                codex_top_bar_height,
+                codex_title,
+                codex_initial_logical_size,
             },
             event_loop,
         ))
+    }
+
+    #[cfg(feature = "codex-host")]
+    fn open_or_focus_child_window(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        spec: crate::codex_host::CodexWindowSpec,
+    ) {
+        for child in self.child_windows.values() {
+            if child.id == spec.id {
+                child.window.focus_window();
+                child.window.request_redraw();
+                return;
+            }
+        }
+        let Some(main_window) = &self.main_window else {
+            return;
+        };
+        let descriptors = main_window.gui.descriptors().clone();
+        let surface_format = main_window.gui.surface_format();
+
+        let icon_bytes = include_bytes!("../assets/grimcodex-icon-64.rgba");
+        let icon = Icon::from_rgba(icon_bytes.to_vec(), 64, 64).ok();
+
+        let mut attrs = WindowAttributes::default()
+            .with_title(&spec.title)
+            .with_inner_size(LogicalSize::new(spec.width as f64, spec.height as f64))
+            .with_min_inner_size(LogicalSize::new(
+                spec.min_width.max(200.0) as f64,
+                spec.min_height.max(120.0) as f64,
+            ))
+            .with_resizable(spec.resizable)
+            .with_visible(true);
+        if let Some(icon) = icon {
+            attrs = attrs.with_window_icon(Some(icon));
+        }
+
+        let Ok(raw_window) = event_loop.create_window(attrs) else {
+            tracing::error!("Failed to create pop-out window '{}'", spec.id);
+            return;
+        };
+        let window = Arc::new(raw_window);
+        let size = window.inner_size();
+        let Ok(surface) = descriptors.wgpu_instance.create_surface(window.clone()) else {
+            tracing::error!("Failed to create wgpu surface for '{}'", spec.id);
+            return;
+        };
+        let surface_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: surface_format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: Vec::new(),
+        };
+        surface.configure(&descriptors.device, &surface_config);
+
+        let egui_ctx = egui::Context::default();
+        egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        let mut egui_winit = egui_winit::State::new(
+            egui_ctx.clone(),
+            egui::ViewportId::ROOT,
+            window.as_ref(),
+            Some(window.scale_factor() as f32),
+            None,
+            None,
+        );
+        egui_winit.set_max_texture_side(descriptors.limits.max_texture_dimension_2d as usize);
+
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &descriptors.device,
+            surface_format,
+            egui_wgpu::RendererOptions {
+                msaa_samples: 1,
+                depth_stencil_format: None,
+                dithering: false,
+                predictable_texture_filtering: false,
+            },
+        );
+
+        let win_id = window.id();
+        window.request_redraw();
+        self.child_windows.insert(
+            win_id,
+            ChildWindow {
+                id: spec.id,
+                window,
+                surface,
+                surface_config,
+                egui_ctx,
+                egui_winit,
+                egui_renderer,
+                size,
+            },
+        );
+    }
+
+    #[cfg(feature = "codex-host")]
+    fn close_child_window_by_id(&mut self, id: &str) {
+        let target_wid = self
+            .child_windows
+            .iter()
+            .find(|(_, cw)| cw.id == id)
+            .map(|(wid, _)| *wid);
+        if let Some(wid) = target_wid {
+            self.child_windows.remove(&wid);
+            if let Some(cb) = &self.codex_callbacks
+                && let Ok(mut guard) = cb.lock()
+            {
+                guard.on_child_window_closed(id);
+            }
+        }
+    }
+
+    #[cfg(feature = "codex-host")]
+    fn handle_child_window_event(&mut self, window_id: WindowId, event: WindowEvent) {
+        let mut should_close = false;
+        let mut closed_id: Option<String> = None;
+
+        if let Some(child) = self.child_windows.get_mut(&window_id) {
+            match &event {
+                WindowEvent::CloseRequested => {
+                    should_close = true;
+                    closed_id = Some(child.id.clone());
+                }
+                WindowEvent::Resized(new_size) => {
+                    if new_size.width > 0 && new_size.height > 0 {
+                        child.size = *new_size;
+                        child.surface_config.width = new_size.width;
+                        child.surface_config.height = new_size.height;
+                        if let Some(main_window) = &self.main_window {
+                            child
+                                .surface
+                                .configure(&main_window.gui.descriptors().device, &child.surface_config);
+                        }
+                        child.window.request_redraw();
+                    }
+                }
+                WindowEvent::RedrawRequested => {
+                    if let (Some(main_window), Some(callbacks)) =
+                        (&self.main_window, &self.codex_callbacks)
+                    {
+                        let descriptors = main_window.gui.descriptors().clone();
+                        let raw_input = child.egui_winit.take_egui_input(&child.window);
+                        let mut keep_open = true;
+                        let child_id = child.id.clone();
+                        let mut full_output = child.egui_ctx.run_ui(raw_input, |ui| {
+                            if let Ok(mut cb) = callbacks.lock() {
+                                keep_open = cb.render_child_window(&child_id, ui);
+                            }
+                        });
+                        if !keep_open {
+                            should_close = true;
+                            closed_id = Some(child.id.clone());
+                        }
+                        child
+                            .egui_winit
+                            .handle_platform_output(&child.window, full_output.platform_output);
+
+                        for (id, deltas) in full_output.textures_delta.set.drain() {
+                            for delta in &deltas {
+                                child.egui_renderer.update_texture(
+                                    &descriptors.device,
+                                    &descriptors.queue,
+                                    id,
+                                    delta,
+                                );
+                            }
+                        }
+
+                        if child.size.width > 0 && child.size.height > 0 {
+                            let clipped = child
+                                .egui_ctx
+                                .tessellate(full_output.shapes, full_output.pixels_per_point);
+                            let screen_desc = egui_wgpu::ScreenDescriptor {
+                                size_in_pixels: [child.size.width, child.size.height],
+                                pixels_per_point: child.window.scale_factor() as f32,
+                            };
+
+                            if let Ok(surface_tex) = match child.surface.get_current_texture() {
+                                wgpu::CurrentSurfaceTexture::Success(t)
+                                | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
+                                wgpu::CurrentSurfaceTexture::Outdated
+                                | wgpu::CurrentSurfaceTexture::Lost => {
+                                    child
+                                        .surface
+                                        .configure(&descriptors.device, &child.surface_config);
+                                    Err(())
+                                }
+                                _ => Err(()),
+                            } {
+                                let mut encoder = descriptors.device.create_command_encoder(
+                                    &wgpu::CommandEncoderDescriptor {
+                                        label: Some("codex child egui encoder"),
+                                    },
+                                );
+                                let mut cbs = child.egui_renderer.update_buffers(
+                                    &descriptors.device,
+                                    &descriptors.queue,
+                                    &mut encoder,
+                                    &clipped,
+                                    &screen_desc,
+                                );
+                                {
+                                    let view = surface_tex
+                                        .texture
+                                        .create_view(&wgpu::TextureViewDescriptor::default());
+                                    let mut pass = encoder
+                                        .begin_render_pass(&wgpu::RenderPassDescriptor {
+                                            label: Some("codex child egui pass"),
+                                            color_attachments: &[Some(
+                                                wgpu::RenderPassColorAttachment {
+                                                    view: &view,
+                                                    resolve_target: None,
+                                                    ops: wgpu::Operations {
+                                                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                                                            r: 0.11,
+                                                            g: 0.11,
+                                                            b: 0.12,
+                                                            a: 1.0,
+                                                        }),
+                                                        store: wgpu::StoreOp::Store,
+                                                    },
+                                                    depth_slice: None,
+                                                },
+                                            )],
+                                            ..Default::default()
+                                        })
+                                        .forget_lifetime();
+                                    child.egui_renderer.render(&mut pass, &clipped, &screen_desc);
+                                }
+                                cbs.push(encoder.finish());
+                                descriptors.queue.submit(cbs);
+                                descriptors.queue.present(surface_tex);
+                            }
+                        }
+
+                        for id in full_output.textures_delta.free.drain() {
+                            child.egui_renderer.free_texture(&id);
+                        }
+
+                        if child.egui_ctx.has_requested_repaint() {
+                            child.window.request_redraw();
+                        }
+                    }
+                }
+                _ => {}
+            }
+
+            if !should_close && !matches!(event, WindowEvent::RedrawRequested) {
+                let resp = child.egui_winit.on_window_event(&child.window, &event);
+                if resp.repaint {
+                    child.window.request_redraw();
+                }
+            }
+        }
+
+        if should_close {
+            self.child_windows.remove(&window_id);
+            if let (Some(id), Some(cb)) = (closed_id, &self.codex_callbacks)
+                && let Ok(mut guard) = cb.lock()
+            {
+                guard.on_child_window_closed(&id);
+            }
+        }
     }
 }
 
@@ -2310,7 +2736,11 @@ impl ApplicationHandler<RuffleEvent> for App {
 
             let mut window_attributes = WindowAttributes::default()
                 .with_visible(false)
-                .with_title(crate::window_title()) // AQW build
+                .with_title(
+                    self.codex_title
+                        .clone()
+                        .unwrap_or_else(crate::window_title),
+                ) // AQW build
                 .with_window_icon(Some(icon))
                 .with_min_inner_size(min_window_size);
 
@@ -2322,6 +2752,9 @@ impl ApplicationHandler<RuffleEvent> for App {
                     window_attributes = window_attributes
                         .with_inner_size(PhysicalSize::new(w.max(1.0) as u32, h.max(1.0) as u32));
                 }
+            } else if let Some((w, h)) = self.codex_initial_logical_size {
+                window_attributes = window_attributes
+                    .with_inner_size(LogicalSize::new(f64::from(w), f64::from(h)));
             }
 
             #[cfg(target_os = "linux")]
@@ -2378,6 +2811,9 @@ impl ApplicationHandler<RuffleEvent> for App {
                 &font_database,
                 movie_url.clone(),
                 no_gui,
+                #[cfg(feature = "codex-host")]
+                self.codex_callbacks.clone(),
+                self.codex_top_bar_height,
             )
             .expect("GUI controller should be created");
 
@@ -2415,6 +2851,15 @@ impl ApplicationHandler<RuffleEvent> for App {
                 ipc.send_ready(hwnd);
             }
 
+            #[cfg(feature = "codex-host")]
+            if let Some(cb) = &self.codex_callbacks
+                && let Ok(mut guard) = cb.lock()
+            {
+                guard.on_ready(crate::codex_host::CodexEngineHandle::new(
+                    event_loop_proxy.clone(),
+                ));
+            }
+
             let mut loaded = LoadingState::Loading;
 
             if movie_url.is_none() {
@@ -2437,6 +2882,10 @@ impl ApplicationHandler<RuffleEvent> for App {
                 min_window_size,
                 max_window_size,
                 no_gui,
+                #[cfg(feature = "codex-host")]
+                codex_host_mode: self.codex_callbacks.is_some(),
+                #[cfg(not(feature = "codex-host"))]
+                codex_host_mode: false,
                 preferred_width,
                 preferred_height,
                 start_fullscreen,
@@ -2446,6 +2895,7 @@ impl ApplicationHandler<RuffleEvent> for App {
                 occluded: false,
                 mouse_pos: PhysicalPosition::new(0.0, 0.0),
                 mouse_move_pending: false,
+                active_touch_id: None,
                 test_pointer: TestPointer::from_env(),
                 test_hooks: crate::test_hooks::TestHooks::from_env(),
                 fps_frames: 0,
@@ -2766,6 +3216,35 @@ impl ApplicationHandler<RuffleEvent> for App {
                 }
             }
 
+            #[cfg(feature = "codex-host")]
+            (_, RuffleEvent::CodexOpenWindow(spec)) => {
+                self.open_or_focus_child_window(event_loop, spec);
+            }
+
+            #[cfg(feature = "codex-host")]
+            (_, RuffleEvent::CodexCloseWindow(id)) => {
+                self.close_child_window_by_id(&id);
+            }
+
+            #[cfg(feature = "codex-host")]
+            (Some(main_window), RuffleEvent::CodexRedrawMain) => {
+                main_window.gui.window().request_redraw();
+            }
+
+            #[cfg(feature = "codex-host")]
+            (_, RuffleEvent::CodexRedrawChild(id)) => {
+                for child in self.child_windows.values() {
+                    if child.id == id {
+                        child.window.request_redraw();
+                    }
+                }
+            }
+
+            #[cfg(feature = "codex-host")]
+            (Some(main_window), RuffleEvent::CodexSetTitle(title)) => {
+                main_window.gui.window().set_title(&title);
+            }
+
             (_, RuffleEvent::ExitRequested) => {
                 event_loop.exit();
             }
@@ -2777,10 +3256,18 @@ impl ApplicationHandler<RuffleEvent> for App {
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
+        window_id: WindowId,
         event: WindowEvent,
     ) {
         enter_runtime!(self);
+
+        #[cfg(not(feature = "codex-host"))]
+        let _ = window_id;
+        #[cfg(feature = "codex-host")]
+        if self.child_windows.contains_key(&window_id) {
+            self.handle_child_window_event(window_id, event);
+            return;
+        }
 
         if let Some(main_window) = &mut self.main_window {
             main_window.window_event(event_loop, event);
@@ -2822,8 +3309,11 @@ impl ApplicationHandler<RuffleEvent> for App {
         let segments = ruffle_render_wgpu::segments::clear();
         crate::grimcodex::release_video_memory_adapter();
         // `MainWindow` needs a tokio context to properly drop.
+        // Drop any pop-out child windows first so their surfaces release before the shared device.
         {
             enter_runtime!(self);
+            #[cfg(feature = "codex-host")]
+            self.child_windows.clear();
             let _ = self.main_window.take();
         }
         // AQW build: how the close divides (a slow one was seen under a heavy load: where).

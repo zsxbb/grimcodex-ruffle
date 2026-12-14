@@ -73,9 +73,19 @@ pub struct GuiController {
     size: PhysicalSize<u32>,
     /// If this is set, we should not render the main menu.
     no_gui: bool,
+    /// Pure Rust GrimCodex host callbacks (replaces Ruffle's default menu bar with 1:1 Root bar).
+    #[cfg(feature = "codex-host")]
+    codex_host: Option<crate::codex_host::SharedCodexCallbacks>,
+    /// Logical pixel height of the top bar (24 for stock Ruffle, 30 for GrimCodex Root bar).
+    top_bar_height: u32,
+    /// Surface texture format (shared with native OS pop-out child windows).
+    #[cfg_attr(not(feature = "codex-host"), allow(dead_code))]
+    surface_format: wgpu::TextureFormat,
     /// AQW build: whether egui drew anything (menu bar, dialog, context menu, debug UI) in the
     /// last frame. Without any of it, a GUI-only repaint would present the same picture again.
     ui_visible: bool,
+    /// Cached cursor icon while skipping idle egui passes so pointer changes still apply.
+    last_idle_cursor: Option<egui::CursorIcon>,
     theme_controller: ThemeController,
     #[cfg(feature = "tracy_images")]
     tracy_frame_captures: crate::tracy::FrameCapturesHolder,
@@ -89,6 +99,9 @@ impl GuiController {
         font_database: &Database,
         initial_movie_url: Option<Url>,
         no_gui: bool,
+        #[cfg(feature = "codex-host")]
+        codex_host: Option<crate::codex_host::SharedCodexCallbacks>,
+        codex_top_bar_height: u32,
     ) -> anyhow::Result<Self> {
         let wanted: wgpu::Backends = preferences.graphics_backends().into();
         // AQW build: a driver crash from here until shortly after the first frame counts as
@@ -249,10 +262,24 @@ impl GuiController {
         );
         egui_winit.set_max_texture_side(descriptors.limits.max_texture_dimension_2d as usize);
 
+        #[cfg(feature = "codex-host")]
+        let has_codex = codex_host.is_some();
+        #[cfg(not(feature = "codex-host"))]
+        let has_codex = false;
+        let top_bar_height = if has_codex {
+            codex_top_bar_height
+        } else {
+            MENU_HEIGHT
+        };
+        let initial_menu_h = if window.fullscreen().is_some() || (no_gui && !has_codex) {
+            0
+        } else {
+            top_bar_height
+        };
         let movie_view_renderer = Arc::new(MovieViewRenderer::new(
             &descriptors.device,
             surface_format,
-            window.fullscreen().is_none() && !no_gui,
+            initial_menu_h,
             size.height,
             window.scale_factor(),
         ));
@@ -303,7 +330,12 @@ impl GuiController {
             movie_binds: None,
             size,
             no_gui,
+            #[cfg(feature = "codex-host")]
+            codex_host,
+            top_bar_height,
+            surface_format,
             ui_visible: true,
+            last_idle_cursor: None,
             theme_controller,
             #[cfg(feature = "tracy_images")]
             tracy_frame_captures,
@@ -316,6 +348,30 @@ impl GuiController {
 
     pub fn descriptors(&self) -> &Arc<Descriptors> {
         &self.descriptors
+    }
+
+    fn has_codex_host(&self) -> bool {
+        #[cfg(feature = "codex-host")]
+        {
+            self.codex_host.is_some()
+        }
+        #[cfg(not(feature = "codex-host"))]
+        {
+            false
+        }
+    }
+
+    #[cfg(feature = "codex-host")]
+    pub fn surface_format(&self) -> wgpu::TextureFormat {
+        self.surface_format
+    }
+
+    pub fn effective_menu_height_px(&self) -> u32 {
+        if self.window.fullscreen().is_some() || (self.no_gui && !self.has_codex_host()) {
+            0
+        } else {
+            self.top_bar_height
+        }
     }
 
     pub fn file_picker(&self) -> FilePicker {
@@ -412,7 +468,7 @@ impl GuiController {
         }
         self.movie_view_renderer.update_resolution(
             &self.descriptors,
-            self.window.fullscreen().is_none() && !self.no_gui,
+            self.effective_menu_height_px(),
             self.size.height,
             self.window.scale_factor(),
         );
@@ -500,10 +556,11 @@ impl GuiController {
     }
 
     pub fn height_offset(&self) -> f64 {
-        if self.window.fullscreen().is_some() || self.no_gui {
+        let px = self.effective_menu_height_px();
+        if px == 0 {
             0.0
         } else {
-            MENU_HEIGHT as f64 * self.window.scale_factor()
+            f64::from(px) * self.window.scale_factor()
         }
     }
 
@@ -538,58 +595,101 @@ impl GuiController {
         }
 
         let raw_input = self.egui_winit.take_egui_input(&self.window);
-        let show_menu = self.window.fullscreen().is_none() && !self.no_gui;
-        let mut counter_shapes = 0;
-        let counter_top = self.height_offset();
-        let render_scale = self.movie_render_scale();
-        let mut movie_mutated_by_gui = false;
-        let mut full_output = self.egui_winit.egui_ctx().run_ui(raw_input, |ui| {
-            movie_mutated_by_gui = self.gui.update(
-                self.egui_winit.egui_ctx(),
-                ui,
-                show_menu,
-                player.as_deref_mut(),
-                if show_menu {
-                    MENU_HEIGHT as f64 * self.window.scale_factor()
-                } else {
-                    0.0
-                },
-                |x, y| (x / render_scale, y / render_scale + counter_top),
-            );
-            if !self.gui.is_low_resource() && crate::grimcodex::show_fps() {
-                counter_shapes = fps_counter(ui.ctx(), counter_top);
-            }
+        let has_codex_host = self.has_codex_host();
+        let show_menu = self.window.fullscreen().is_none() && !self.no_gui && !has_codex_host;
+        let show_fps = !self.gui.is_low_resource() && crate::grimcodex::show_fps();
+        let has_shortcut_event = raw_input.events.iter().any(|ev| {
+            matches!(
+                ev,
+                egui::Event::Key { modifiers, .. } if modifiers.command || modifiers.ctrl || modifiers.alt
+            )
         });
-        // AQW build: the FPS counter (GrimCodex's settings) is redrawn with the movie's frames
-        // only, so on its own it isn't UI that wants repaints (see `wants_redraws`).
-        self.ui_visible = full_output.shapes.len() > counter_shapes;
-        self.repaint_after = full_output
-            .viewport_output
-            .get(&ViewportId::ROOT)
-            .expect("Root viewport must exist")
-            .repaint_delay;
-
-        // If we're not in a UI, tell egui which cursor we prefer to use instead
-        if !self.egui_winit.egui_ctx().egui_wants_pointer_input()
-            && let Some(player) = player.as_deref()
-        {
-            full_output.platform_output.cursor_icon =
-                <dyn Any>::downcast_ref::<DesktopUiBackend>(player.ui())
-                    .unwrap_or_else(|| panic!("UI Backend should be DesktopUiBackend"))
-                    .cursor();
-        }
-        self.egui_winit
-            .handle_platform_output(&self.window, full_output.platform_output);
-
-        let clipped_primitives = self
-            .egui_winit
-            .egui_ctx()
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
+        let skip_egui = !has_codex_host
+            && !self.ui_visible
+            && !show_fps
+            && !has_shortcut_event
+            && !self.gui.needs_egui_pass(show_menu, player.as_deref_mut())
+            && !self.egui_winit.egui_ctx().has_requested_repaint();
 
         let scale_factor = self.window.scale_factor() as f32;
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.size.width, self.size.height],
             pixels_per_point: scale_factor,
+        };
+
+        let (clipped_primitives, textures_delta, movie_mutated_by_gui) = if skip_egui {
+            self.repaint_after = Duration::MAX;
+            if let Some(player) = player.as_deref() {
+                let cursor = <dyn Any>::downcast_ref::<DesktopUiBackend>(player.ui())
+                    .unwrap_or_else(|| panic!("UI Backend should be DesktopUiBackend"))
+                    .cursor();
+                if self.last_idle_cursor != Some(cursor) {
+                    self.last_idle_cursor = Some(cursor);
+                    let mut platform_output = egui::PlatformOutput::default();
+                    platform_output.cursor_icon = cursor;
+                    self.egui_winit
+                        .handle_platform_output(&self.window, platform_output);
+                }
+            }
+            (Vec::new(), egui::TexturesDelta::default(), false)
+        } else {
+            self.last_idle_cursor = None;
+            let mut counter_shapes = 0;
+            let counter_top = self.height_offset();
+            let render_scale = self.movie_render_scale();
+            let mut movie_mutated = false;
+            let mut full_output = self.egui_winit.egui_ctx().run_ui(raw_input, |ui| {
+                #[cfg(feature = "codex-host")]
+                if let Some(codex_cb) = &self.codex_host
+                    && let Ok(mut cb) = codex_cb.lock()
+                {
+                    let top_h = if self.window.fullscreen().is_some() {
+                        0.0
+                    } else {
+                        self.top_bar_height as f32
+                    };
+                    cb.render_main_ui(ui, top_h, self.gui.is_low_resource());
+                }
+                if !(has_codex_host && self.gui.is_low_resource()) {
+                    movie_mutated = self.gui.update(
+                        self.egui_winit.egui_ctx(),
+                        ui,
+                        show_menu,
+                        player.as_deref_mut(),
+                        counter_top,
+                        |x, y| (x / render_scale, y / render_scale + counter_top),
+                    );
+                }
+                if show_fps {
+                    counter_shapes = fps_counter(ui.ctx(), counter_top);
+                }
+            });
+            // AQW build: the FPS counter (GrimCodex's settings) is redrawn with the movie's frames
+            // only, so on its own it isn't UI that wants repaints (see `wants_redraws`).
+            self.ui_visible = full_output.shapes.len() > counter_shapes;
+            self.repaint_after = full_output
+                .viewport_output
+                .get(&ViewportId::ROOT)
+                .expect("Root viewport must exist")
+                .repaint_delay;
+
+            // If we're not in a UI, tell egui which cursor we prefer to use instead
+            if !self.egui_winit.egui_ctx().egui_wants_pointer_input()
+                && let Some(player) = player.as_deref()
+            {
+                full_output.platform_output.cursor_icon =
+                    <dyn Any>::downcast_ref::<DesktopUiBackend>(player.ui())
+                        .unwrap_or_else(|| panic!("UI Backend should be DesktopUiBackend"))
+                        .cursor();
+            }
+            self.egui_winit
+                .handle_platform_output(&self.window, full_output.platform_output);
+
+            let primitives = self
+                .egui_winit
+                .egui_ctx()
+                .tessellate(full_output.shapes, full_output.pixels_per_point);
+            (primitives, full_output.textures_delta, movie_mutated)
         };
 
         // (From upstream.) Debug tools draw over the movie and can modify it. While any of
@@ -631,7 +731,7 @@ impl GuiController {
         };
         let frame = GuiFrame {
             primitives: clipped_primitives,
-            textures_delta: full_output.textures_delta,
+            textures_delta,
             screen_descriptor,
             movie,
         };
@@ -745,7 +845,8 @@ impl GuiController {
 
     /// AQW build: whether GUI-only repaints are useful: egui shows something, or is about to.
     pub fn wants_redraws(&self) -> bool {
-        self.ui_visible
+        self.has_codex_host()
+            || self.ui_visible
             || self.gui.is_context_menu_visible()
             || self.gui.is_join_autocomplete_visible()
     }
@@ -876,24 +977,32 @@ fn present_frame(
 ) {
     // The UI's texture changes first (a font atlas, say): a frame that can't be drawn must not
     // lose them, or the menus would show missing or garbled text until egui remade them.
-    let mut egui_renderer = lock(egui_renderer);
-    for (id, image_deltas) in frame.textures_delta.set.drain() {
-        for image_delta in &image_deltas {
-            egui_renderer.update_texture(
-                &descriptors.device,
-                &descriptors.queue,
-                id,
-                image_delta,
-            );
+    let has_egui_work = !frame.primitives.is_empty() || !frame.textures_delta.is_empty();
+    let mut egui_renderer_guard = if has_egui_work {
+        let mut guard = lock(egui_renderer);
+        for (id, image_deltas) in frame.textures_delta.set.drain() {
+            for image_delta in &image_deltas {
+                guard.update_texture(
+                    &descriptors.device,
+                    &descriptors.queue,
+                    id,
+                    image_delta,
+                );
+            }
         }
-    }
+        Some(guard)
+    } else {
+        None
+    };
     let mut slot = lock(surface);
     // Laid out for another size: the window was resized after this frame was queued (the
     // resize reconfigured the surface under this lock). Skip it; the next frame is laid out
     // for the new size. Drawn, its menu would fall outside the surface (a wgpu validation
     // error: "Scissor Rect ... is not contained in the render target", fatal).
     if frame.screen_descriptor.size_in_pixels != [slot.config.width, slot.config.height] {
-        free_textures(&mut egui_renderer, &mut frame);
+        if let Some(ref mut guard) = egui_renderer_guard {
+            free_textures(guard, &mut frame);
+        }
         return;
     }
     let surface_texture = match slot.surface.get_current_texture() {
@@ -920,14 +1029,18 @@ fn present_frame(
             // AQW build: (with the render thread: nothing submits meanwhile.)
             let _gate = ruffle_render_wgpu::render_thread::reconfiguring();
             surface.configure(&descriptors.device, config);
-            free_textures(&mut egui_renderer, &mut frame);
+            if let Some(ref mut guard) = egui_renderer_guard {
+                free_textures(guard, &mut frame);
+            }
             return;
         }
         wgpu::CurrentSurfaceTexture::Timeout => {
             // Acquiring the frame took too long (a full second, as of wgpu 29).
             // The best thing we can do is skip a frame and wait.
             tracing::warn!("Surface acquisition timed out, skipping a frame");
-            free_textures(&mut egui_renderer, &mut frame);
+            if let Some(ref mut guard) = egui_renderer_guard {
+                free_textures(guard, &mut frame);
+            }
             return;
         }
         wgpu::CurrentSurfaceTexture::Occluded => {
@@ -939,7 +1052,9 @@ fn present_frame(
             // Unlike `Timeout`, this returns immediately, so it would repeat
             // at the movie's frame rate: keep it quiet, it's not an error.
             tracing::trace!("Surface is occluded, skipping a frame");
-            free_textures(&mut egui_renderer, &mut frame);
+            if let Some(ref mut guard) = egui_renderer_guard {
+                free_textures(guard, &mut frame);
+            }
             return;
         }
         wgpu::CurrentSurfaceTexture::Validation => {
@@ -954,13 +1069,17 @@ fn present_frame(
             label: Some("egui encoder"),
         });
 
-    let mut command_buffers = egui_renderer.update_buffers(
-        &descriptors.device,
-        &descriptors.queue,
-        &mut encoder,
-        &frame.primitives,
-        &frame.screen_descriptor,
-    );
+    let mut command_buffers = if let Some(ref mut guard) = egui_renderer_guard {
+        guard.update_buffers(
+            &descriptors.device,
+            &descriptors.queue,
+            &mut encoder,
+            &frame.primitives,
+            &frame.screen_descriptor,
+        )
+    } else {
+        Vec::new()
+    };
 
     {
         let surface_view = surface_texture.texture.create_view(&Default::default());
@@ -995,7 +1114,9 @@ fn present_frame(
             crate::gui::movie::blit(movie_view_renderer, movie, &mut render_pass);
         }
 
-        egui_renderer.render(&mut render_pass, &frame.primitives, &frame.screen_descriptor);
+        if let Some(ref guard) = egui_renderer_guard {
+            guard.render(&mut render_pass, &frame.primitives, &frame.screen_descriptor);
+        }
 
         #[cfg(feature = "tracy_images")]
         {
@@ -1010,8 +1131,10 @@ fn present_frame(
     // Free textures only after submitting the command buffer that may still
     // reference them.  Destroying a texture before its usage is submitted
     // causes a wgpu validation panic.
-    free_textures(&mut egui_renderer, &mut frame);
-    drop(egui_renderer);
+    if let Some(mut guard) = egui_renderer_guard {
+        free_textures(&mut guard, &mut frame);
+        drop(guard);
+    }
 
     window.pre_present_notify();
     descriptors.queue.present(surface_texture);

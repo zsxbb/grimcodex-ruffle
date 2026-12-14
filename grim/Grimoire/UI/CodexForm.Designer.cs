@@ -154,7 +154,7 @@ namespace Grimoire.UI
             // 
             this.tbOutputVol.AutoSize = false;
             this.tbOutputVol.Location = new System.Drawing.Point(10, 176);
-            this.tbOutputVol.Maximum = 200;
+            this.tbOutputVol.Maximum = 300;
             this.tbOutputVol.Minimum = 0;
             this.tbOutputVol.Name = "tbOutputVol";
             this.tbOutputVol.Size = new System.Drawing.Size(210, 24);

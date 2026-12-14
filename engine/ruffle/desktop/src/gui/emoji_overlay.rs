@@ -8,10 +8,9 @@ use ruffle_core::{FocusedEditTextState, Player};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use winit::keyboard::{Key, NamedKey};
 
-const RELOAD_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_VISIBLE_ROWS: usize = 5;
 const POPUP_MIN_WIDTH: f32 = 185.0;
 const POPUP_MAX_WIDTH: f32 = 250.0;
@@ -40,13 +39,6 @@ const COLOR_SCROLL_THUMB: Color32 = Color32::from_rgba_premultiplied(50, 150, 90
 struct EmojiEntry {
     code: String,
     path: PathBuf,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FileSig {
-    name: String,
-    len: u64,
-    modified: Option<SystemTime>,
 }
 
 struct EmojiFrame {
@@ -99,8 +91,6 @@ pub struct EmojiOverlay {
     decode_tx: Option<Sender<DecodeRequest>>,
     decode_rx: Option<Receiver<DecodeResponse>>,
     in_flight: HashSet<String>,
-    dir_sig: Vec<FileSig>,
-    last_reload_check: Instant,
     anim_epoch: Instant,
 
     active_state: Option<FocusedEditTextState>,
@@ -126,8 +116,6 @@ impl EmojiOverlay {
             decode_tx: None,
             decode_rx: None,
             in_flight: HashSet::new(),
-            dir_sig: Vec::new(),
-            last_reload_check: Instant::now() - RELOAD_CHECK_INTERVAL,
             anim_epoch: Instant::now(),
             active_state: None,
             active_colon_byte: 0,
@@ -139,7 +127,7 @@ impl EmojiOverlay {
             last_pointer_pos: None,
             consumed_nav_key: false,
         };
-        this.reload_catalog(true);
+        this.load_catalog_once();
         this
     }
 
@@ -154,36 +142,23 @@ impl EmojiOverlay {
                 && ruffle_core::aqw_emoji::has_active_placements())
     }
 
+    pub fn needs_egui_pass(&self, low_resource: bool) -> bool {
+        self.is_popup_visible()
+            || !self.in_flight.is_empty()
+            || (!low_resource && ruffle_core::aqw_emoji::has_active_placements())
+    }
+
     pub fn take_consumed_nav_key(&mut self) -> bool {
         std::mem::take(&mut self.consumed_nav_key)
     }
 
-    fn reload_catalog(&mut self, force: bool) {
-        if !force && self.last_reload_check.elapsed() < RELOAD_CHECK_INTERVAL {
-            return;
-        }
-        self.last_reload_check = Instant::now();
-
+    /// Loads the emoji catalog once at startup (no periodic disk re-scans during gameplay).
+    fn load_catalog_once(&mut self) {
         let Some(dir) = resolve_emoji_dir() else {
-            if !self.entries.is_empty() {
-                self.entries.clear();
-                self.code_to_path.clear();
-                self.reset_decoded_cache();
-                self.dir_sig.clear();
-                self.matches.clear();
-                self.selected = 0;
-                self.scroll_offset = 0;
-                self.last_text.clear();
-                ruffle_core::aqw_emoji::set_known_codes(std::iter::empty());
-            }
             return;
         };
 
-        let (entries, sig) = scan_emoji_dir(&dir);
-        if !force && sig == self.dir_sig {
-            return;
-        }
-
+        let entries = scan_emoji_dir(&dir);
         let mut code_to_path = HashMap::with_capacity(entries.len());
         let mut codes = Vec::with_capacity(entries.len());
         for entry in &entries {
@@ -199,20 +174,7 @@ impl EmojiOverlay {
 
         self.entries = entries;
         self.code_to_path = code_to_path;
-        self.reset_decoded_cache();
-        self.dir_sig = sig;
-        self.matches.clear();
-        self.selected = 0;
-        self.scroll_offset = 0;
-        self.last_text.clear();
         ruffle_core::aqw_emoji::set_known_codes(codes);
-    }
-
-    fn reset_decoded_cache(&mut self) {
-        self.decoded.clear();
-        self.decoded_bytes = 0;
-        self.in_flight.clear();
-        self.catalog_gen = self.catalog_gen.wrapping_add(1);
     }
 
     fn ensure_decode_worker(&mut self) {
@@ -355,7 +317,6 @@ impl EmojiOverlay {
             return;
         };
 
-        self.reload_catalog(false);
         if self.entries.is_empty() {
             self.clear_popup();
             return;
@@ -1074,13 +1035,12 @@ fn resolve_emoji_dir() -> Option<PathBuf> {
     None
 }
 
-fn scan_emoji_dir(dir: &Path) -> (Vec<EmojiEntry>, Vec<FileSig>) {
+fn scan_emoji_dir(dir: &Path) -> Vec<EmojiEntry> {
     let Ok(rd) = std::fs::read_dir(dir) else {
-        return (Vec::new(), Vec::new());
+        return Vec::new();
     };
 
     let mut entries = Vec::new();
-    let mut sigs = Vec::new();
 
     for item in rd.flatten() {
         let path = item.path();
@@ -1107,24 +1067,12 @@ fn scan_emoji_dir(dir: &Path) -> (Vec<EmojiEntry>, Vec<FileSig>) {
             continue;
         }
 
-        let meta = item.metadata().ok();
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_string();
-        sigs.push(FileSig {
-            name: file_name,
-            len: meta.as_ref().map(|m| m.len()).unwrap_or(0),
-            modified: meta.and_then(|m| m.modified().ok()),
-        });
         entries.push(EmojiEntry { code, path });
     }
 
     entries.sort_by(|a, b| a.code.cmp(&b.code));
     entries.dedup_by(|a, b| a.code == b.code);
-    sigs.sort_by(|a, b| a.name.cmp(&b.name));
-    (entries, sigs)
+    entries
 }
 
 fn decode_emoji_file_raw(path: &Path) -> Option<DecodedRawEmoji> {
@@ -1410,8 +1358,6 @@ mod tests {
             decode_tx: None,
             decode_rx: None,
             in_flight: HashSet::new(),
-            dir_sig: Vec::new(),
-            last_reload_check: Instant::now(),
             anim_epoch: Instant::now(),
             active_state: None,
             active_colon_byte: 0,
@@ -1454,8 +1400,6 @@ mod tests {
             decode_tx: None,
             decode_rx: None,
             in_flight: HashSet::new(),
-            dir_sig: Vec::new(),
-            last_reload_check: Instant::now(),
             anim_epoch: Instant::now(),
             active_state: None,
             active_colon_byte: 0,

@@ -8,6 +8,8 @@
 mod app;
 mod backends;
 mod cli;
+#[cfg(feature = "codex-host")]
+pub mod codex_host;
 mod custom_event;
 mod dbus;
 pub mod grim_ffi;
@@ -16,7 +18,7 @@ mod gui;
 mod heap_census;
 mod log;
 mod memory_split;
-mod grimcodex;
+pub mod grimcodex;
 mod player;
 mod preferences;
 mod test_hooks;
@@ -25,6 +27,10 @@ mod tracy;
 mod util;
 #[cfg(windows)]
 mod windows;
+
+pub use egui;
+pub use ruffle_core;
+pub use winit;
 
 use crate::preferences::GlobalPreferences;
 use anyhow::{Context, Error};

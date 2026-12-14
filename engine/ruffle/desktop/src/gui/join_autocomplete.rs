@@ -4,11 +4,9 @@ use egui::{
 };
 use ruffle_core::{FocusedEditTextState, Player};
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
 use winit::keyboard::{Key, NamedKey};
 
 const EMBEDDED_MAP_CSV: &str = include_str!("../../../../../data/locations_mapnames.csv");
-const RELOAD_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 
 const MAX_VISIBLE: usize = 5;
 const POPUP_MIN_WIDTH: f32 = 210.0;
@@ -45,17 +43,8 @@ pub enum KeyAction {
     TextUpdated,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ExternalCsvSignature {
-    path: PathBuf,
-    modified: Option<SystemTime>,
-    len: u64,
-}
-
 pub struct JoinAutocomplete {
     entries: Vec<MapEntry>,
-    loaded_source: Option<ExternalCsvSignature>,
-    last_reload_check: Instant,
     active_state: Option<FocusedEditTextState>,
     last_text: String,
     dismissed_text: Option<String>,
@@ -69,15 +58,13 @@ pub struct JoinAutocomplete {
 
 impl JoinAutocomplete {
     pub fn new() -> Self {
-        let (entries, loaded_source) = load_map_entries();
+        let entries = load_map_entries();
         tracing::info!(
             "Loaded {} AQW /join autocomplete map entries",
             entries.len()
         );
         Self {
             entries,
-            loaded_source,
-            last_reload_check: Instant::now(),
             active_state: None,
             last_text: String::new(),
             dismissed_text: None,
@@ -125,10 +112,6 @@ impl JoinAutocomplete {
             self.last_text = state.text;
             return;
         };
-
-        // Only check disk for hot-reloaded CSV when the user is actually typing `/join ...`
-        // so regular chat typing never hits synchronous filesystem metadata syscalls.
-        self.maybe_reload_external_csv();
 
         let text_changed = state.text != self.last_text;
         if text_changed || self.active_state.is_none() {
@@ -496,39 +479,6 @@ impl JoinAutocomplete {
         self.last_text.clear();
         self.dismissed_text = None;
     }
-
-    /// Hot-reloads `data/locations_mapnames.csv` if the background sync wrote or updated it.
-    fn maybe_reload_external_csv(&mut self) {
-        if self.last_reload_check.elapsed() < RELOAD_CHECK_INTERVAL {
-            return;
-        }
-        self.last_reload_check = Instant::now();
-
-        let Some(sig) = detect_external_csv_signature() else {
-            return;
-        };
-        if self.loaded_source.as_ref() == Some(&sig) {
-            return;
-        }
-
-        if let Ok(content) = std::fs::read_to_string(&sig.path) {
-            let parsed = parse_csv(&content);
-            if !parsed.is_empty() {
-                tracing::info!(
-                    "Reloaded {} AQW /join autocomplete map entries from {}",
-                    parsed.len(),
-                    sig.path.display()
-                );
-                self.entries = parsed;
-                self.loaded_source = Some(sig);
-                self.last_text.clear();
-                self.matches.clear();
-                self.selected = 0;
-                self.scroll_offset = 0;
-                self.last_pointer_pos = None;
-            }
-        }
-    }
 }
 
 fn build_row_layout_job(entry: &MapEntry, max_width: f32) -> LayoutJob {
@@ -711,23 +661,7 @@ fn find_word_prefix(haystack: &str, needle: &str) -> Option<usize> {
     None
 }
 
-fn detect_external_csv_signature() -> Option<ExternalCsvSignature> {
-    for candidate in external_csv_candidates() {
-        if let Ok(meta) = std::fs::metadata(&candidate)
-            && meta.is_file()
-            && meta.len() > 0
-        {
-            return Some(ExternalCsvSignature {
-                path: candidate,
-                modified: meta.modified().ok(),
-                len: meta.len(),
-            });
-        }
-    }
-    None
-}
-
-fn load_map_entries() -> (Vec<MapEntry>, Option<ExternalCsvSignature>) {
+fn load_map_entries() -> Vec<MapEntry> {
     for candidate in external_csv_candidates() {
         if let Ok(meta) = std::fs::metadata(&candidate)
             && meta.is_file()
@@ -740,16 +674,11 @@ fn load_map_entries() -> (Vec<MapEntry>, Option<ExternalCsvSignature>) {
                     "Loaded /join map list from external file: {}",
                     candidate.display()
                 );
-                let sig = ExternalCsvSignature {
-                    path: candidate,
-                    modified: meta.modified().ok(),
-                    len: meta.len(),
-                };
-                return (parsed, Some(sig));
+                return parsed;
             }
         }
     }
-    (parse_csv(EMBEDDED_MAP_CSV), None)
+    parse_csv(EMBEDDED_MAP_CSV)
 }
 
 fn external_csv_candidates() -> Vec<PathBuf> {
