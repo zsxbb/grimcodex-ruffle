@@ -275,6 +275,18 @@ impl RuffleGui {
             || self.death_overlay.has_visible_content(self.low_resource)
     }
 
+    pub fn needs_egui_pass(&self, show_menu: bool, player: Option<&mut Player>) -> bool {
+        self.low_resource
+            || show_menu
+            || self.dialogs.has_open_dialogs()
+            || self.context_menu.is_some()
+            || self.join_autocomplete.is_visible()
+            || self.emoji_overlay.needs_egui_pass(self.low_resource)
+            || self.death_overlay.needs_egui_pass(self.low_resource)
+            || !self.prompts.is_empty()
+            || player.is_some_and(|p| p.debug_ui().has_open_windows())
+    }
+
     pub fn sync_join_autocomplete(&mut self, player: &mut Player) {
         self.join_autocomplete.sync_from_player(player);
         self.emoji_overlay.sync_from_player(player);

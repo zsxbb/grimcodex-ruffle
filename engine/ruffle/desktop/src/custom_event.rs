@@ -60,4 +60,24 @@ pub enum RuffleEvent {
 
     /// Grim integration: command received over the Named Pipe IPC channel.
     GrimIpc(crate::grim_ipc::GrimIpcCommand),
+
+    /// Pure Rust host: open or focus a native OS pop-out tool window.
+    #[cfg(feature = "codex-host")]
+    CodexOpenWindow(crate::codex_host::CodexWindowSpec),
+
+    /// Pure Rust host: close a native OS pop-out tool window.
+    #[cfg(feature = "codex-host")]
+    CodexCloseWindow(String),
+
+    /// Pure Rust host: request redraw on the main game window.
+    #[cfg(feature = "codex-host")]
+    CodexRedrawMain,
+
+    /// Pure Rust host: request redraw on a pop-out tool window.
+    #[cfg(feature = "codex-host")]
+    CodexRedrawChild(String),
+
+    /// Pure Rust host: update the main window title.
+    #[cfg(feature = "codex-host")]
+    CodexSetTitle(String),
 }

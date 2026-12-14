@@ -48,9 +48,14 @@ namespace Grimoire.Tools
 
         private ClientWebSocket wsClient;
         private readonly SemaphoreSlim wsSendLock = new SemaphoreSlim(1, 1);
+        private int _pendingWsControlSends = 0;
+        private int _statusDesiredSeq = 0;
+        private int _statusSentSeq = 0;
+        private long _lastStatusAttemptTicks = 0;
         private CancellationTokenSource wsCts;
         private bool isWsRunning = false;
         public bool isWsConnected = false;
+        private volatile bool wsServerSupportsStatus = false;
         public string lastWsError = "None";
 
         // Network configurations (Legacy Raw UDP/TCP)
@@ -74,9 +79,19 @@ namespace Grimoire.Tools
         public bool isMuted = false;
         public bool isDeafened = false;
         public bool isLoopback = false;
+        public bool noiseSuppression = true;
         public float voiceVolume = 1.0f;
         public float voiceBoost = 1.0f;
         public int selectedMicIndex = 0;
+
+        // DSP Noise Suppression state (Krisp-style HPF + adaptive noise floor + voice-band soft gate)
+        private float nsHpPrevInL = 0f, nsHpPrevOutL = 0f;
+        private float nsHpPrevInR = 0f, nsHpPrevOutR = 0f;
+        private float nsLpState = 0f, nsBpHpPrevIn = 0f, nsBpHpPrevOut = 0f;
+        private float nsNoiseFloor = 0.008f;
+        private float nsCurrentGain = 0.04f;
+        private int nsHoldFrames = 0;
+        private DateTime lastSelfSpoke = DateTime.MinValue;
 
         private bool cachedIsLoggedIn = false;
         private string cachedUsername = "";
@@ -157,46 +172,101 @@ namespace Grimoire.Tools
             }
         }
 
-        // UI update timer
-        private System.Windows.Forms.Timer uiTimer;
+        // Background update loop (off UI thread to avoid blocking WinForms/render frame pacing)
+        private CancellationTokenSource updateLoopCts;
+        private int lastAreaChangeSeq = -1;
+        private int locationPollCounter = 0;
         private float presenceBroadcastTimer = 0f;
         private float keepAliveTimer = 0f;
         private string lastServerName = "";
         private string lastMapName = "";
         private string lastCellName = "";
 
+        public event Action VoiceStateChanged;
+
+        public void ClearAllPeerBuffers()
+        {
+            lock (peersLock)
+            {
+                foreach (var peer in activePeers.Values)
+                {
+                    peer.ClearAudioBuffer();
+                }
+            }
+        }
+
+        private static string CleanFlashString(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = raw.Trim().Trim('"').Trim();
+            if (s.Equals("null", StringComparison.OrdinalIgnoreCase) || s.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                return "";
+            return s;
+        }
+
         private string GetCurrentGameServer()
         {
-            string server = Proxy.Instance?.ServerAddress ?? "";
+            string server = "";
+            try
+            {
+                server = CleanFlashString(Flash.GetGameObject("objServerInfo.sName"));
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(server))
+            {
+                server = CleanFlashString(Proxy.Instance?.ServerAddress);
+            }
             if (string.IsNullOrEmpty(server))
             {
                 try
                 {
-                    server = Flash.Call<string>("RealAddress", new string[0]) ?? "";
+                    server = CleanFlashString(Flash.Call<string>("RealAddress", new string[0]));
                 }
-                catch {}
+                catch { }
             }
             return server;
+        }
+
+        private string GetCurrentMapRoom()
+        {
+            string area = "";
+            try
+            {
+                area = CleanFlashString(Flash.GetGameObject("world.strAreaName"));
+            }
+            catch { }
+            if (string.IsNullOrEmpty(area))
+            {
+                area = CleanFlashString(Player.Map);
+            }
+            return area;
         }
 
         private VoiceChatManager()
         {
             // Initialize Opus Encoder/Decoder for loopback (Stereo)
             encoder = new OpusEncoder(sampleRate, channels, OpusApplication.OPUS_APPLICATION_VOIP);
+            try { encoder.SignalType = OpusSignal.OPUS_SIGNAL_VOICE; } catch { }
             loopbackDecoder = new OpusDecoder(sampleRate, channels);
             
-            // Load saved volume and boost settings
+            // Load saved volume, boost, and noise suppression settings
             try
             {
                 string savedVol = Botting.Config.Instance?.Get("CodexVoice_Volume");
                 if (!string.IsNullOrEmpty(savedVol) && float.TryParse(savedVol, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v))
                 {
-                    voiceVolume = Math.Max(0f, Math.Min(2.0f, v));
+                    voiceVolume = Math.Max(0f, Math.Min(3.0f, v));
                 }
                 string savedBoost = Botting.Config.Instance?.Get("CodexVoice_Boost");
                 if (!string.IsNullOrEmpty(savedBoost) && float.TryParse(savedBoost, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float b))
                 {
                     voiceBoost = Math.Max(0f, Math.Min(3.0f, b));
+                }
+                string savedNs = Botting.Config.Instance?.Get("CodexVoice_NoiseSuppress");
+                if (!string.IsNullOrEmpty(savedNs))
+                {
+                    noiseSuppression = savedNs == "1" || savedNs.Equals("true", StringComparison.OrdinalIgnoreCase);
                 }
             }
             catch {}
@@ -405,44 +475,46 @@ namespace Grimoire.Tools
 
         private void StartUpdateLoop()
         {
-            if (Root.Instance.InvokeRequired)
+            StopUpdateLoop();
+            lastAreaChangeSeq = Flash.AreaChangeSeq;
+            locationPollCounter = 0;
+            updateLoopCts = new CancellationTokenSource();
+            var ct = updateLoopCts.Token;
+            Task.Run(async () =>
             {
-                Root.Instance.Invoke(new Action(StartUpdateLoop));
-                return;
-            }
-            
-            uiTimer = new System.Windows.Forms.Timer();
-            uiTimer.Interval = 1000;
-            uiTimer.Tick += OnUiTimerTick;
-            uiTimer.Start();
+                while (!ct.IsCancellationRequested && isRunning)
+                {
+                    try
+                    {
+                        OnUpdateTick();
+                    }
+                    catch { }
+
+                    try
+                    {
+                        await Task.Delay(1000, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }, ct);
         }
 
         private void StopUpdateLoop()
         {
-            if (Root.Instance.InvokeRequired)
+            if (updateLoopCts != null)
             {
-                Root.Instance.Invoke(new Action(StopUpdateLoop));
-                return;
-            }
-            
-            if (uiTimer != null)
-            {
-                uiTimer.Stop();
-                uiTimer.Dispose();
-                uiTimer = null;
+                try { updateLoopCts.Cancel(); } catch { }
+                try { updateLoopCts.Dispose(); } catch { }
+                updateLoopCts = null;
             }
         }
 
-        private void OnUiTimerTick(object sender, EventArgs e)
+        private void OnUpdateTick()
         {
             if (!isRunning) return;
-
-            try
-            {
-                cachedIsLoggedIn = Player.IsLoggedIn;
-                cachedUsername = Player.Username ?? "";
-            }
-            catch {}
 
             // Decay VU meter
             if (micLevel > 0f)
@@ -453,58 +525,52 @@ namespace Grimoire.Tools
 
             if (!voiceEnabled) return;
 
-            // 0. Game Server changed check
-            string currentServer = GetCurrentGameServer();
-            if (currentServer != lastServerName && !string.IsNullOrEmpty(currentServer))
-            {
-                string oldServer = lastServerName;
-                lastServerName = currentServer;
-                Console.WriteLine($"[CodexVoice] Server changed from '{oldServer}' to '{currentServer}'. Re-syncing voice...");
-                lock (peersLock)
-                {
-                    foreach (var peer in activePeers.Values)
-                    {
-                        peer.Dispose();
-                    }
-                    activePeers.Clear();
-                }
-                BroadcastPresence(true);
-            }
+            locationPollCounter++;
+            int curAreaSeq = Flash.AreaChangeSeq;
+            bool areaChanged = curAreaSeq != lastAreaChangeSeq;
+            if (areaChanged) lastAreaChangeSeq = curAreaSeq;
 
-            // 1. Map changed check
-            string currentMap = Player.Map;
-            if (currentMap != lastMapName && !string.IsNullOrEmpty(currentMap))
+            // Only query Flash for login/map/cell on area change, initial tick, or every 3 seconds
+            // (eliminates 4 synchronous Flash FFI stalls per second on the UI thread)
+            bool shouldPollFlash = areaChanged || string.IsNullOrEmpty(cachedUsername) || (locationPollCounter % 3) == 0;
+            if (shouldPollFlash)
             {
-                string oldMap = lastMapName;
-                lastMapName = currentMap;
-                Console.WriteLine($"[CodexVoice] Map changed from '{oldMap}' to '{currentMap}'. Re-syncing voice...");
-                lock (peersLock)
+                try
                 {
-                    foreach (var peer in activePeers.Values)
+                    cachedIsLoggedIn = Player.IsLoggedIn;
+                    if (cachedIsLoggedIn && string.IsNullOrEmpty(cachedUsername))
                     {
-                        peer.Dispose();
+                        cachedUsername = Player.Username ?? "";
                     }
-                    activePeers.Clear();
                 }
-                BroadcastPresence(true);
-            }
+                catch { }
 
-            // 2. Cell changed check
-            string currentCell = Player.Cell;
-            if (currentCell != lastCellName && !string.IsNullOrEmpty(currentCell))
-            {
-                string oldCell = lastCellName;
-                lastCellName = currentCell;
-                Console.WriteLine($"[CodexVoice] Cell changed from '{oldCell}' to '{currentCell}'. Re-syncing voice...");
-                lock (peersLock)
+                // Atomic check for Server / Map-Room / Cell changes (prevents 3x redundant BroadcastPresence & Clear)
+                string currentServer = GetCurrentGameServer();
+                string currentMap = GetCurrentMapRoom();
+                string currentCell = CleanFlashString(Player.Cell);
+
+                bool serverChanged = !string.IsNullOrEmpty(currentServer) && !currentServer.Equals(lastServerName, StringComparison.OrdinalIgnoreCase);
+                bool mapChanged = !string.IsNullOrEmpty(currentMap) && !currentMap.Equals(lastMapName, StringComparison.OrdinalIgnoreCase);
+                bool cellChanged = !string.IsNullOrEmpty(currentCell) && !currentCell.Equals(lastCellName, StringComparison.OrdinalIgnoreCase);
+
+                if (serverChanged || mapChanged || cellChanged)
                 {
-                    foreach (var peer in activePeers.Values)
+                    if (!string.IsNullOrEmpty(currentServer)) lastServerName = currentServer;
+                    if (!string.IsNullOrEmpty(currentMap)) lastMapName = currentMap;
+                    if (!string.IsNullOrEmpty(currentCell)) lastCellName = currentCell;
+
+                    Console.WriteLine($"[CodexVoice] Location changed -> {lastServerName}|{lastMapName}|{lastCellName}. Re-syncing voice...");
+                    lock (peersLock)
                     {
-                        peer.Dispose();
+                        foreach (var peer in activePeers.Values)
+                        {
+                            peer.Dispose();
+                        }
+                        activePeers.Clear();
                     }
-                    activePeers.Clear();
+                    BroadcastPresence(true);
                 }
-                BroadcastPresence(true);
             }
 
             // 3. Periodic presence broadcast (every 15 seconds)
@@ -515,12 +581,16 @@ namespace Grimoire.Tools
                 BroadcastPresence(true);
             }
 
-            // 4. Periodic keepalive (every 1 second)
+            // 4. Periodic keepalive & legacy status fallback (skipped once VPS v2.1 JSON status is active)
             keepAliveTimer += 1.0f;
             if (keepAliveTimer >= 1.0f)
             {
                 keepAliveTimer = 0f;
                 SendKeepAliveToPeers();
+                if (!wsServerSupportsStatus && (locationPollCounter % 2) == 0)
+                {
+                    BroadcastVoiceStatusPacket();
+                }
             }
 
             // 5. Update cached cells of active peers (only in P2P mode to avoid unnecessary Flash COM calls)
@@ -637,23 +707,139 @@ namespace Grimoire.Tools
             }
         }
 
+        private static float SoftLimit(float x)
+        {
+            float abs = Math.Abs(x);
+            if (abs <= 0.85f) return x;
+            float excess = (abs - 0.85f) / 0.15f;
+            float shaped = 0.85f + 0.15f * (float)Math.Tanh(excess);
+            return x < 0f ? -shaped : shaped;
+        }
+
         private void ProcessAndSendLocalFrame(short[] frame)
         {
-            // Apply input boost & calculate mic level
             float boost = voiceBoost;
             float peak = 0f;
             int totalSamples = frameSize * channels; // 1920
 
-            for (int i = 0; i < totalSamples; i++)
+            if (noiseSuppression)
             {
-                float sampleVal = (frame[i] / 32767f) * boost;
-                sampleVal = Math.Min(1.0f, Math.Max(-1.0f, sampleVal));
-                frame[i] = (short)(sampleVal * 32767f);
+                // Stage 1: 85Hz High-Pass Filter (removes fan hum, desk thumps, DC offset)
+                // + Measure broadband & speech-band (300Hz-3500Hz) RMS energy
+                const float hpAlpha = 0.989f;
+                const float bpLpAlpha = 0.31f;  // ~3500Hz LPF at 48kHz
+                const float bpHpAlpha = 0.962f; // ~300Hz HPF at 48kHz
 
-                float absVal = Math.Abs(sampleVal);
-                if (absVal > peak) peak = absVal;
+                double sumSq = 0.0;
+                double bpSumSq = 0.0;
+
+                for (int i = 0; i < totalSamples; i += 2)
+                {
+                    float inL = frame[i] / 32767f;
+                    float inR = frame[i + 1] / 32767f;
+
+                    float outL = hpAlpha * (nsHpPrevOutL + inL - nsHpPrevInL);
+                    nsHpPrevInL = inL;
+                    nsHpPrevOutL = outL;
+
+                    float outR = hpAlpha * (nsHpPrevOutR + inR - nsHpPrevInR);
+                    nsHpPrevInR = inR;
+                    nsHpPrevOutR = outR;
+
+                    float mono = 0.5f * (outL + outR);
+                    sumSq += mono * mono;
+
+                    // Speech bandpass energy
+                    nsLpState += bpLpAlpha * (mono - nsLpState);
+                    float bp = bpHpAlpha * (nsBpHpPrevOut + nsLpState - nsBpHpPrevIn);
+                    nsBpHpPrevIn = nsLpState;
+                    nsBpHpPrevOut = bp;
+                    bpSumSq += bp * bp;
+
+                    // Temporarily store HPF-cleaned sample back (pre-boost)
+                    frame[i] = (short)(Math.Max(-1f, Math.Min(1f, outL)) * 32767f);
+                    frame[i + 1] = (short)(Math.Max(-1f, Math.Min(1f, outR)) * 32767f);
+                }
+
+                float rms = (float)Math.Sqrt(sumSq / frameSize);
+                float bpRms = (float)Math.Sqrt(bpSumSq / frameSize);
+
+                // Stage 2: Adaptive noise floor tracking
+                if (rms < nsNoiseFloor)
+                {
+                    nsNoiseFloor = nsNoiseFloor * 0.90f + rms * 0.10f;
+                }
+                else if (rms < nsNoiseFloor * 2.1f)
+                {
+                    nsNoiseFloor = nsNoiseFloor * 0.965f + rms * 0.035f;
+                }
+                if (nsNoiseFloor < 0.0025f) nsNoiseFloor = 0.0025f;
+                else if (nsNoiseFloor > 0.055f) nsNoiseFloor = 0.055f;
+
+                float snr = bpRms / Math.Max(0.002f, nsNoiseFloor);
+                float targetGain;
+                if (snr > 2.25f && bpRms > 0.010f)
+                {
+                    nsHoldFrames = 14; // ~280ms smooth hangover so syllables never chop
+                    targetGain = 1.0f;
+                }
+                else if (nsHoldFrames > 0)
+                {
+                    nsHoldFrames--;
+                    targetGain = 1.0f;
+                }
+                else if (snr > 1.35f)
+                {
+                    float t = (snr - 1.35f) / 0.90f;
+                    targetGain = 0.03f + t * t * 0.97f;
+                }
+                else
+                {
+                    targetGain = 0.03f; // ~-30dB smooth background suppression
+                }
+
+                // Stage 3: Per-sample smooth gain + boost + soft limiter
+                for (int i = 0; i < totalSamples; i += 2)
+                {
+                    float coeff = (targetGain > nsCurrentGain) ? 0.015f : 0.0009f;
+                    nsCurrentGain += (targetGain - nsCurrentGain) * coeff;
+
+                    float sL = SoftLimit((frame[i] / 32767f) * nsCurrentGain * boost);
+                    float sR = SoftLimit((frame[i + 1] / 32767f) * nsCurrentGain * boost);
+
+                    frame[i] = (short)(sL * 32767f);
+                    frame[i + 1] = (short)(sR * 32767f);
+
+                    float aL = Math.Abs(sL);
+                    float aR = Math.Abs(sR);
+                    if (aL > peak) peak = aL;
+                    if (aR > peak) peak = aR;
+                }
             }
+            else
+            {
+                for (int i = 0; i < totalSamples; i++)
+                {
+                    float sampleVal = SoftLimit((frame[i] / 32767f) * boost);
+                    frame[i] = (short)(sampleVal * 32767f);
+
+                    float absVal = Math.Abs(sampleVal);
+                    if (absVal > peak) peak = absVal;
+                }
+            }
+
             micLevel = peak;
+            if (peak > 0.025f && !isMuted)
+            {
+                lastSelfSpoke = DateTime.UtcNow;
+            }
+
+            // Client-side DTX (Silence Skip): when noise suppression gate is fully closed and user is silent,
+            // skip Opus encoding & network send to save ~70-85% upload/VPS bandwidth.
+            if (noiseSuppression && !isLoopback && nsHoldFrames == 0 && nsCurrentGain <= 0.045f && peak < 0.015f)
+            {
+                return;
+            }
 
             // Encode (Opus frame_size is samples per channel = 960)
             if (localCompBuffer == null)
@@ -742,6 +928,7 @@ namespace Grimoire.Tools
 
         private void SendAudioToPeers(byte[] data, int dataLen)
         {
+            if (isMuted || isDeafened) return;
             if (useWebSocket)
             {
                 if (!cachedIsLoggedIn || wsClient == null || wsClient.State != WebSocketState.Open) return;
@@ -749,15 +936,12 @@ namespace Grimoire.Tools
                 {
                     byte[] nameBytes = GetCachedUsernameBytes();
                     int totalLength = 1 + nameBytes.Length + dataLen;
-                    if (sendPacketBuffer == null || sendPacketBuffer.Length < totalLength)
-                    {
-                        sendPacketBuffer = new byte[totalLength * 2];
-                    }
-                    sendPacketBuffer[0] = (byte)nameBytes.Length;
-                    Array.Copy(nameBytes, 0, sendPacketBuffer, 1, nameBytes.Length);
-                    Array.Copy(data, 0, sendPacketBuffer, 1 + nameBytes.Length, dataLen);
+                    byte[] packetCopy = new byte[totalLength];
+                    packetCopy[0] = (byte)nameBytes.Length;
+                    Buffer.BlockCopy(nameBytes, 0, packetCopy, 1, nameBytes.Length);
+                    Buffer.BlockCopy(data, 0, packetCopy, 1 + nameBytes.Length, dataLen);
 
-                    _ = SendWebSocketBinaryAsync(sendPacketBuffer, totalLength);
+                    _ = SendWebSocketBinaryAsync(packetCopy, totalLength);
                     udpPacketsSent++;
                 }
                 catch (Exception ex)
@@ -1166,8 +1350,10 @@ namespace Grimoire.Tools
                 {
                     if (useExternalSignaling || useWebSocket)
                     {
-                        // Timeout clean-up: if no packets (keep-alive or voice) received for 10 seconds, consider disconnected
-                        if ((DateTime.UtcNow - peer.Value.lastSeen).TotalSeconds > 10)
+                        // Timeout clean-up: under VPS v2.1 (with DTX silence skip + 15s presence + explicit offline),
+                        // allow 45s so silent peers never drop prematurely; keep 10s for legacy UDP/v2.0 servers.
+                        double timeoutSec = (useWebSocket && wsServerSupportsStatus) ? 45.0 : 10.0;
+                        if ((DateTime.UtcNow - peer.Value.lastSeen).TotalSeconds > timeoutSec)
                         {
                             peersToRemove.Add(peer.Key);
                         }
@@ -1255,6 +1441,7 @@ namespace Grimoire.Tools
                     await wsClient.ConnectAsync(uri, ct);
 
                     isWsConnected = true;
+                    wsServerSupportsStatus = false;
                     connectionStatus = "Connected";
                     lastWsError = "None";
                     Console.WriteLine("[CodexVoice] Connected to WebSocket voice relay: " + serverUrl);
@@ -1273,7 +1460,6 @@ namespace Grimoire.Tools
                         if (result.MessageType == WebSocketMessageType.Binary)
                         {
                             udpPacketsReceived++;
-                            if (isDeafened) continue;
 
                             int count = result.Count;
                             if (count < 2) continue;
@@ -1281,8 +1467,16 @@ namespace Grimoire.Tools
                             if (count < 1 + nameLen) continue;
 
                             string senderName = Encoding.UTF8.GetString(buffer, 1, nameLen);
-                            int payloadLen = count - 1 - nameLen;
+                            int payloadOffset = 1 + nameLen;
+                            int payloadLen = count - payloadOffset;
                             if (payloadLen <= 0) continue;
+
+                            // Handle 5-byte voice status control packet: [0xFE, 0x56, 0x53, 0x01, flags]
+                            bool isStatusCtrl = (payloadLen == 5
+                                && buffer[payloadOffset] == 0xFE
+                                && buffer[payloadOffset + 1] == 0x56
+                                && buffer[payloadOffset + 2] == 0x53
+                                && buffer[payloadOffset + 3] == 0x01);
 
                             lock (peersLock)
                             {
@@ -1293,28 +1487,37 @@ namespace Grimoire.Tools
                                     Console.WriteLine("[CodexVoice] Mapped peer via WebSocket: " + senderName);
                                 }
                                 peer.lastSeen = DateTime.UtcNow;
-                                peer.FeedAudio(buffer, 1 + nameLen, payloadLen);
+
+                                if (isStatusCtrl)
+                                {
+                                    byte flags = buffer[payloadOffset + 4];
+                                    peer.isMuted = (flags & 1) != 0;
+                                    peer.isDeafened = (flags & 2) != 0;
+                                    if (peer.isMuted || peer.isDeafened)
+                                    {
+                                        peer.lastSpoke = DateTime.MinValue;
+                                    }
+                                    continue;
+                                }
+
+                                if (isDeafened) continue;
+                                if (wsServerSupportsStatus && (peer.isMuted || peer.isDeafened))
+                                {
+                                    // Drop trailing in-flight audio packets after peer muted/deafened
+                                    continue;
+                                }
+                                if (!wsServerSupportsStatus)
+                                {
+                                    peer.isMuted = false;
+                                    peer.isDeafened = false;
+                                }
+                                peer.FeedAudio(buffer, payloadOffset, payloadLen);
                             }
                         }
                         else if (result.MessageType == WebSocketMessageType.Text)
                         {
                             string text = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                            if (text.Contains("\"action\":\"offline\""))
-                            {
-                                string username = ExtractJsonValue(text, "username");
-                                if (!string.IsNullOrEmpty(username))
-                                {
-                                    lock (peersLock)
-                                    {
-                                        if (activePeers.TryGetValue(username, out var peer))
-                                        {
-                                            peer.Dispose();
-                                            activePeers.Remove(username);
-                                            Console.WriteLine("[CodexVoice] Peer offline: " + username);
-                                        }
-                                    }
-                                }
-                            }
+                            HandleWebSocketTextMessage(text);
                         }
                     }
                 }
@@ -1350,13 +1553,21 @@ namespace Grimoire.Tools
 
         private async Task SendWebSocketBinaryAsync(byte[] buffer, int length)
         {
-            if (wsClient == null || wsClient.State != WebSocketState.Open) return;
-            if (!await wsSendLock.WaitAsync(100)) return;
+            var client = wsClient;
+            if (client == null || client.State != WebSocketState.Open) return;
+            // Prioritize control JSON packets (status/presence) over real-time lossy audio frames
+            if (Volatile.Read(ref _pendingWsControlSends) > 0) return;
+            if (!await wsSendLock.WaitAsync(40).ConfigureAwait(false)) return;
             try
             {
-                if (wsClient != null && wsClient.State == WebSocketState.Open)
+                if (wsClient == client && client.State == WebSocketState.Open)
                 {
-                    await wsClient.SendAsync(new ArraySegment<byte>(buffer, 0, length), WebSocketMessageType.Binary, true, CancellationToken.None);
+                    var baseToken = wsCts != null ? wsCts.Token : CancellationToken.None;
+                    using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(baseToken))
+                    {
+                        timeoutCts.CancelAfter(2500);
+                        await client.SendAsync(new ArraySegment<byte>(buffer, 0, length), WebSocketMessageType.Binary, true, timeoutCts.Token).ConfigureAwait(false);
+                    }
                 }
             }
             catch (Exception ex)
@@ -1369,26 +1580,138 @@ namespace Grimoire.Tools
             }
         }
 
-        private async Task SendWebSocketTextMessageAsync(string json)
+        private async Task<bool> SendWebSocketTextMessageAsync(string json)
         {
-            if (wsClient == null || wsClient.State != WebSocketState.Open) return;
-            await wsSendLock.WaitAsync();
+            var client = wsClient;
+            if (client == null || client.State != WebSocketState.Open) return false;
+            Interlocked.Increment(ref _pendingWsControlSends);
+            bool acquired = false;
             try
             {
-                if (wsClient != null && wsClient.State == WebSocketState.Open)
+                acquired = await wsSendLock.WaitAsync(3000).ConfigureAwait(false);
+                if (!acquired) return false;
+                if (wsClient == client && client.State == WebSocketState.Open)
                 {
                     byte[] bytes = Encoding.UTF8.GetBytes(json);
-                    await wsClient.SendAsync(new ArraySegment<byte>(bytes, 0, bytes.Length), WebSocketMessageType.Text, true, CancellationToken.None);
+                    var baseToken = wsCts != null ? wsCts.Token : CancellationToken.None;
+                    using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(baseToken))
+                    {
+                        timeoutCts.CancelAfter(4000);
+                        await client.SendAsync(new ArraySegment<byte>(bytes, 0, bytes.Length), WebSocketMessageType.Text, true, timeoutCts.Token).ConfigureAwait(false);
+                    }
+                    return true;
                 }
+                return false;
             }
             catch (Exception ex)
             {
                 lastWsError = ex.Message;
+                Console.WriteLine("[CodexVoice] WS text send error: " + ex.Message);
+                return false;
             }
             finally
             {
-                wsSendLock.Release();
+                if (acquired) wsSendLock.Release();
+                Interlocked.Decrement(ref _pendingWsControlSends);
             }
+        }
+
+        private void HandleWebSocketTextMessage(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            try
+            {
+                var obj = Newtonsoft.Json.Linq.JObject.Parse(text);
+                string action = obj["action"]?.ToString() ?? "";
+
+                if (action == "offline")
+                {
+                    string username = obj["username"]?.ToString() ?? "";
+                    if (!string.IsNullOrEmpty(username))
+                    {
+                        lock (peersLock)
+                        {
+                            if (activePeers.TryGetValue(username, out var peer))
+                            {
+                                peer.Dispose();
+                                activePeers.Remove(username);
+                                Console.WriteLine("[CodexVoice] Peer offline: " + username);
+                            }
+                        }
+                        try { VoiceStateChanged?.Invoke(); } catch { }
+                    }
+                }
+                else if (action == "peer_status")
+                {
+                    wsServerSupportsStatus = true;
+                    string username = obj["username"]?.ToString() ?? "";
+                    if (string.IsNullOrEmpty(username) || username.Equals(cachedUsername, StringComparison.OrdinalIgnoreCase))
+                        return;
+                    bool muted = obj["muted"]?.ToObject<bool>() ?? false;
+                    bool deafened = obj["deafened"]?.ToObject<bool>() ?? false;
+
+                    lock (peersLock)
+                    {
+                        if (!activePeers.TryGetValue(username, out var peer))
+                        {
+                            peer = new RemotePeer(username, null, sampleRate, frameSize);
+                            activePeers[username] = peer;
+                        }
+                        peer.lastSeen = DateTime.UtcNow;
+                        peer.isMuted = muted;
+                        peer.isDeafened = deafened;
+                        if (muted || deafened)
+                        {
+                            peer.lastSpoke = DateTime.MinValue;
+                            peer.ClearAudioBuffer();
+                        }
+                    }
+                    try { VoiceStateChanged?.Invoke(); } catch { }
+                }
+                else if (action == "room_peers")
+                {
+                    wsServerSupportsStatus = true;
+                    var arr = obj["peers"] as Newtonsoft.Json.Linq.JArray;
+                    if (arr == null) return;
+
+                    var validNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    lock (peersLock)
+                    {
+                        foreach (var item in arr)
+                        {
+                            string u = item["u"]?.ToString() ?? "";
+                            if (string.IsNullOrEmpty(u) || u.Equals(cachedUsername, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            validNames.Add(u);
+                            bool m = (item["m"]?.ToObject<int>() ?? 0) != 0;
+                            bool d = (item["d"]?.ToObject<int>() ?? 0) != 0;
+
+                            if (!activePeers.TryGetValue(u, out var peer))
+                            {
+                                peer = new RemotePeer(u, null, sampleRate, frameSize);
+                                activePeers[u] = peer;
+                            }
+                            peer.lastSeen = DateTime.UtcNow;
+                            peer.isMuted = m;
+                            peer.isDeafened = d;
+                            if (m || d) peer.lastSpoke = DateTime.MinValue;
+                        }
+
+                        var stale = new List<string>();
+                        foreach (var kv in activePeers)
+                        {
+                            if (!validNames.Contains(kv.Key)) stale.Add(kv.Key);
+                        }
+                        foreach (var s in stale)
+                        {
+                            activePeers[s].Dispose();
+                            activePeers.Remove(s);
+                        }
+                    }
+                    try { VoiceStateChanged?.Invoke(); } catch { }
+                }
+            }
+            catch { }
         }
 
         public void SendWsPresenceUpdate()
@@ -1396,10 +1719,19 @@ namespace Grimoire.Tools
             if (!isWsConnected || wsClient == null || wsClient.State != WebSocketState.Open || !cachedIsLoggedIn) return;
             try
             {
-                string server = GetCurrentGameServer();
-                string map = lastMapName ?? "";
-                string cell = lastCellName ?? "";
-                string json = $"{{\"action\":\"update\",\"username\":\"{cachedUsername}\",\"server\":\"{server}\",\"map\":\"{map}\",\"cell\":\"{cell}\"}}";
+                string server = !string.IsNullOrEmpty(lastServerName) ? lastServerName : GetCurrentGameServer();
+                string map = !string.IsNullOrEmpty(lastMapName) ? lastMapName : GetCurrentMapRoom();
+                string cell = !string.IsNullOrEmpty(lastCellName) ? lastCellName : CleanFlashString(Player.Cell);
+                if (string.IsNullOrEmpty(server) || string.IsNullOrEmpty(map) || string.IsNullOrEmpty(cell))
+                    return;
+
+                lastServerName = server;
+                lastMapName = map;
+                lastCellName = cell;
+
+                string mStr = isMuted ? "true" : "false";
+                string dStr = isDeafened ? "true" : "false";
+                string json = $"{{\"action\":\"update\",\"username\":\"{cachedUsername}\",\"server\":\"{server}\",\"map\":\"{map}\",\"cell\":\"{cell}\",\"muted\":{mStr},\"deafened\":{dStr}}}";
                 _ = SendWebSocketTextMessageAsync(json);
             }
             catch (Exception ex)
@@ -1847,7 +2179,7 @@ namespace Grimoire.Tools
 
         public void SetVoiceVolume(float volume)
         {
-            voiceVolume = Math.Max(0f, Math.Min(2.0f, volume));
+            voiceVolume = Math.Max(0f, Math.Min(3.0f, volume));
             try
             {
                 Botting.Config.Instance?.Set("CodexVoice_Volume", voiceVolume.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -1865,19 +2197,131 @@ namespace Grimoire.Tools
             catch {}
         }
 
+        public void SetNoiseSuppression(bool enabled)
+        {
+            noiseSuppression = enabled;
+            try
+            {
+                Botting.Config.Instance?.Set("CodexVoice_NoiseSuppress", enabled ? "1" : "0");
+            }
+            catch {}
+        }
+
+        public void SetMuted(bool muted)
+        {
+            isMuted = muted;
+            if (muted) micLevel = 0f;
+            Interlocked.Increment(ref _statusDesiredSeq);
+            BroadcastVoiceStatusPacket();
+            try { VoiceStateChanged?.Invoke(); } catch { }
+        }
+
+        public void SetDeafened(bool deafened)
+        {
+            isDeafened = deafened;
+            if (deafened)
+            {
+                micLevel = 0f;
+                ClearAllPeerBuffers();
+            }
+            Interlocked.Increment(ref _statusDesiredSeq);
+            BroadcastVoiceStatusPacket();
+            try { VoiceStateChanged?.Invoke(); } catch { }
+        }
+
+        public bool HasPendingStatusSync =>
+            Volatile.Read(ref _statusSentSeq) < Volatile.Read(ref _statusDesiredSeq) &&
+            (DateTime.UtcNow.Ticks - Volatile.Read(ref _lastStatusAttemptTicks)) > (TimeSpan.TicksPerMillisecond * 600);
+
+        public void BroadcastVoiceStatusPacket()
+        {
+            if (!isRunning || !voiceEnabled) return;
+            try
+            {
+                byte flags = 0;
+                if (isMuted) flags |= 1;
+                if (isDeafened) flags |= 2;
+
+                if (useWebSocket)
+                {
+                    if (wsClient == null || wsClient.State != WebSocketState.Open) return;
+                    Volatile.Write(ref _lastStatusAttemptTicks, DateTime.UtcNow.Ticks);
+                    string uname = !string.IsNullOrEmpty(cachedUsername) ? cachedUsername : (Player.Username ?? "");
+                    string mStr = isMuted ? "true" : "false";
+                    string dStr = isDeafened ? "true" : "false";
+                    int targetSeq = Volatile.Read(ref _statusDesiredSeq);
+                    string json = $"{{\"action\":\"status\",\"username\":\"{uname}\",\"muted\":{mStr},\"deafened\":{dStr}}}";
+                    _ = Task.Run(async () =>
+                    {
+                        bool sent = await SendWebSocketTextMessageAsync(json).ConfigureAwait(false);
+                        if (sent)
+                        {
+                            int cur = Volatile.Read(ref _statusSentSeq);
+                            if (targetSeq > cur) Volatile.Write(ref _statusSentSeq, targetSeq);
+                        }
+                    });
+
+                    // Backward-compatible binary status fallback only if VPS is still on v2.0
+                    if (!wsServerSupportsStatus && !string.IsNullOrEmpty(uname))
+                    {
+                        byte[] nameBytes = Encoding.UTF8.GetBytes(uname);
+                        byte[] pkt = new byte[1 + nameBytes.Length + 5];
+                        pkt[0] = (byte)nameBytes.Length;
+                        Array.Copy(nameBytes, 0, pkt, 1, nameBytes.Length);
+                        int off = 1 + nameBytes.Length;
+                        pkt[off] = 0xFE;
+                        pkt[off + 1] = 0x56;
+                        pkt[off + 2] = 0x53;
+                        pkt[off + 3] = 0x01;
+                        pkt[off + 4] = flags;
+                        _ = SendWebSocketBinaryAsync(pkt, pkt.Length);
+                    }
+                    return;
+                }
+
+                byte[] ctrl = new byte[5] { 0xFE, 0x56, 0x53, 0x01, flags };
+                SendAudioToPeers(ctrl, 5);
+            }
+            catch { }
+        }
+
         public bool IsPeerSpeaking(string username)
         {
             lock (peersLock)
             {
                 if (activePeers.TryGetValue(username, out var peer))
                 {
-                    return peer.IsSpeaking;
+                    return !peer.isMuted && !peer.isDeafened && peer.IsSpeaking;
                 }
             }
             return false;
         }
 
-        public bool IsSelfSpeaking => micLevel > 0.03f && !isMuted;
+        public bool IsPeerMuted(string username)
+        {
+            lock (peersLock)
+            {
+                if (activePeers.TryGetValue(username, out var peer))
+                {
+                    return peer.isMuted;
+                }
+            }
+            return false;
+        }
+
+        public bool IsPeerDeafened(string username)
+        {
+            lock (peersLock)
+            {
+                if (activePeers.TryGetValue(username, out var peer))
+                {
+                    return peer.isDeafened;
+                }
+            }
+            return false;
+        }
+
+        public bool IsSelfSpeaking => !isMuted && !isDeafened && (micLevel > 0.025f || (DateTime.UtcNow - lastSelfSpoke).TotalMilliseconds < 500);
 
         public List<string> GetActivePeerNames()
         {
@@ -1925,6 +2369,8 @@ namespace Grimoire.Tools
         public IPEndPoint endpoint;
         public DateTime lastSeen = DateTime.UtcNow;
         public DateTime lastSpoke = DateTime.MinValue;
+        public bool isMuted = false;
+        public bool isDeafened = false;
         public bool IsSpeaking => (DateTime.UtcNow - lastSpoke).TotalMilliseconds < 500;
         
         private OpusDecoder decoder;
@@ -1992,7 +2438,12 @@ namespace Grimoire.Tools
                     for (int i = 0; i < totalSamples; i++)
                     {
                         float val = (decodeBuffer[i] / 32767f) * vol;
-                        val = Math.Min(1.0f, Math.Max(-1.0f, val));
+                        float abs = Math.Abs(val);
+                        if (abs > 0.85f)
+                        {
+                            float shaped = 0.85f + 0.15f * (float)Math.Tanh((abs - 0.85f) / 0.15f);
+                            val = val < 0f ? -shaped : shaped;
+                        }
                         volAdjustedBuffer[i] = (short)(val * 32767f);
                     }
                     Buffer.BlockCopy(volAdjustedBuffer, 0, byteBuffer, 0, byteCount);
@@ -2060,6 +2511,17 @@ namespace Grimoire.Tools
             }
 
             return masterVol;
+        }
+
+        public void ClearAudioBuffer()
+        {
+            try
+            {
+                waveProvider?.ClearBuffer();
+                jitterBuffer.Clear();
+                isBuffering = true;
+            }
+            catch { }
         }
 
         public void Dispose()

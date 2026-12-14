@@ -51,6 +51,7 @@ namespace Grimoire
 		private static void Main(string[] args)
 		{
 			EnableHighDpiAwareness();
+			Tools.FlashBridge.RuffleFlashBridge.PreloadEngineLibraryAsync();
 
 			Newtonsoft.Json.JsonConvert.DefaultSettings = () => new Newtonsoft.Json.JsonSerializerSettings
 			{

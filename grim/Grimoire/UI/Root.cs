@@ -352,6 +352,7 @@ namespace Grimoire.UI
                             if (this.IsDisposed) return;
                             Hotkeys.Instance.LoadHotkeys();
                             LoadPlugins();
+                            try { Grimoire.Tools.CodexInterface.CodexInterfacePayload.EnsureDriverSwfAndOverride(); } catch { }
                         }));
                     }
                     catch { }
@@ -389,10 +390,21 @@ namespace Grimoire.UI
                 SetUpdateNotification(isAvail);
             };
 
-            // Background update check loop (starts 4s after launch, prompts once on startup if update is available, re-checks every 30m)
+            // Startup one-shot asset sync (locations CSV + emojis) + periodic app update check (every 30m)
             Task.Run(async () =>
             {
                 await Task.Delay(4000);
+                try
+                {
+                    await CodexBankManager.Instance.SyncLocationsCsvAsync();
+                }
+                catch { }
+                try
+                {
+                    await CodexBankManager.Instance.SyncEmojisAsync();
+                }
+                catch { }
+
                 while (!this.IsDisposed)
                 {
                     try
@@ -410,16 +422,6 @@ namespace Grimoire.UI
                                 }));
                             }
                         }
-                    }
-                    catch { }
-                    try
-                    {
-                        await CodexBankManager.Instance.SyncLocationsCsvAsync();
-                    }
-                    catch { }
-                    try
-                    {
-                        await CodexBankManager.Instance.SyncEmojisAsync();
                     }
                     catch { }
                     await Task.Delay(TimeSpan.FromMinutes(30));

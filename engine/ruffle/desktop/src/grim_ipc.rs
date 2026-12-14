@@ -65,6 +65,8 @@ struct InProcessTransport {
 enum Transport {
     Pipe(Arc<PipeTransport>),
     InProcess(Arc<InProcessTransport>),
+    #[cfg(feature = "codex-host")]
+    Direct(crate::codex_host::SharedCodexCallbacks),
 }
 
 #[derive(Clone)]
@@ -90,6 +92,13 @@ impl GrimIpcBridge {
                 on_ready,
                 on_ext_call,
             }))),
+        }
+    }
+
+    #[cfg(feature = "codex-host")]
+    pub fn direct(callbacks: crate::codex_host::SharedCodexCallbacks) -> Self {
+        Self {
+            transport: Arc::new(Transport::Direct(callbacks)),
         }
     }
 
@@ -134,6 +143,10 @@ impl GrimIpcBridge {
                     unsafe { on_ready(cb.user_data, hwnd) };
                 }
             }
+            #[cfg(feature = "codex-host")]
+            Transport::Direct(_) => {
+                // Direct Rust host receives `on_ready(CodexEngineHandle)` from `App` once main window is created.
+            }
         }
     }
 
@@ -151,9 +164,20 @@ impl GrimIpcBridge {
 
     pub fn call_host(&self, name: &str, args: &[ExternalValue]) -> ExternalValue {
         let needs_return = matches!(name, "modifyServers");
+        #[cfg(feature = "codex-host")]
+        if let Transport::Direct(callbacks) = self.transport.as_ref() {
+            if let Ok(mut guard) = callbacks.lock() {
+                return guard
+                    .on_external_call(name, args, needs_return)
+                    .unwrap_or(ExternalValue::Null);
+            }
+            return ExternalValue::Null;
+        }
         let json_args: Vec<serde_json::Value> = args.iter().map(external_value_to_json).collect();
 
         match self.transport.as_ref() {
+            #[cfg(feature = "codex-host")]
+            Transport::Direct(_) => ExternalValue::Null,
             Transport::InProcess(cb) => {
                 let Some(on_ext_call) = cb.on_ext_call else {
                     return ExternalValue::Null;

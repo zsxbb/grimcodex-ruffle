@@ -118,6 +118,22 @@ impl Dialogs {
         self.picker.clone()
     }
 
+    pub fn has_open_dialogs(&self) -> bool {
+        self.preferences_dialog.is_some()
+            || self.bookmarks_dialog.is_some()
+            || self.bookmark_add_dialog.is_some()
+            || self.open_url_dialog.is_some()
+            || self.message_dialog.is_some()
+            || self.export_bundle_dialog.is_some()
+            || self.pick_path_dialog.is_some()
+            || !self.network_access_dialog_queue.is_empty()
+            || self.filesystem_access_dialog.is_some()
+            || !self.filesystem_access_dialog_queue.is_empty()
+            || self.is_open_dialog_visible
+            || self.is_volume_visible
+            || self.is_about_visible
+    }
+
     /// Close all dialogs that have someone waiting for an answer.
     ///
     /// This method may be used when the original receiver is closed,

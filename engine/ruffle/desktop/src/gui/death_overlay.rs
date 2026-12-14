@@ -48,6 +48,10 @@ impl DeathOverlay {
         ruffle_core::aqw_death::is_active() || self.active || self.fade_alpha > 0.001
     }
 
+    pub fn needs_egui_pass(&self, low_resource: bool) -> bool {
+        !low_resource && (ruffle_core::aqw_death::is_active() || self.active || self.fade_alpha > 0.001)
+    }
+
     pub fn show(&mut self, egui_ctx: &egui::Context, low_resource: bool) {
         let now = Instant::now();
         let dt = now
@@ -119,7 +123,7 @@ impl DeathOverlay {
         let core_top = band_cy - core_h * 0.5;
         let core_bottom = band_cy + core_h * 0.5;
 
-        let band_solid = Color32::from_rgba_unmultiplied(7, 6, 9, (206.0 * eased).round() as u8);
+        let band_solid = Color32::from_rgba_unmultiplied(7, 6, 9, (128.0 * eased).round() as u8);
         let band_clear = Color32::from_rgba_unmultiplied(7, 6, 9, 0);
 
         paint_vertical_gradient(

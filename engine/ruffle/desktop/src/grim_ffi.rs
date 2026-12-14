@@ -48,6 +48,10 @@ fn parse_args_json(args_json: *const c_char) -> Vec<ruffle_core::external::Value
     }
 }
 
+pub(crate) fn init_codex_logging(preferences: &GlobalPreferences) {
+    init_in_process_logging(preferences);
+}
+
 fn init_in_process_logging(preferences: &GlobalPreferences) {
     let guards = LOG_GUARDS.get_or_init(|| Mutex::new(Vec::new()));
     let logs_path = &preferences.cli.cache_directory.join("log");

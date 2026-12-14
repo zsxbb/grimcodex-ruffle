@@ -10,6 +10,7 @@ package {
     import flash.display.Loader;
     import flash.display.MovieClip;
     import flash.display.Shape;
+    import flash.display.SimpleButton;
     import flash.display.Sprite;
     import flash.display.Stage;
     import flash.events.Event;
@@ -18,6 +19,7 @@ package {
     import flash.events.KeyboardEvent;
     import flash.events.MouseEvent;
     import flash.events.SecurityErrorEvent;
+    import flash.external.ExternalInterface;
     import flash.filters.GlowFilter;
     import flash.geom.ColorTransform;
     import flash.geom.Matrix;
@@ -27,6 +29,7 @@ package {
     import flash.net.URLRequest;
     import flash.system.ApplicationDomain;
     import flash.system.LoaderContext;
+    import flash.text.StaticText;
     import flash.text.TextField;
     import flash.text.TextFieldType;
     import flash.text.TextFormat;
@@ -153,6 +156,7 @@ package {
         private var _bankTransferNextAt:int = 0;
         private var _bankTransferDir:String = "";
         private var _bankPendingSwap:Object = null;
+        private var _bankSigScratch:Object = { s: "", q: "" };
 
         // --- Built-in "Focus" Aura Icon Replacement (Clean Single-Ring, 12/3/6/9 Clock) ---
         private static const FOCUS_DIM_CT:ColorTransform = new ColorTransform(0.18, 0.18, 0.18, 1, -24, -24, -24, 0);
@@ -167,6 +171,75 @@ package {
         private var _focusExitStage:DisplayObjectContainer = null;
         private var _focusDirty:Boolean = true;
         private var _focusResyncDim:Boolean = false;
+
+        // --- Codex Voice (Options "Codex" Tab + Overhead Avatar Speaker Badges) ---
+        private static const VOICE_BADGE_NAME:String = "__grimCodexVoiceBadge";
+        private static const VOICE_SPEAK_GLOW:GlowFilter = new GlowFilter(0x2EE86B, 0.75, 8, 8, 1.5, 1, false, false);
+        private var _optFrames:Dictionary = new Dictionary(true);
+        private var _optFrameList:Array = [];
+        private var _foundOptFrames:Array = [];
+        private var _optDirty:Boolean = true;
+        private var _optLastSig:int = -1;
+        private var _voiceUiMap:Dictionary = new Dictionary(false);
+        private var _voiceRevSeen:int = -1;
+        private var _voiceEnabled:Boolean = false;
+        private var _voiceRunning:Boolean = false;
+        private var _voiceMuted:Boolean = false;
+        private var _voiceDeafened:Boolean = false;
+        private var _voiceLoopback:Boolean = false;
+        private var _voiceNoiseSuppress:Boolean = true;
+        private var _voiceBoost:int = 100;
+        private var _voiceVolume:int = 100;
+        private var _voiceMicIdx:int = 0;
+        private var _voiceMicLevel:int = 0;
+        private var _voiceSelfSpeaking:Boolean = false;
+        private var _voiceStatus:String = "Disconnected";
+        private var _voiceCell:String = "";
+        private var _voiceMics:Array = [];
+        private var _voicePeers:Array = [];
+        private var _voicePeersMap:Object = {};
+        private var _voiceSpeakMap:Object = {};
+        private var _voiceMutedMap:Object = {};
+        private var _voiceDeafMap:Object = {};
+        private var _voiceLocalCmdAt:int = 0;
+        private var _voiceCmdSeq:int = 0;
+        private var _voiceCmdQueue:Array = [];
+        private var _voiceDragTarget:Object = null;
+        private var _voiceDragStage:Stage = null;
+        private var _voiceBadges:Dictionary = new Dictionary(true);
+        private var _voiceBadgeList:Array = [];
+        private var _voiceAnimPhase:int = 0;
+
+        // --- Dynamic Random-Map + Last-Outfit Login Screen Scene (Zero-Leak, Seamless) ---
+        private static const LOGIN_SCENE_SO:String = "grimcodex_login_scene";
+        private static const LOGIN_SCENE_NAME:String = "__grimCodexLoginScene";
+        private static const LOGIN_DEFAULT_MAPS:Array = [
+            "town-Yulgar.swf",
+            "town-citadel.swf",
+            "town-willowcreek.swf",
+            "town-Frostvale.swf"
+        ];
+        private var _loginScene:Sprite = null;
+        private var _loginTitleHost:DisplayObjectContainer = null;
+        private var _loginMapHolder:Sprite = null;
+        private var _loginCharHolder:Sprite = null;
+        private var _loginMapLoader:Loader = null;
+        private var _loginMapDoneFn:Function = null;
+        private var _loginMapErrFn:Function = null;
+        private var _loginLoaders:Array = [];
+        private var _loginMapDomain:ApplicationDomain = null;
+        private var _loginAssetDomain:ApplicationDomain = null;
+        private var _loginWorldShim:MovieClip = null;
+        private var _loginAvMC:MovieClip = null;
+        private var _loginWantHelm:Boolean = true;
+        private var _loginWantCape:Boolean = true;
+        private var _loginWantGround:Boolean = true;
+        private var _loginGen:int = 0;
+        private var _loginMapReady:Boolean = false;
+        private var _loginShownUser:String = "";
+        private var _loginSettleFrames:int = 0;
+        private var _lastSavedOutfitSig:String = "";
+        private var _lastSavedMapFile:String = "";
 
         public function CodexInterfaceDriver() {
             super();
@@ -234,6 +307,11 @@ package {
                     _store["__grimCodexUiPrevEnabled"] = _enabled ? "1" : "0";
                 }
                 _store["__grimCodexUiAsRev"] = _asRev;
+                _store["__grimCodexVoiceCmdRev"] = 0;
+                _store["__grimCodexVoiceCmdQ"] = "";
+                _store["__grimCodexVoiceUiOpen"] = "0";
+                _voiceCmdSeq = 0;
+                _voiceCmdQueue.length = 0;
                 _activeSingleton = true;
                 return true;
             } catch (e:*) {}
@@ -295,6 +373,8 @@ package {
                 stage.addEventListener(Event.EXIT_FRAME, onFocusExitFrame, false, -100, false);
                 stage.addEventListener(Event.RENDER, onStageRender, false, -100, false);
             }
+            // Immediate 0-frame attach to Login screen if already active
+            tickLoginScene();
         }
 
         private function onEnterFrame(e:Event):void {
@@ -311,6 +391,9 @@ package {
                             cleanupAllPanels();
                             cleanupPopupHook();
                             cleanupFocusHooks();
+                            cleanupAllVoiceOptions();
+                            cleanupAllVoiceBadges();
+                            disposeLoginScene();
                             removeEventListener(Event.ENTER_FRAME, onEnterFrame);
                             return;
                         }
@@ -337,6 +420,17 @@ package {
                 startStageLoop();
             }
             ensurePopupHook();
+
+            // Voice live sync + overhead speaker badges (every 4 frames; O(1) when voice is off)
+            if ((_frameCounter & 3) == 0) {
+                pollVoiceStoreFromCs();
+                if ((_voiceEnabled && _voiceRunning) || _voiceBadgeList.length > 0) {
+                    updateOverheadVoiceBadges();
+                }
+            }
+
+            // Dynamic Login Scene (active ONLY on Login screen; lazy snapshot every 90 frames in-game)
+            tickLoginScene(true);
         }
 
         private function ensurePopupHook():void {
@@ -401,10 +495,14 @@ package {
                 }
             }
 
-            if (_inPopupUpdate || _popupDirty) return;
+            if (_inPopupUpdate || _popupDirty) {
+                _optDirty = true;
+                return;
+            }
             if (tgt != null && isInsidePreviewSubtree(tgt)) return;
 
             _popupDirty = true;
+            _optDirty = true;
             try {
                 var stg:Stage = getActiveStage();
                 if (stg != null) stg.invalidate();
@@ -413,6 +511,8 @@ package {
 
         private function onStageRender(e:Event):void {
             if (_gameRoot == null || _inPopupUpdate) return;
+            tickLoginScene();
+            checkOptionsPreRender();
             if (_popupDirty) {
                 updatePopupsBeforeRender();
             } else if (_invFrameList.length > 0 || _scanListFrames.length > 0) {
@@ -438,7 +538,7 @@ package {
                 var popupChildren:int = (popup != null) ? popup.numChildren : 0;
 
                 // Zero-allocation battle fast path when no popup is open and nothing is tracked
-                if (popupChildren == 0 && !_popupDirty && _panelList.length == 0 && _invFrameList.length == 0 && _bankFrameList.length == 0) {
+                if (popupChildren == 0 && !_popupDirty && _panelList.length == 0 && _invFrameList.length == 0 && _bankFrameList.length == 0 && _optFrameList.length == 0) {
                     _lastPopupChildCount = 0;
                     _scanListFrames.length = 0;
                     if (_kbStage != null) cleanupKbNavHooks();
@@ -455,6 +555,7 @@ package {
                     _foundPanels.length = 0;
                     _foundInvFrames.length = 0;
                     _foundBankFrames.length = 0;
+                    _foundOptFrames.length = 0;
                     _scanListFrames.length = 0;
                     if (popupChildren > 0 && popup != null) {
                         try {
@@ -516,6 +617,11 @@ package {
                 // Update Compact Dual-Independent Bank UI
                 for (var bk:int = 0; bk < _bankFrameList.length; bk++) {
                     updateBankState(_bankFrameList[bk]);
+                }
+
+                // Keep Codex Options tab layout & active visibility synced
+                for (var ok:int = 0; ok < _optFrameList.length; ok++) {
+                    updateOptVoiceState(_optFrameList[ok]);
                 }
 
                 // Update Potion/Elixir/Tonic/Scroll icons on visible pooled rows (at most ~12-16 rows, O(1) steady-state)
@@ -677,10 +783,16 @@ package {
                 isPreviewingPet: false,
                 compactActive: false,
                 lastCompactItem: null,
+                lastCompactTextLen: -1,
                 origInfoHeight: 0,
                 favBtn: null,
                 bankCachedSig: "",
                 bankCachedItem: null,
+                lastRawInfoText: null,
+                lastWantCoin: false,
+                lastWantUpg: false,
+                lastBSel: null,
+                lastISel: null,
                 boxW: isBank ? 256 : 284,
                 boxH: isBank ? 234 : 200
             };
@@ -843,16 +955,40 @@ package {
                 if (!panel.visible) {
                     st.bankCachedSig = "";
                     st.bankCachedItem = null;
+                    st.lastRawInfoText = null;
+                    st.lastBSel = null;
+                    st.lastISel = null;
                     return null;
                 }
                 var bankLayout:Object = panel.parent;
                 if (bankLayout == null) return null;
 
-                // Extract line 1 (exact item sName) and line 2 (type/level) from BankPreview.tInfo
+                // Extract raw text once and short-circuit on steady frames (0 split/concat/scan allocations)
                 var infoTxt:String = "";
                 try {
                     if (panel["tInfo"] != null) infoTxt = String(panel["tInfo"].text);
                 } catch (eT:*) {}
+
+                var iSel:Object = ("iSel" in bankLayout) ? bankLayout.iSel : null;
+                var bSel:Object = ("bSel" in bankLayout) ? bankLayout.bSel : null;
+                var wantCoin:Boolean = false;
+                var wantUpg:Boolean = false;
+                try { wantCoin = Boolean(panel["mcCoin"] && panel["mcCoin"].visible); } catch (eC1:*) {}
+                try { wantUpg = Boolean(panel["mcUpgrade"] && panel["mcUpgrade"].visible); } catch (eC2:*) {}
+
+                if (st.lastRawInfoText === infoTxt
+                    && st.lastWantCoin === wantCoin
+                    && st.lastWantUpg === wantUpg
+                    && st.lastBSel === bSel
+                    && st.lastISel === iSel) {
+                    return st.bankCachedItem;
+                }
+
+                st.lastRawInfoText = infoTxt;
+                st.lastWantCoin = wantCoin;
+                st.lastWantUpg = wantUpg;
+                st.lastBSel = bSel;
+                st.lastISel = iSel;
 
                 var lines:Array = infoTxt.split("\r");
                 var firstLine:String = (lines.length > 0) ? String(lines[0]) : "";
@@ -863,21 +999,19 @@ package {
                 var secondLine:String = (lines.length > 1) ? String(lines[1]) : "";
 
                 // Fast-path: legacy LPFLayoutBank.iSel / bSel if populated
-                var iSel:Object = ("iSel" in bankLayout) ? bankLayout.iSel : null;
-                var bSel:Object = ("bSel" in bankLayout) ? bankLayout.bSel : null;
                 if (bSel != null && bSel.sName != null && String(bSel.sName) == firstLine) {
+                    st.bankCachedItem = bSel;
                     return bSel;
                 }
                 if (iSel != null && iSel.sName != null && String(iSel.sName) == firstLine) {
+                    st.bankCachedItem = iSel;
                     return iSel;
                 }
 
-                if (firstLine.length == 0) return null;
-
-                var wantCoin:Boolean = false;
-                var wantUpg:Boolean = false;
-                try { wantCoin = Boolean(panel["mcCoin"] && panel["mcCoin"].visible); } catch (eC1:*) {}
-                try { wantUpg = Boolean(panel["mcUpgrade"] && panel["mcUpgrade"].visible); } catch (eC2:*) {}
+                if (firstLine.length == 0) {
+                    st.bankCachedItem = null;
+                    return null;
+                }
 
                 var bankSig:String = firstLine + "|" + secondLine + "|" + (wantCoin ? "1" : "0") + "|" + (wantUpg ? "1" : "0");
                 if (bankSig == st.bankCachedSig && st.bankCachedItem != null) {
@@ -967,7 +1101,7 @@ package {
                     st.btnParent = bpParent;
                 }
                 var showBankBtn:Boolean = panel.visible && item != null;
-                btn.visible = showBankBtn;
+                if (btn.visible != showBankBtn) btn.visible = showBankBtn;
                 if (!showBankBtn) return;
 
                 var bankFav:DisplayObject = st.favBtn as DisplayObject;
@@ -975,13 +1109,17 @@ package {
                     bankFav = findChildByClassSubstr(bpParent, "FavButton");
                     st.favBtn = bankFav;
                 }
+                var targetBx:int;
+                var targetBy:int;
                 if (bankFav != null) {
-                    btn.x = Math.round(bankFav.x);
-                    btn.y = Math.round(bankFav.y - DEFAULT_PITCH);
+                    targetBx = Math.round(bankFav.x);
+                    targetBy = Math.round(bankFav.y - DEFAULT_PITCH);
                 } else {
-                    btn.x = Math.round(panel.x + st.boxW - BTN_SIZE - 6);
-                    btn.y = Math.round(panel.y + st.boxH - BTN_SIZE - 6 - DEFAULT_PITCH);
+                    targetBx = Math.round(panel.x + st.boxW - BTN_SIZE - 6);
+                    targetBy = Math.round(panel.y + st.boxH - BTN_SIZE - 6 - DEFAULT_PITCH);
                 }
+                if (btn.x != targetBx) btn.x = targetBx;
+                if (btn.y != targetBy) btn.y = targetBy;
                 if (bpParent != null && bpParent.getChildIndex(btn) < bpParent.numChildren - 1) {
                     bpParent.setChildIndex(btn, bpParent.numChildren - 1);
                 }
@@ -1031,6 +1169,7 @@ package {
                 if (st.compactActive) {
                     st.compactActive = false;
                     st.lastCompactItem = null;
+                    st.lastCompactTextLen = -1;
                     if (item != null && _gameRoot != null) {
                         try {
                             var origHtml:String = _gameRoot.getItemInfoStringB(item);
@@ -1057,14 +1196,18 @@ package {
             // Compact mode ON: strip description, keep only Name + Tag(s) pinned flush to bottom
             if (item == null || _gameRoot == null) return;
             try {
-                // Fast-path: avoid rebuilding full HTML description string every frame when already compact
-                var needsUpdate:Boolean = (!st.compactActive) || (st.lastCompactItem != item);
+                // O(1) steady-state fast path: skip ti.text allocation, measureBox & ti.textHeight layout every frame
+                if (st.compactActive && st.lastCompactItem === item && ti.length == st.lastCompactTextLen) {
+                    return;
+                }
+
+                var needsUpdate:Boolean = (!st.compactActive) || (st.lastCompactItem !== item);
                 if (!needsUpdate) {
                     var descSample:String = ("sDesc" in item && item.sDesc != null) ? String(item.sDesc) : "";
                     if (descSample.length >= 12) {
                         var probe:String = descSample.substring(0, 12);
                         if (ti.text.indexOf(probe) >= 0) needsUpdate = true;
-                    } else if (ti.text.length > 90 && descSample.length > 0) {
+                    } else if (ti.length > 90 && descSample.length > 0) {
                         needsUpdate = true;
                     }
                 }
@@ -1092,6 +1235,7 @@ package {
                 if (Math.abs(ti.height - desiredH) > 1) ti.height = desiredH;
                 var desiredY:int = int(bottomY - ti.textHeight - 2);
                 if (ti.y != desiredY) ti.y = desiredY;
+                st.lastCompactTextLen = ti.length;
             } catch (eC:*) {}
         }
 
@@ -1582,14 +1726,16 @@ package {
         }
 
         private function maintainPreviewAvatar(st:Object):void {
-            applyPreviewVisibility(st);
-            // Fixed-scale layout never shrinks or jitters on animated items; only ensure transform stays locked
             var avMC:MovieClip = st.avMC as MovieClip;
-            if (avMC != null && st.settleFrames > 0) {
+            if (avMC == null) return;
+            if (st.settleFrames > 0) {
+                applyPreviewVisibility(st);
                 st.settleFrames--;
                 if (st.settleFrames == 0) {
                     layoutPreviewAvatar(st);
                 }
+            } else if ((_frameCounter % 15) == 0) {
+                applyPreviewVisibility(st);
             }
         }
 
@@ -1855,7 +2001,9 @@ package {
                 if (world == null) return;
                 var myAv:Object = world.myAvatar;
                 var invArr:Array = (myAv != null && myAv.items is Array) ? (myAv.items as Array) : null;
-                var bankArr:Array = (myAv != null && myAv.bank is Array) ? (myAv.bank as Array) : null;
+                var bankArr:Array = (world.bankinfo != null && world.bankinfo.BankArray is Array)
+                    ? (world.bankinfo.BankArray as Array)
+                    : ((myAv != null && myAv.bank is Array) ? (myAv.bank as Array) : null);
                 var shopInfo:Object = world.shopinfo;
                 var shopArr:Array = (shopInfo != null && shopInfo.items is Array) ? (shopInfo.items as Array) : null;
                 var shopId:String = (shopInfo != null && shopInfo.ShopID != null) ? String(shopInfo.ShopID) : "0";
@@ -1915,10 +2063,21 @@ package {
 
         private function syncAllListConsumableIcons():void {
             if (_scanListFrames.length == 0) return;
+            var hasNonBank:Boolean = false;
+            for (var m0:int = 0; m0 < _scanListFrames.length; m0++) {
+                if (_bankFrames[_scanListFrames[m0]] == null) {
+                    hasNonBank = true;
+                    break;
+                }
+            }
+            if (!hasNonBank) return;
             refreshConsumableMapIfNeeded();
             if (_consumableNames.length == 0) return;
             for (var m:int = 0; m < _scanListFrames.length; m++) {
-                updateListFrameConsumableIcons(_scanListFrames[m] as DisplayObjectContainer);
+                var f:DisplayObjectContainer = _scanListFrames[m] as DisplayObjectContainer;
+                if (f != null && _bankFrames[f] == null) {
+                    updateListFrameConsumableIcons(f);
+                }
             }
         }
 
@@ -4993,15 +5152,18 @@ package {
 
         private function onFocusExitFrame(e:Event):void {
             if (_gameRoot == null) return;
-            // 1. Pre-render Inventory / Preview / Consumable popup updates (0-frame seamless, 0 cost when closed)
+            // 0. 0-frame Login background intercept (runs before paint on startup & logout)
+            tickLoginScene();
+            // 1. Pre-render Inventory / Preview / Consumable / Options Codex tab updates (0-frame seamless, O(1) when closed)
+            checkOptionsPreRender();
             updatePopupsBeforeRender();
 
             // 2. Fast path for Focus aura icons: do nothing on steady-state frames unless an aura child was added
             if (!_focusDirty) {
-                if ((_frameCounter - _focusLastContainerScan) < 60) return;
-                var prevLen:int = _focusCachedContainers.length;
+                var scanInterval:int = (_focusCachedContainers.length > 0) ? 300 : 90;
+                if ((_frameCounter - _focusLastContainerScan) < scanInterval) return;
                 refreshFocusContainersIfNeeded();
-                if (!_focusDirty && _focusCachedContainers.length == prevLen) return;
+                if (!_focusDirty) return;
             }
             var forceDim:Boolean = _focusResyncDim;
             _focusDirty = false;
@@ -5026,7 +5188,8 @@ package {
         }
 
         private function refreshFocusContainersIfNeeded():void {
-            var needScan:Boolean = (_focusCachedContainers.length == 0) || ((_frameCounter - _focusLastContainerScan) >= 60);
+            var scanInterval:int = (_focusCachedContainers.length > 0) ? 300 : 90;
+            var needScan:Boolean = (_focusCachedContainers.length == 0) || ((_frameCounter - _focusLastContainerScan) >= scanInterval);
             if (!needScan) {
                 for (var ci:int = 0; ci < _focusCachedContainers.length; ci++) {
                     var cd:DisplayObject = _focusCachedContainers[ci] as DisplayObject;
@@ -5039,23 +5202,26 @@ package {
             if (needScan) {
                 _focusCachedContainers = collectFocusAuraContainers();
                 _focusLastContainerScan = _frameCounter;
-                ensureFocusContainerHooks(_focusCachedContainers);
-                if (_focusCachedContainers.length > 0) {
+                var addedHook:Boolean = ensureFocusContainerHooks(_focusCachedContainers);
+                if (addedHook) {
                     _focusDirty = true;
                 }
             }
         }
 
-        private function ensureFocusContainerHooks(containers:Array):void {
+        private function ensureFocusContainerHooks(containers:Array):Boolean {
+            var added:Boolean = false;
             for (var i:int = 0; i < containers.length; i++) {
                 var doc:DisplayObjectContainer = containers[i] as DisplayObjectContainer;
                 if (doc == null || _focusHookedContainers[doc] != null) continue;
                 _focusHookedContainers[doc] = true;
                 _focusHookedList.push(doc);
+                added = true;
                 try {
                     doc.addEventListener(Event.ADDED, onFocusContainerChildAdded, false, 0, false);
                 } catch (e:*) {}
             }
+            return added;
         }
 
         private function hideOtherIconChildren(clip:DisplayObjectContainer, iconHost:DisplayObjectContainer, keepOv:Sprite):Boolean {
@@ -5227,7 +5393,13 @@ package {
                 anchorIdx: -1,
                 sourceItems: [],
                 filteredItems: [],
-                lastMasterSig: "",
+                lastStructSig: "",
+                lastQtySig: "",
+                lastRawLen: -1,
+                lastFavVer: -1,
+                lastSigCheckFrame: -999,
+                dirty: true,
+                fastSyncUntilFrame: 0,
                 lastViewSig: "",
                 lastHeaderSig: "",
                 lastFilterSig: "",
@@ -5287,6 +5459,8 @@ package {
                 btnSwapTf: null,
                 hintTf: null,
                 lastCenterSig: "",
+                centerDirty: true,
+                lastFrameChildCount: -1,
                 dropdownMenu: null,
                 dropdownSide: null,
                 dropdownHolder: null,
@@ -5490,24 +5664,21 @@ package {
             return int(it.bEquip) == 1 || int(it.bWear) == 1;
         }
 
-        private function compareBankItems(a:Object, b:Object):int {
-            ensureBankSortRank();
-            var ta:String = (a.sType != null) ? String(a.sType) : "";
-            var tb:String = (b.sType != null) ? String(b.sType) : "";
-            var ra:int = (_bankSortRank[ta] != null) ? int(_bankSortRank[ta]) : 99;
-            var rb:int = (_bankSortRank[tb] != null) ? int(_bankSortRank[tb]) : 99;
+        private function compareBankWrapped(a:Object, b:Object):int {
+            var ra:int = int(a.rk);
+            var rb:int = int(b.rk);
             if (ra != rb) return (ra < rb) ? -1 : 1;
 
-            var na:String = (a.sName != null) ? String(a.sName).toLowerCase() : "";
-            var nb:String = (b.sName != null) ? String(b.sName).toLowerCase() : "";
+            var na:String = String(a.nm);
+            var nb:String = String(b.nm);
             if (na != nb) return (na < nb) ? -1 : 1;
 
-            var la:int = int(a.iLvl);
-            var lb:int = int(b.iLvl);
+            var la:int = int(a.lvl);
+            var lb:int = int(b.lvl);
             if (la != lb) return (la > lb) ? -1 : 1;
 
-            var ia:int = int(a.ItemID);
-            var ib:int = int(b.ItemID);
+            var ia:int = int(a.id);
+            var ib:int = int(b.id);
             if (ia != ib) return (ia < ib) ? -1 : 1;
             return 0;
         }
@@ -5546,11 +5717,15 @@ package {
         }
 
         private function buildBankMasterArray(isBank:Boolean):Array {
-            var res:Array = [];
-            if (_gameRoot == null || _gameRoot.world == null) return res;
+            var wrapped:Array = [];
+            if (_gameRoot == null || _gameRoot.world == null) return wrapped;
+            ensureBankSortRank();
+            var rankMap:Object = _bankSortRank;
             try {
                 var i:int;
                 var it:Object;
+                var st:String;
+                var rk:int;
                 if (isBank) {
                     var bSrc:Array = null;
                     if (_gameRoot.world.bankinfo != null && _gameRoot.world.bankinfo.BankArray is Array) {
@@ -5563,7 +5738,16 @@ package {
                     if (bSrc != null) {
                         for (i = 0; i < bSrc.length; i++) {
                             it = bSrc[i];
-                            if (it != null) res.push(it);
+                            if (it == null) continue;
+                            st = (it.sType != null) ? String(it.sType) : "";
+                            rk = (rankMap[st] != null) ? int(rankMap[st]) : 99;
+                            wrapped.push({
+                                it: it,
+                                rk: rk,
+                                nm: (it.sName != null) ? String(it.sName).toLowerCase() : "",
+                                lvl: int(it.iLvl),
+                                id: int(it.ItemID)
+                            });
                         }
                     }
                 } else {
@@ -5576,20 +5760,43 @@ package {
                                 it = iSrc[i];
                                 if (it == null) continue;
                                 var isCls:Boolean = (invCatCls != null) ? Boolean(invCatCls["isClass"](it)) : (it.sType == "Class");
-                                if (!isCls) res.push(it);
+                                if (isCls) continue;
+                                st = (it.sType != null) ? String(it.sType) : "";
+                                rk = (rankMap[st] != null) ? int(rankMap[st]) : 99;
+                                wrapped.push({
+                                    it: it,
+                                    rk: rk,
+                                    nm: (it.sName != null) ? String(it.sName).toLowerCase() : "",
+                                    lvl: int(it.iLvl),
+                                    id: int(it.ItemID)
+                                });
                             }
                         }
                         var hSrc:Array = (myAv.houseitems is Array) ? (myAv.houseitems as Array) : null;
                         if (hSrc != null) {
                             for (i = 0; i < hSrc.length; i++) {
                                 it = hSrc[i];
-                                if (it != null) res.push(it);
+                                if (it == null) continue;
+                                st = (it.sType != null) ? String(it.sType) : "";
+                                rk = (rankMap[st] != null) ? int(rankMap[st]) : 99;
+                                wrapped.push({
+                                    it: it,
+                                    rk: rk,
+                                    nm: (it.sName != null) ? String(it.sName).toLowerCase() : "",
+                                    lvl: int(it.iLvl),
+                                    id: int(it.ItemID)
+                                });
                             }
                         }
                     }
                 }
             } catch (e:*) {}
-            res.sort(compareBankItems);
+            wrapped.sort(compareBankWrapped);
+            var n:int = wrapped.length;
+            var res:Array = new Array(n);
+            for (var k:int = 0; k < n; k++) {
+                res[k] = wrapped[k].it;
+            }
             return res;
         }
 
@@ -5618,8 +5825,9 @@ package {
         private function hideNativeBankChildren(bSt:Object):void {
             var frame:MovieClip = bSt.frame as MovieClip;
             if (frame == null) return;
-            var uiRoot:Sprite = bSt.uiRoot as Sprite;
             var n:int = frame.numChildren;
+            bSt.lastFrameChildCount = n;
+            var uiRoot:Sprite = bSt.uiRoot as Sprite;
             for (var i:int = 0; i < n; i++) {
                 var c:DisplayObject = frame.getChildAt(i);
                 if (c == null || c == uiRoot) continue;
@@ -6128,19 +6336,61 @@ package {
             var frame:MovieClip = bSt.frame as MovieClip;
             if (frame == null || !frame.visible) return;
 
-            ensureBankUI(bSt);
-            hideNativeBankChildren(bSt);
+            if (!bSt.built || bSt.uiRoot == null || (bSt.uiRoot as Sprite).parent != frame) {
+                ensureBankUI(bSt);
+            } else if (frame.numChildren != bSt.lastFrameChildCount) {
+                hideNativeBankChildren(bSt);
+            }
 
             var now:int = getTimer();
-            updateBankSide(bSt, bSt.bankSide, now);
-            updateBankSide(bSt, bSt.invSide, now);
-            syncBankCenterControls(bSt);
+            var bankChanged:Boolean = updateBankSide(bSt, bSt.bankSide, now, false);
+            var invChanged:Boolean = updateBankSide(bSt, bSt.invSide, now, false);
+            if (bSt.centerDirty || bankChanged || invChanged || _bankTransferQueue.length > 0 || _bankPendingSwap != null) {
+                bSt.centerDirty = false;
+                syncBankCenterControls(bSt);
+            }
+        }
+
+        private function markBankFastSync(bSt:Object):void {
+            if (bSt == null) return;
+            var until:int = _frameCounter + 75;
+            if (bSt.bankSide != null) bSt.bankSide.fastSyncUntilFrame = until;
+            if (bSt.invSide != null) bSt.invSide.fastSyncUntilFrame = until;
+            bSt.centerDirty = true;
+        }
+
+        private function getBankRawLength(isBank:Boolean):int {
+            try {
+                if (_gameRoot == null || _gameRoot.world == null) return 0;
+                if (isBank) {
+                    var bArr:Array = (_gameRoot.world.bankinfo != null && _gameRoot.world.bankinfo.BankArray is Array)
+                        ? (_gameRoot.world.bankinfo.BankArray as Array) : null;
+                    return (bArr != null) ? bArr.length : 0;
+                }
+                var myAv:Object = _gameRoot.world.myAvatar;
+                if (myAv == null) return 0;
+                var iLen:int = (myAv.items is Array) ? (myAv.items as Array).length : 0;
+                var hLen:int = (myAv.houseitems is Array) ? (myAv.houseitems as Array).length : 0;
+                return (iLen << 12) ^ hLen;
+            } catch (e:*) {}
+            return 0;
         }
 
         private function pruneBankSideSelection(side:Object, sourceItems:Array):void {
             // Only remove selected keys when the item genuinely left this side's source array.
             // Never reset on category switch, rarity filter, chip toggle, or search!
             var selMap:Object = side.selMap;
+            var hasAnySel:Boolean = (side.singleSelKey != "");
+            if (!hasAnySel) {
+                for (var sk:String in selMap) {
+                    if (selMap[sk] != null) {
+                        hasAnySel = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasAnySel) return;
+
             var lookup:Object = {};
             for (var i:int = 0; i < sourceItems.length; i++) {
                 var it:Object = sourceItems[i];
@@ -6159,31 +6409,36 @@ package {
             }
         }
 
-        private function computeBankRawSignature(isBank:Boolean):String {
+        private function computeBankRawSignatures(isBank:Boolean, out:Object):void {
+            out.s = "0";
+            out.q = "0";
             try {
-                if (_gameRoot == null || _gameRoot.world == null) return "0";
+                if (_gameRoot == null || _gameRoot.world == null) return;
                 var i:int;
                 var it:Object;
-                var h1:int = 0;
-                var h2:int = 0;
+                var sh1:int = 0;
+                var sh2:int = 0;
+                var qh:int = 0;
                 if (isBank) {
                     var bArr:Array = (_gameRoot.world.bankinfo != null && _gameRoot.world.bankinfo.BankArray is Array)
                         ? (_gameRoot.world.bankinfo.BankArray as Array) : null;
-                    if (bArr == null) return "0";
+                    if (bArr == null) return;
                     var bLen:int = bArr.length;
                     for (i = 0; i < bLen; i++) {
                         it = bArr[i];
                         if (it != null) {
                             var bid:int = int(it.ItemID);
                             var bq:int = int(it.iQty);
-                            h1 = (h1 + bid + (bq << 16)) | 0;
-                            h2 = (h2 ^ ((bid * 16777619) + bq)) | 0;
+                            sh1 = (sh1 + bid) | 0;
+                            sh2 = (sh2 ^ ((bid * 16777619) + i)) | 0;
+                            qh = (qh + ((bid * 31) ^ bq)) | 0;
                         }
                     }
-                    return bLen + ":" + h1 + ":" + h2;
+                    out.s = bLen + ":" + sh1 + ":" + sh2;
+                    out.q = String(qh);
                 } else {
                     var myAv:Object = _gameRoot.world.myAvatar;
-                    if (myAv == null) return "0";
+                    if (myAv == null) return;
                     var iArr:Array = (myAv.items is Array) ? (myAv.items as Array) : null;
                     var hArr:Array = (myAv.houseitems is Array) ? (myAv.houseitems as Array) : null;
                     var iLen:int = (iArr != null) ? iArr.length : 0;
@@ -6193,9 +6448,10 @@ package {
                         if (it != null) {
                             var iid:int = int(it.ItemID);
                             var iq:int = int(it.iQty);
-                            var ieq:int = (it.bEquip == 1 || it.bEquip === true) ? 1 : 0;
-                            h1 = (h1 + iid + (iq << 16) + (ieq << 24)) | 0;
-                            h2 = (h2 ^ ((iid * 16777619) + iq + (ieq << 29))) | 0;
+                            var ieq:int = (it.bEquip == 1 || it.bEquip === true || it.bWear == 1 || it.bWear === true) ? 1 : 0;
+                            sh1 = (sh1 + iid + (ieq << 24)) | 0;
+                            sh2 = (sh2 ^ ((iid * 16777619) + (ieq << 29))) | 0;
+                            qh = (qh + ((iid * 31) ^ iq)) | 0;
                         }
                     }
                     var hh1:int = 0;
@@ -6205,48 +6461,108 @@ package {
                         if (it != null) {
                             var hid:int = int(it.ItemID);
                             var hq:int = int(it.iQty);
-                            hh1 = (hh1 + hid + (hq << 16)) | 0;
-                            hh2 = (hh2 ^ ((hid * 16777619) + hq)) | 0;
+                            hh1 = (hh1 + hid) | 0;
+                            hh2 = (hh2 ^ ((hid * 16777619) + i)) | 0;
+                            qh = (qh + ((hid * 31) ^ hq)) | 0;
                         }
                     }
-                    return iLen + ":" + h1 + ":" + h2 + "|" + hLen + ":" + hh1 + ":" + hh2;
+                    out.s = iLen + ":" + sh1 + ":" + sh2 + "|" + hLen + ":" + hh1 + ":" + hh2;
+                    out.q = String(qh);
                 }
             } catch (e:*) {}
-            return "0";
         }
 
-        private function updateBankSide(bSt:Object, side:Object, now:int):void {
+        private function refreshBankSideActiveRowQuantities(bSt:Object, side:Object):void {
+            var active:Object = side.activeRows;
+            var view:Array = side.filteredItems as Array;
+            if (active == null || view == null) return;
+            for (var k:String in active) {
+                var idx:int = int(k);
+                if (idx < 0 || idx >= view.length) continue;
+                var row:Sprite = active[k] as Sprite;
+                var item:Object = view[idx];
+                if (row == null || item == null) continue;
+                var info:Object = _bankUiMap[row];
+                var curQty:int = int(item.iQty);
+                if (info == null || info.lastQty != curQty) {
+                    bindBankRow(bSt, side, row, item, idx);
+                }
+            }
+        }
+
+        private function updateBankSide(bSt:Object, side:Object, now:int, forceCheck:Boolean = false):Boolean {
+            var changed:Boolean = false;
+            var searchFired:Boolean = false;
             if (side.searchDebounceAt > 0 && now >= side.searchDebounceAt) {
                 side.searchDebounceAt = 0;
                 if (side.searchText != side.pendingSearchText) {
                     side.searchText = side.pendingSearchText;
                     side.scrollY = 0;
                     side.anchorIdx = -1;
+                    side.dirty = true;
+                    searchFired = true;
                 }
             }
 
-            var rawSig:String = computeBankRawSignature(side.isBank);
-            if (rawSig != side.lastMasterSig) {
-                side.lastMasterSig = rawSig;
-                side.sourceItems = buildBankMasterArray(side.isBank);
-                rebuildSideRarityCounts(side);
-                pruneBankSideSelection(side, side.sourceItems as Array);
-                side.lastFilterSig = "";
-                if (bSt.dropdownMenu != null && bSt.dropdownSide == side) {
-                    openBankRarityDropdown(bSt, side);
+            // O(1) fast-path: skip full 3,000+ item hash on steady battle frames unless length changed,
+            // a transfer/swap is active, user mutated filter/search, or the periodic safety interval elapsed.
+            var rawLen:int = getBankRawLength(side.isBank);
+            var lenChanged:Boolean = (rawLen != side.lastRawLen);
+            var fastSync:Boolean = (_bankTransferQueue.length > 0 || _bankPendingSwap != null || _frameCounter <= side.fastSyncUntilFrame);
+            var sigInterval:int = fastSync ? 4 : (side.isBank ? 45 : 15);
+            var shouldCheckSig:Boolean = forceCheck
+                || lenChanged
+                || (side.lastStructSig == "")
+                || ((_frameCounter - side.lastSigCheckFrame) >= sigInterval);
+
+            var structChanged:Boolean = false;
+            if (shouldCheckSig) {
+                side.lastSigCheckFrame = _frameCounter;
+                side.lastRawLen = rawLen;
+                computeBankRawSignatures(side.isBank, _bankSigScratch);
+                var structSig:String = String(_bankSigScratch.s);
+                var qtySig:String = String(_bankSigScratch.q);
+
+                if (structSig != side.lastStructSig) {
+                    side.lastStructSig = structSig;
+                    side.lastQtySig = qtySig;
+                    structChanged = true;
+                    changed = true;
+                    refreshConsumableMapIfNeeded();
+                    side.sourceItems = buildBankMasterArray(side.isBank);
+                    rebuildSideRarityCounts(side);
+                    pruneBankSideSelection(side, side.sourceItems as Array);
+                    side.lastFilterSig = "";
+                    if (bSt.dropdownMenu != null && bSt.dropdownSide == side) {
+                        openBankRarityDropdown(bSt, side);
+                    }
+                } else if (qtySig != side.lastQtySig) {
+                    // Quantity-only change (e.g. battle drops / potion stack tick):
+                    // skip full sort/filter/rarity rebuild; only rebind visible rows whose iQty changed!
+                    side.lastQtySig = qtySig;
+                    refreshBankSideActiveRowQuantities(bSt, side);
                 }
             }
 
             var favVer:int = getFavStoreVersion();
+            var favChanged:Boolean = (favVer != side.lastFavVer);
+            if (!structChanged && !side.dirty && !searchFired && !favChanged && !forceCheck) {
+                return changed;
+            }
+
+            side.dirty = false;
+            side.lastFavVer = favVer;
+
             var catDef:Object = BANK_CATS[side.catIdx];
             var catId:String = String(catDef.id);
-            var viewSig:String = side.lastMasterSig + "|" + favVer + "|" + catId + "|" + side.rarityFilter + "|"
+            var viewSig:String = side.lastStructSig + "|" + favVer + "|" + catId + "|" + side.rarityFilter + "|"
                 + (side.filterAC ? "1" : "0") + (side.filterGold ? "1" : "0")
                 + (side.filterLegend ? "1" : "0") + (side.filterFav ? "1" : "0")
                 + "|" + side.searchText;
 
             if (viewSig != side.lastViewSig) {
                 side.lastViewSig = viewSig;
+                changed = true;
 
                 var src:Array = side.sourceItems as Array;
                 var eqList:Array = [];
@@ -6294,6 +6610,7 @@ package {
             }
 
             syncBankSideVisuals(bSt, side);
+            return changed;
         }
 
         private function syncBankSideVisuals(bSt:Object, side:Object):void {
@@ -6452,7 +6769,7 @@ package {
             if (rowCls == null) return null;
             var row:Sprite = new rowCls() as Sprite;
             if (row == null) return null;
-            _bankUiMap[row] = { kind: "bankRow", bSt: bSt, side: side, itemIdx: -1 };
+            _bankUiMap[row] = { kind: "bankRow", bSt: bSt, side: side, itemIdx: -1, lastQty: -1 };
             row.addEventListener(MouseEvent.CLICK, onBankRowClick, false, 0, false);
             row.addEventListener(MouseEvent.ROLL_OVER, onBankRowOver, false, 0, false);
             row.addEventListener(MouseEvent.ROLL_OUT, onBankRowOut, false, 0, false);
@@ -6491,7 +6808,10 @@ package {
                 : (side.singleSelKey == key);
             var isEq:Boolean = !side.isBank && isBankInvItemEquipped(item);
             var info:Object = _bankUiMap[row];
-            if (info != null) info.itemIdx = idx;
+            if (info != null) {
+                info.itemIdx = idx;
+                info.lastQty = int(item.iQty);
+            }
             row["rowW"] = side.rowW;
             row["bind"](item, _gameRoot as MovieClip, isSel, isEq);
             syncConsumableIconOnRow(row);
@@ -6715,7 +7035,8 @@ package {
             side.catIdx = (side.catIdx + delta + n) % n;
             side.scrollY = 0;
             side.anchorIdx = -1;
-            updateBankSide(bSt, side, getTimer());
+            side.dirty = true;
+            updateBankSide(bSt, side, getTimer(), false);
         }
 
         private function onBankUiOver(ev:MouseEvent):void {
@@ -6768,9 +7089,10 @@ package {
                     side.rarityFilter = int(info.rty);
                     side.scrollY = 0;
                     side.anchorIdx = -1;
+                    side.dirty = true;
                 }
                 closeBankDropdown(bSt);
-                updateBankSide(bSt, side, getTimer());
+                updateBankSide(bSt, side, getTimer(), false);
                 return;
             }
 
@@ -6789,20 +7111,24 @@ package {
                 side.filterAC = !side.filterAC;
                 if (side.filterAC) side.filterGold = false;
                 side.scrollY = 0;
-                updateBankSide(bSt, side, getTimer());
+                side.dirty = true;
+                updateBankSide(bSt, side, getTimer(), false);
             } else if (kind == "chipGold") {
                 side.filterGold = !side.filterGold;
                 if (side.filterGold) side.filterAC = false;
                 side.scrollY = 0;
-                updateBankSide(bSt, side, getTimer());
+                side.dirty = true;
+                updateBankSide(bSt, side, getTimer(), false);
             } else if (kind == "chipLegend") {
                 side.filterLegend = !side.filterLegend;
                 side.scrollY = 0;
-                updateBankSide(bSt, side, getTimer());
+                side.dirty = true;
+                updateBankSide(bSt, side, getTimer(), false);
             } else if (kind == "chipFav") {
                 side.filterFav = !side.filterFav;
                 side.scrollY = 0;
-                updateBankSide(bSt, side, getTimer());
+                side.dirty = true;
+                updateBankSide(bSt, side, getTimer(), false);
             } else if (kind == "searchClear") {
                 if (side.searchTf != null) TextField(side.searchTf).text = "";
                 if (side.searchPh != null) (side.searchPh as TextField).visible = true;
@@ -6811,12 +7137,14 @@ package {
                 side.pendingSearchText = "";
                 side.searchDebounceAt = 0;
                 side.scrollY = 0;
-                updateBankSide(bSt, side, getTimer());
+                side.dirty = true;
+                updateBankSide(bSt, side, getTimer(), false);
             } else if (kind == "cat") {
                 side.catIdx = int(info.idx);
                 side.scrollY = 0;
                 side.anchorIdx = -1;
-                updateBankSide(bSt, side, getTimer());
+                side.dirty = true;
+                updateBankSide(bSt, side, getTimer(), false);
             } else if (kind == "catPrev") {
                 cycleBankSideCategory(bSt, side, -1);
             } else if (kind == "catNext") {
@@ -7081,6 +7409,7 @@ package {
                     side.singleSelKey = "";
                     side.singleSelItem = null;
                 }
+                markBankFastSync(bSt);
                 syncBankCenterControls(bSt);
                 return;
             }
@@ -7091,6 +7420,7 @@ package {
             }
             _bankTransferDir = dir;
             _bankTransferNextAt = 0;
+            markBankFastSync(bSt);
             tickBankTransferQueue();
         }
 
@@ -7134,6 +7464,7 @@ package {
                 _bankTransferDir = "";
             }
             for (var i:int = 0; i < _bankFrameList.length; i++) {
+                markBankFastSync(_bankFrameList[i]);
                 syncBankCenterControls(_bankFrameList[i]);
             }
         }
@@ -7208,6 +7539,7 @@ package {
                         deadline: getTimer() + 1000
                     };
                 }
+                markBankFastSync(bSt);
                 syncBankCenterControls(bSt);
             } catch (e:*) {}
         }
@@ -7385,6 +7717,2404 @@ package {
             refreshBankSideActiveRows(bSt, side);
             syncBankSideVisuals(bSt, side);
             syncBankCenterControls(bSt);
+        }
+
+        // =====================================================================
+        // CODEX VOICE: Options "Codex" Tab + Overhead Avatar Speaker Indicators
+        // =====================================================================
+
+        private function callVoiceCs(action:String, arg:String = ""):void {
+            _voiceCmdSeq++;
+            var seqPayload:String = _voiceCmdSeq + "|" + action + "|" + arg;
+            // Path 1: Guaranteed _store command queue (immune to ExternalInterface drops/sandbox quirks)
+            if (_store != null) {
+                try {
+                    if (action == "uiOpen") {
+                        _store["__grimCodexVoiceUiOpen"] = (arg == "1" || arg == "true") ? "1" : "0";
+                    }
+                    _voiceCmdQueue.push(seqPayload);
+                    if (_voiceCmdQueue.length > 24) {
+                        _voiceCmdQueue.splice(0, _voiceCmdQueue.length - 24);
+                    }
+                    _store["__grimCodexVoiceCmdQ"] = _voiceCmdQueue.join("\n");
+                    _store["__grimCodexVoiceCmdRev"] = _voiceCmdSeq;
+                } catch (eStore:*) {}
+            }
+            // Path 2: Instant ExternalInterface push (<1ms latency)
+            try {
+                if (ExternalInterface.available) {
+                    var res:Object = ExternalInterface.call("codexVoice", seqPayload);
+                    if (res != null) {
+                        parseVoicePayload(String(res));
+                        refreshAllOptVoiceUis();
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function pollVoiceStoreFromCs():void {
+            if (_store == null) return;
+            try {
+                if ("__grimCodexVoiceRev" in _store) {
+                    var rev:int = int(_store["__grimCodexVoiceRev"]);
+                    if (rev != _voiceRevSeen) {
+                        _voiceRevSeen = rev;
+                        var raw:String = String(_store["__grimCodexVoiceLive"] || "");
+                        if (raw.length > 0) {
+                            parseVoicePayload(raw);
+                            refreshAllOptVoiceUis();
+                        }
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function parseVoicePayload(raw:String):void {
+            if (raw == null || raw.length == 0) return;
+            var lines:Array = raw.split("\n");
+            for (var i:int = 0; i < lines.length; i++) {
+                var line:String = String(lines[i]);
+                var eq:int = line.indexOf("=");
+                if (eq <= 0) continue;
+                var k:String = line.substr(0, eq);
+                var v:String = line.substr(eq + 1);
+                var recentLocalCmd:Boolean = (_voiceLocalCmdAt > 0 && (getTimer() - _voiceLocalCmdAt) < 300);
+                if (k == "en") { if (!recentLocalCmd) _voiceEnabled = (v == "1"); }
+                else if (k == "run") _voiceRunning = (v == "1");
+                else if (k == "mut") { if (!recentLocalCmd) _voiceMuted = (v == "1"); }
+                else if (k == "def") { if (!recentLocalCmd) _voiceDeafened = (v == "1"); }
+                else if (k == "lpb") { if (!recentLocalCmd) _voiceLoopback = (v == "1"); }
+                else if (k == "ns") { if (!recentLocalCmd) _voiceNoiseSuppress = (v == "1"); }
+                else if (k == "bst") { if (_voiceDragTarget == null) _voiceBoost = int(v); }
+                else if (k == "vol") { if (_voiceDragTarget == null) _voiceVolume = int(v); }
+                else if (k == "mic") _voiceMicIdx = int(v);
+                else if (k == "lvl") _voiceMicLevel = int(v);
+                else if (k == "self") _voiceSelfSpeaking = (v == "1");
+                else if (k == "st") _voiceStatus = v;
+                else if (k == "cell") _voiceCell = v;
+                else if (k == "peers") {
+                    _voicePeers = [];
+                    _voicePeersMap = {};
+                    if (v.length > 0) {
+                        var pArr:Array = v.split(",");
+                        for (var pi:int = 0; pi < pArr.length; pi++) {
+                            var pn:String = String(pArr[pi]);
+                            if (pn.length > 0) {
+                                _voicePeers.push(pn);
+                                _voicePeersMap[pn.toLowerCase()] = true;
+                            }
+                        }
+                    }
+                } else if (k == "speak") {
+                    _voiceSpeakMap = {};
+                    if (v.length > 0) {
+                        var sArr:Array = v.split(",");
+                        for (var si:int = 0; si < sArr.length; si++) {
+                            var sn:String = String(sArr[si]);
+                            if (sn.length > 0) _voiceSpeakMap[sn.toLowerCase()] = true;
+                        }
+                    }
+                } else if (k == "muted") {
+                    _voiceMutedMap = {};
+                    if (v.length > 0) {
+                        var mArr:Array = v.split(",");
+                        for (var mi:int = 0; mi < mArr.length; mi++) {
+                            var mn:String = String(mArr[mi]);
+                            if (mn.length > 0) _voiceMutedMap[mn.toLowerCase()] = true;
+                        }
+                    }
+                } else if (k == "deaf") {
+                    _voiceDeafMap = {};
+                    if (v.length > 0) {
+                        var dArr:Array = v.split(",");
+                        for (var di:int = 0; di < dArr.length; di++) {
+                            var dn:String = String(dArr[di]);
+                            if (dn.length > 0) _voiceDeafMap[dn.toLowerCase()] = true;
+                        }
+                    }
+                } else if (k == "mics") {
+                    _voiceMics = (v.length > 0) ? v.split("\t") : [];
+                }
+            }
+        }
+
+        private function extractTabLabel(obj:DisplayObject, depth:int = 0):String {
+            if (obj == null || depth > 3) return "";
+            if (obj is TextField) {
+                var tfTxt:String = String(TextField(obj).text || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                if (tfTxt.length > 0) return tfTxt;
+            }
+            if (obj is StaticText) {
+                var stTxt:String = String(StaticText(obj).text || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                if (stTxt.length > 0) return stTxt;
+            }
+            if (obj is SimpleButton) {
+                var sb:SimpleButton = obj as SimpleButton;
+                var upLbl:String = extractTabLabel(sb.upState, depth + 1);
+                if (upLbl.length > 0) return upLbl;
+                var ovLbl:String = extractTabLabel(sb.overState, depth + 1);
+                if (ovLbl.length > 0) return ovLbl;
+            }
+            var doc:DisplayObjectContainer = obj as DisplayObjectContainer;
+            if (doc != null) {
+                var n:int = doc.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var res:String = extractTabLabel(doc.getChildAt(i), depth + 1);
+                    if (res.length > 0) return res;
+                }
+            }
+            // Fallback to instance name (e.g. btnGeneral / tabGeneral / mcGeneral)
+            var nm:String = (obj.name != null) ? obj.name.toLowerCase() : "";
+            if (nm == "btngeneral" || nm == "tabgeneral" || nm == "general") return "general";
+            if (nm == "btngameplay" || nm == "tabgameplay" || nm == "gameplay") return "gameplay";
+            if (nm == "btnchat" || nm == "tabchat" || nm == "chat") return "chat";
+            if (nm == "btnaccount" || nm == "tabaccount" || nm == "account") return "account";
+            return "";
+        }
+
+        private function findFirstTextField(obj:DisplayObjectContainer):TextField {
+            if (obj == null) return null;
+            var n:int = obj.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObject = obj.getChildAt(i);
+                if (ch is TextField) return ch as TextField;
+                if (ch is DisplayObjectContainer) {
+                    var nested:TextField = findFirstTextField(ch as DisplayObjectContainer);
+                    if (nested != null) return nested;
+                }
+            }
+            return null;
+        }
+
+        private function detectOptionsTabs(doc:DisplayObjectContainer):Array {
+            if (doc == null || !doc.visible || doc.stage == null || doc.numChildren < 4) return null;
+            var tabGen:DisplayObject = null;
+            var tabGame:DisplayObject = null;
+            var tabChat:DisplayObject = null;
+            var tabAcc:DisplayObject = null;
+            var n:int = doc.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObject = doc.getChildAt(i);
+                if (ch == null || !ch.visible) continue;
+                if (ch.name != null && ch.name.indexOf("__grim") == 0) continue;
+                if (!(ch is DisplayObjectContainer) && !(ch is SimpleButton)) continue;
+                var lbl:String = extractTabLabel(ch, 0);
+                if (lbl == "general") tabGen = ch;
+                else if (lbl == "gameplay") tabGame = ch;
+                else if (lbl == "chat") tabChat = ch;
+                else if (lbl == "account") tabAcc = ch;
+            }
+            if (tabGen != null && tabGame != null && tabChat != null && tabAcc != null) {
+                return [tabGen, tabGame, tabChat, tabAcc];
+            }
+            return null;
+        }
+
+        private function scanOptionsSubtree(rootDoc:DisplayObjectContainer, depth:int, found:Array):void {
+            if (rootDoc == null || !rootDoc.visible || rootDoc.stage == null || depth > 4) return;
+            var tabs:Array = detectOptionsTabs(rootDoc);
+            if (tabs != null) {
+                found.push(rootDoc);
+                if (_optFrames[rootDoc] == null) {
+                    var oSt:Object = createOptVoiceState(rootDoc, tabs);
+                    _optFrames[rootDoc] = oSt;
+                    _optFrameList.push(oSt);
+                }
+                return;
+            }
+            var n:int = rootDoc.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObject = rootDoc.getChildAt(i);
+                if (ch == null || !ch.visible || !(ch is DisplayObjectContainer)) continue;
+                if (ch.name != null && ch.name.indexOf("__grim") == 0) continue;
+                scanOptionsSubtree(ch as DisplayObjectContainer, depth + 1, found);
+            }
+        }
+
+        private function checkOptionsPreRender():void {
+            if (_gameRoot == null) return;
+            var mcORoot:DisplayObjectContainer = null;
+            var mcOUi:DisplayObjectContainer = null;
+            var popupDoc:DisplayObjectContainer = _hookedPopup;
+            try {
+                if ("mcO" in _gameRoot) mcORoot = _gameRoot["mcO"] as DisplayObjectContainer;
+                if ("ui" in _gameRoot && _gameRoot["ui"] != null) {
+                    var uiObj:Object = _gameRoot["ui"];
+                    if ("mcO" in uiObj) mcOUi = uiObj["mcO"] as DisplayObjectContainer;
+                    if (popupDoc == null && "mcPopup" in uiObj) popupDoc = uiObj["mcPopup"] as DisplayObjectContainer;
+                }
+            } catch (e0:*) {}
+
+            var hasRootMcO:Boolean = (mcORoot != null && mcORoot.visible && mcORoot.stage != null);
+            var hasUiMcO:Boolean = (mcOUi != null && mcOUi.visible && mcOUi.stage != null);
+            var hasPopup:Boolean = (popupDoc != null && popupDoc.visible && popupDoc.numChildren > 0);
+
+            var sig:int = (hasRootMcO ? (1 + mcORoot.numChildren * 8) : 0)
+                        + (hasUiMcO ? (2 + mcOUi.numChildren * 256) : 0)
+                        + (hasPopup ? (4 + popupDoc.numChildren * 4096) : 0);
+
+            // O(1) zero-allocation fast path when Options is closed and nothing changed
+            if (_optFrameList.length == 0 && ((!hasRootMcO && !hasUiMcO && !hasPopup) || (!_optDirty && sig == _optLastSig))) {
+                _optLastSig = sig;
+                _optDirty = false;
+                return;
+            }
+
+            // Steady-state fast path while Options is already open and structure hasn't changed
+            if (_optFrameList.length > 0 && !_optDirty && sig == _optLastSig) {
+                var allAlive:Boolean = true;
+                for (var ki:int = 0; ki < _optFrameList.length; ki++) {
+                    var oSt0:Object = _optFrameList[ki];
+                    var oFrm0:DisplayObject = oSt0.container as DisplayObject;
+                    if (oFrm0 == null || !oFrm0.visible || oFrm0.stage == null) {
+                        allAlive = false;
+                        break;
+                    }
+                    updateOptVoiceState(oSt0);
+                }
+                if (allAlive) return;
+            }
+
+            _optLastSig = sig;
+            _optDirty = false;
+            scanLiveOptionsPanels(mcORoot, hasRootMcO, mcOUi, hasUiMcO, popupDoc, hasPopup);
+        }
+
+        private function scanLiveOptionsPanels(mcORoot:DisplayObjectContainer, hasRootMcO:Boolean, mcOUi:DisplayObjectContainer, hasUiMcO:Boolean, popupDoc:DisplayObjectContainer, hasPopup:Boolean):void {
+            if (!hasRootMcO && !hasUiMcO && !hasPopup && _optFrameList.length == 0) {
+                return;
+            }
+
+            _foundOptFrames.length = 0;
+            try {
+                if (hasRootMcO) scanOptionsSubtree(mcORoot, 0, _foundOptFrames);
+                if (hasUiMcO) scanOptionsSubtree(mcOUi, 0, _foundOptFrames);
+                if (hasPopup) scanOptionsSubtree(popupDoc, 0, _foundOptFrames);
+            } catch (eScan:*) {}
+
+            // Prune closed/hidden Options panels
+            for (var oi:int = _optFrameList.length - 1; oi >= 0; oi--) {
+                var oSt:Object = _optFrameList[oi];
+                var oFrm:DisplayObject = oSt.container as DisplayObject;
+                if (oFrm == null || !oFrm.visible || oFrm.stage == null || _foundOptFrames.indexOf(oFrm) < 0) {
+                    disposeOptVoiceState(oSt);
+                    if (oFrm != null) delete _optFrames[oFrm];
+                    _optFrameList.splice(oi, 1);
+                } else {
+                    updateOptVoiceState(oSt);
+                }
+            }
+        }
+
+        private function createOptVoiceState(doc:DisplayObjectContainer, tabs:Array):Object {
+            var b0:Rectangle = DisplayObject(tabs[0]).getBounds(doc);
+            var b3:Rectangle = DisplayObject(tabs[3]).getBounds(doc);
+            var barLeft:Number = Math.round(b0.left);
+            var barRight:Number = Math.round(b3.right);
+            var barTop:Number = Math.round(b3.top) + 1;
+            var barH:Number = Math.max(20, Math.round(b3.height) - 1);
+            var totalW:Number = Math.max(260, barRight - barLeft);
+            var gap:Number = 2;
+            var slotW:Number = Math.floor((totalW - gap * 4) / 5);
+
+            // Visual overlay container for tabs 0..3 (non-interactive, crisp un-squished text)
+            var tabVisuals:Sprite = new Sprite();
+            tabVisuals.name = "__grimCodexTabVisuals";
+            tabVisuals.x = barLeft;
+            tabVisuals.y = barTop;
+            tabVisuals.mouseEnabled = false;
+            tabVisuals.mouseChildren = false;
+            doc.addChild(tabVisuals);
+
+            var nativeLabels:Array = ["General", "Gameplay", "Chat", "Account"];
+            var visTabs:Array = [];
+            var origTabsMeta:Array = [];
+            for (var i:int = 0; i < 4; i++) {
+                var nt:DisplayObject = tabs[i] as DisplayObject;
+                var nb:Rectangle = nt.getBounds(doc);
+                var origSx:Number = nt.scaleX;
+                var origX:Number = nt.x;
+                var origAlpha:Number = nt.alpha;
+                var ratio:Number = slotW / Math.max(1, nb.width);
+                if (ratio < 0.99) {
+                    nt.scaleX = origSx * ratio;
+                }
+                var nb2:Rectangle = nt.getBounds(doc);
+                var targetLeft:Number = barLeft + i * (slotW + gap);
+                nt.x += (targetLeft - nb2.left);
+                // Make native tab transparent so our crisp un-squished tab bar shows while keeping native click hitbox!
+                nt.alpha = 0;
+
+                // Ensure native hitbox sits ABOVE tabVisuals so clicks always hit AQW's real tab
+                try { doc.setChildIndex(nt, doc.numChildren - 1); } catch (eZi:*) {}
+
+                // Build crisp un-squished visual tab for slot i
+                var vTab:Sprite = new Sprite();
+                vTab.x = i * (slotW + gap);
+                vTab.y = 0;
+                var vTf:TextField = new TextField();
+                vTf.selectable = false;
+                vTf.mouseEnabled = false;
+                vTf.defaultTextFormat = new TextFormat("Arial", 11, 0xEFEFEF, false, null, null, null, null, "center");
+                vTf.text = String(nativeLabels[i]);
+                vTf.width = slotW;
+                vTf.height = 17;
+                vTf.x = 0;
+                vTf.y = Math.round((barH - 16) * 0.5);
+                vTab.addChild(vTf);
+                tabVisuals.addChild(vTab);
+                visTabs.push({ sp: vTab, tf: vTf, w: slotW, h: barH });
+
+                origTabsMeta.push({ tab: nt, origSx: origSx, origX: origX, origAlpha: origAlpha });
+                nt.addEventListener(MouseEvent.CLICK, onNativeOptTabClick, false, 10, false);
+                nt.addEventListener(MouseEvent.MOUSE_OVER, onNativeOptTabOver, false, 0, false);
+                nt.addEventListener(MouseEvent.MOUSE_OUT, onNativeOptTabOut, false, 0, false);
+            }
+
+            // Build 5th "Codex" tab right next to Account, flush with original barRight
+            var codexX:Number = barLeft + 4 * (slotW + gap);
+            var codexW:Number = Math.max(slotW, Math.round(barRight - codexX));
+            var codexTab:Sprite = new Sprite();
+            codexTab.name = "__grimCodexOptTab";
+            codexTab.x = codexX;
+            codexTab.y = barTop;
+            codexTab.buttonMode = true;
+            codexTab.useHandCursor = true;
+            codexTab.mouseChildren = false;
+
+            var tabTf:TextField = new TextField();
+            tabTf.selectable = false;
+            tabTf.mouseEnabled = false;
+            tabTf.defaultTextFormat = new TextFormat("Arial", 11, 0xEFEFEF, false, null, null, null, null, "center");
+            tabTf.text = "Voice";
+            tabTf.width = codexW;
+            tabTf.height = 17;
+            tabTf.x = 0;
+            tabTf.y = Math.round((barH - 16) * 0.5);
+            codexTab.addChild(tabTf);
+            doc.addChild(codexTab);
+
+            // Compute content panel bounds strictly inside Options frame & above ping/version footer
+            var docBounds:Rectangle = doc.getBounds(doc);
+            var panelX:Number = Math.round(barLeft) + 2;
+            var panelY:Number = Math.round(barTop + barH) + 5;
+            var panelW:Number = Math.round(totalW) - 4;
+            var panelH:Number = Math.max(276, Math.min(298, Math.round((docBounds.bottom - panelY) - 46)));
+
+            var panel:Sprite = new Sprite();
+            panel.name = "__grimCodexOptPanel";
+            panel.x = panelX;
+            panel.y = panelY;
+            panel.visible = false;
+            doc.addChild(panel);
+
+            var oSt:Object = {
+                container: doc,
+                nativeTabs: tabs,
+                origTabsMeta: origTabsMeta,
+                tabVisuals: tabVisuals,
+                visTabs: visTabs,
+                codexTab: codexTab,
+                codexTabTf: tabTf,
+                tabW: codexW,
+                tabH: barH,
+                barTop: barTop,
+                barBottom: barTop + barH,
+                panel: panel,
+                panelY: panelY,
+                panelW: panelW,
+                panelH: panelH,
+                active: false,
+                activeTabIdx: 0,
+                hoverTabIdx: -1,
+                tabHover: false,
+                hiddenChildren: [],
+                ui: {}
+            };
+
+            _voiceUiMap[codexTab] = { type: "codexTab", oSt: oSt, idx: 4 };
+            codexTab.addEventListener(MouseEvent.CLICK, onCodexOptTabClick, false, 0, false);
+            codexTab.addEventListener(MouseEvent.MOUSE_OVER, onCodexOptTabOver, false, 0, false);
+            codexTab.addEventListener(MouseEvent.MOUSE_OUT, onCodexOptTabOut, false, 0, false);
+            for (var ti:int = 0; ti < 4; ti++) {
+                _voiceUiMap[tabs[ti]] = { type: "nativeTab", oSt: oSt, idx: ti };
+            }
+
+            buildCodexVoicePanelUi(oSt);
+            drawCodexOptTab(oSt);
+            return oSt;
+        }
+
+        private function drawRoundedTopTab(g:Graphics, w:Number, h:Number, r:Number, fillTop:uint, fillBot:uint, borderCol:uint):void {
+            g.clear();
+            var mtx:Matrix = new Matrix();
+            mtx.createGradientBox(w, h, Math.PI * 0.5, 0, 0);
+            g.beginGradientFill(GradientType.LINEAR, [fillTop, fillBot], [1, 1], [0, 255], mtx);
+            g.lineStyle(1, borderCol, 0.9);
+            g.moveTo(0, h);
+            g.lineTo(0, r);
+            g.curveTo(0, 0, r, 0);
+            g.lineTo(w - r, 0);
+            g.curveTo(w, 0, w, r);
+            g.lineTo(w, h);
+            g.lineTo(0, h);
+            g.endFill();
+        }
+
+        private function drawCodexOptTab(oSt:Object):void {
+            // Draw crisp un-squished visuals for the 4 native tabs
+            var visTabs:Array = oSt.visTabs as Array;
+            var actIdx:int = oSt.active ? 4 : int(oSt.activeTabIdx);
+            var hovIdx:int = int(oSt.hoverTabIdx);
+            if (visTabs != null) {
+                for (var vi:int = 0; vi < visTabs.length; vi++) {
+                    var vt:Object = visTabs[vi];
+                    var vsp:Sprite = vt.sp as Sprite;
+                    var vw:Number = Number(vt.w);
+                    var vh:Number = Number(vt.h);
+                    if (vsp == null) continue;
+                    if (vi == actIdx) {
+                        drawRoundedTopTab(vsp.graphics, vw, vh, 7, 0x646468, 0x4A4A4E, 0x84848A);
+                    } else if (vi == hovIdx) {
+                        drawRoundedTopTab(vsp.graphics, vw, vh, 7, 0x2A2A2E, 0x16161A, 0x626268);
+                    } else {
+                        drawRoundedTopTab(vsp.graphics, vw, vh, 7, 0x151518, 0x08080A, 0x3E3E44);
+                    }
+                }
+            }
+
+            // Draw the 5th Codex tab identically
+            var tab:Sprite = oSt.codexTab as Sprite;
+            if (tab == null) return;
+            var w:Number = Number(oSt.tabW);
+            var h:Number = Number(oSt.tabH);
+            var g:Graphics = tab.graphics;
+            if (oSt.active) {
+                drawRoundedTopTab(g, w, h, 7, 0x646468, 0x4A4A4E, 0x84848A);
+            } else if (oSt.tabHover) {
+                drawRoundedTopTab(g, w, h, 7, 0x2A2A2E, 0x16161A, 0x626268);
+            } else {
+                drawRoundedTopTab(g, w, h, 7, 0x151518, 0x08080A, 0x3E3E44);
+            }
+            // Small green/red active voice dot on right side of tab
+            if (_voiceEnabled && _voiceRunning) {
+                g.lineStyle(0, 0, 0);
+                g.beginFill((_voiceMuted || _voiceDeafened) ? 0xEF4444 : 0x2EE86B, 1);
+                g.drawCircle(w - 6, 6, 2.3);
+                g.endFill();
+            }
+        }
+
+        private function drawVoiceBtn(btn:Sprite, w:Number, h:Number, topCol:uint, botCol:uint, borderCol:uint):void {
+            var g:Graphics = btn.graphics;
+            g.clear();
+            var mtx:Matrix = new Matrix();
+            mtx.createGradientBox(w, h, Math.PI * 0.5, 0, 0);
+            g.beginGradientFill(GradientType.LINEAR, [topCol, botCol], [1, 1], [0, 255], mtx);
+            g.lineStyle(1, borderCol, 0.95);
+            g.drawRoundRect(0, 0, w, h, 6, 6);
+            g.endFill();
+        }
+
+        private function makeVoiceButton(label:String, x:Number, y:Number, w:Number, h:Number, fontSize:int = 11):Object {
+            var btn:Sprite = new Sprite();
+            btn.x = x;
+            btn.y = y;
+            btn.buttonMode = true;
+            btn.useHandCursor = true;
+            btn.mouseChildren = false;
+            var tf:TextField = new TextField();
+            tf.selectable = false;
+            tf.mouseEnabled = false;
+            tf.defaultTextFormat = new TextFormat("Arial", fontSize, 0xFFFFFF, true, null, null, null, null, "center");
+            tf.text = label;
+            tf.width = w;
+            tf.height = fontSize + 6;
+            tf.x = 0;
+            tf.y = Math.round((h - tf.height) * 0.5);
+            btn.addChild(tf);
+            return { btn: btn, tf: tf, w: w, h: h };
+        }
+
+        private function makeVoiceLabel(text:String, x:Number, y:Number, w:Number, size:int = 11, color:uint = 0xE5E5E5, bold:Boolean = false, align:String = "left"):TextField {
+            var tf:TextField = new TextField();
+            tf.selectable = false;
+            tf.mouseEnabled = false;
+            tf.defaultTextFormat = new TextFormat("Arial", size, color, bold, null, null, null, null, align);
+            tf.text = text;
+            tf.x = x;
+            tf.y = y;
+            tf.width = w;
+            tf.height = size + 7;
+            return tf;
+        }
+
+        private function drawVoicePillSwitch(pill:Sprite, w:Number, h:Number, isOn:Boolean, tf:TextField):void {
+            var g:Graphics = pill.graphics;
+            g.clear();
+            var r:Number = h * 0.5;
+            if (isOn) {
+                g.beginFill(0x1E8E46, 1);
+                g.lineStyle(1, 0x4CE382, 0.95);
+            } else {
+                g.beginFill(0x23232A, 1);
+                g.lineStyle(1, 0x52525E, 0.95);
+            }
+            g.drawRoundRect(0, 0, w, h, h, h);
+            g.endFill();
+
+            // Sliding circular thumb
+            var thumbR:Number = r - 3;
+            var thumbX:Number = isOn ? (w - r) : r;
+            g.lineStyle(0, 0, 0);
+            g.beginFill(0xFFFFFF, 0.98);
+            g.drawCircle(thumbX, r, thumbR);
+            g.endFill();
+
+            if (tf != null) {
+                tf.text = isOn ? "ON" : "OFF";
+                tf.x = isOn ? 6 : (h - 2);
+                tf.width = w - h - 4;
+            }
+        }
+
+        private function buildCodexVoicePanelUi(oSt:Object):void {
+            var panel:Sprite = oSt.panel as Sprite;
+            var pw:Number = Number(oSt.panelW);
+            var ph:Number = Number(oSt.panelH);
+            var ui:Object = oSt.ui;
+            var innerW:Number = pw - 20;
+
+            // Opaque AQW dark backdrop
+            var bg:Graphics = panel.graphics;
+            bg.clear();
+            bg.beginFill(0x0B0B0D, 0.98);
+            bg.lineStyle(1, 0x3A3528, 0.9);
+            bg.drawRoundRect(0, 0, pw, ph, 6, 6);
+            bg.endFill();
+
+            // Top divider under simple Voice ON/OFF header
+            bg.lineStyle(1, 0x26262B, 0.9);
+            bg.moveTo(8, 36); bg.lineTo(pw - 8, 36);
+
+            // Row 0: Clean Header + Pill ON/OFF Toggle
+            var titleTf:TextField = makeVoiceLabel("CODEX VOICE", 10, 6, 120, 12, 0xE2BA5B, true);
+            panel.addChild(titleTf);
+
+            var statusTf:TextField = makeVoiceLabel("Off", 10, 20, pw - 96, 9, 0x9898A6, false);
+            panel.addChild(statusTf);
+
+            var pillW:Number = 64;
+            var pillH:Number = 22;
+            var voicePill:Sprite = new Sprite();
+            voicePill.x = pw - pillW - 10;
+            voicePill.y = 7;
+            voicePill.buttonMode = true;
+            voicePill.useHandCursor = true;
+            voicePill.mouseChildren = false;
+            var pillTf:TextField = makeVoiceLabel("OFF", 20, 3, pillW - 26, 10, 0xFFFFFF, true, "center");
+            voicePill.addChild(pillTf);
+            panel.addChild(voicePill);
+            _voiceUiMap[voicePill] = { type: "toggleEnable", oSt: oSt };
+            voicePill.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+
+            // Minimal OFF state view (shown when Voice is OFF)
+            var offWrap:Sprite = new Sprite();
+            offWrap.x = 10;
+            offWrap.y = 46;
+            panel.addChild(offWrap);
+
+            var offIcon:Shape = new Shape();
+            offIcon.x = Math.round(innerW * 0.5);
+            offIcon.y = 66;
+            var og:Graphics = offIcon.graphics;
+            og.beginFill(0x16161C, 1);
+            og.lineStyle(1.5, 0x3C3C48, 0.9);
+            og.drawCircle(0, 0, 22);
+            og.endFill();
+            og.lineStyle(0, 0, 0);
+            og.beginFill(0x7C8292, 0.9);
+            og.drawRect(-10, -4, 5, 8);
+            og.moveTo(-5, -4);
+            og.lineTo(3, -10);
+            og.lineTo(3, 10);
+            og.lineTo(-5, 4);
+            og.endFill();
+            og.lineStyle(1.8, 0x7C8292, 0.7, false, "normal", CapsStyle.ROUND);
+            og.moveTo(6, -5); og.curveTo(10, 0, 6, 5);
+            offWrap.addChild(offIcon);
+
+            offWrap.addChild(makeVoiceLabel("Voice Chat is OFF", 0, 98, innerW, 12, 0xDCDCE4, true, "center"));
+            var offHint:TextField = makeVoiceLabel("Turn ON the pill switch above to talk with\nplayers in the same cell.", 8, 118, innerW - 16, 10, 0x8C8C9A, false, "center");
+            offHint.multiline = true;
+            offHint.wordWrap = true;
+            offHint.height = 36;
+            offWrap.addChild(offHint);
+
+            // Active Voice Controls container (shown only when Voice is ON)
+            var onWrap:Sprite = new Sprite();
+            onWrap.x = 0;
+            onWrap.y = 0;
+            onWrap.visible = false;
+            panel.addChild(onWrap);
+
+            // Section dividers inside onWrap
+            var ogDiv:Graphics = onWrap.graphics;
+            ogDiv.lineStyle(1, 0x222228, 0.9);
+            ogDiv.moveTo(8, 72); ogDiv.lineTo(pw - 8, 72);
+            ogDiv.moveTo(8, 124); ogDiv.lineTo(pw - 8, 124);
+            ogDiv.moveTo(8, 202); ogDiv.lineTo(pw - 8, 202);
+
+            // Row 1: Mute | Deafen | Krisp Noise Suppress
+            var btnGap:Number = 6;
+            var btn3W:Number = Math.floor((innerW - btnGap * 2) / 3);
+            var btnMute:Object = makeVoiceButton("Mute", 10, 42, btn3W, 24, 10);
+            var btnDeafen:Object = makeVoiceButton("Deafen", 10 + btn3W + btnGap, 42, btn3W, 24, 10);
+            var btnNoise:Object = makeVoiceButton("Suppress: ON", 10 + (btn3W + btnGap) * 2, 42, innerW - (btn3W + btnGap) * 2, 24, 10);
+            onWrap.addChild(btnMute.btn);
+            onWrap.addChild(btnDeafen.btn);
+            onWrap.addChild(btnNoise.btn);
+
+            _voiceUiMap[btnMute.btn] = { type: "toggleMute", oSt: oSt };
+            _voiceUiMap[btnDeafen.btn] = { type: "toggleDeafen", oSt: oSt };
+            _voiceUiMap[btnNoise.btn] = { type: "toggleNoise", oSt: oSt };
+            btnMute.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+            btnDeafen.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+            btnNoise.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+
+            // Row 2: Microphone selector + Loopback toggle
+            onWrap.addChild(makeVoiceLabel("Microphone", 10, 76, 85, 10, 0xC8A95A, true));
+            var btnLoop:Object = makeVoiceButton("Loopback: OFF", pw - 104, 75, 94, 17, 10);
+            onWrap.addChild(btnLoop.btn);
+            _voiceUiMap[btnLoop.btn] = { type: "toggleLoopback", oSt: oSt };
+            btnLoop.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+
+            var btnMicPrev:Object = makeVoiceButton("<", 10, 96, 24, 22, 12);
+            var btnMicNext:Object = makeVoiceButton(">", pw - 34, 96, 24, 22, 12);
+            onWrap.addChild(btnMicPrev.btn);
+            onWrap.addChild(btnMicNext.btn);
+            _voiceUiMap[btnMicPrev.btn] = { type: "micPrev", oSt: oSt };
+            _voiceUiMap[btnMicNext.btn] = { type: "micNext", oSt: oSt };
+            btnMicPrev.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+            btnMicNext.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
+
+            var micBoxW:Number = pw - 76;
+            var micBox:Sprite = new Sprite();
+            micBox.x = 38;
+            micBox.y = 96;
+            micBox.graphics.beginFill(0x16161A, 1);
+            micBox.graphics.lineStyle(1, 0x3A3A42, 1);
+            micBox.graphics.drawRoundRect(0, 0, micBoxW, 22, 4, 4);
+            micBox.graphics.endFill();
+            var micTf:TextField = makeVoiceLabel("Loading Microphones...", 6, 3, micBoxW - 12, 10, 0xF0F0F0, false, "center");
+            micBox.addChild(micTf);
+            onWrap.addChild(micBox);
+
+            // Row 3: Input Boost Slider (0-300%) + VU Meter
+            var boostLbl:TextField = makeVoiceLabel("Input Boost: 100%", 10, 128, innerW, 10, 0xDEDEDE, true);
+            onWrap.addChild(boostLbl);
+
+            var sliderW:Number = innerW;
+            var boostTrack:Sprite = new Sprite();
+            boostTrack.x = 10;
+            boostTrack.y = 143;
+            boostTrack.buttonMode = true;
+            boostTrack.useHandCursor = true;
+            onWrap.addChild(boostTrack);
+            _voiceUiMap[boostTrack] = { type: "sliderBoost", oSt: oSt, w: sliderW };
+            boostTrack.addEventListener(MouseEvent.MOUSE_DOWN, onVoiceSliderDown, false, 0, false);
+
+            var vuBar:Shape = new Shape();
+            vuBar.x = 10;
+            vuBar.y = 158;
+            onWrap.addChild(vuBar);
+
+            // Row 4: Output Volume Slider (0-300%)
+            var volLbl:TextField = makeVoiceLabel("Output Volume: 100%", 10, 168, innerW, 10, 0xDEDEDE, true);
+            onWrap.addChild(volLbl);
+
+            var volTrack:Sprite = new Sprite();
+            volTrack.x = 10;
+            volTrack.y = 183;
+            volTrack.buttonMode = true;
+            volTrack.useHandCursor = true;
+            onWrap.addChild(volTrack);
+            _voiceUiMap[volTrack] = { type: "sliderVolume", oSt: oSt, w: sliderW };
+            volTrack.addEventListener(MouseEvent.MOUSE_DOWN, onVoiceSliderDown, false, 0, false);
+
+            // Row 5: Peers in Cell list
+            var peersHdr:TextField = makeVoiceLabel("Peers in Cell (0)", 10, 206, innerW, 10, 0xC8A95A, true);
+            onWrap.addChild(peersHdr);
+
+            var peersBoxH:Number = Math.max(46, ph - 230);
+            var peersBox:Sprite = new Sprite();
+            peersBox.x = 10;
+            peersBox.y = 222;
+            peersBox.graphics.beginFill(0x121216, 1);
+            peersBox.graphics.lineStyle(1, 0x2E2E36, 1);
+            peersBox.graphics.drawRoundRect(0, 0, innerW, peersBoxH, 4, 4);
+            peersBox.graphics.endFill();
+            onWrap.addChild(peersBox);
+
+            var peersTf:TextField = makeVoiceLabel("No active peers in this cell.", 8, 5, innerW - 16, 10, 0x9999A5, false);
+            peersTf.multiline = true;
+            peersTf.wordWrap = true;
+            peersTf.height = peersBoxH - 8;
+            peersBox.addChild(peersTf);
+
+            ui.statusTf = statusTf;
+            ui.voicePill = voicePill;
+            ui.pillTf = pillTf;
+            ui.pillW = pillW;
+            ui.pillH = pillH;
+            ui.offWrap = offWrap;
+            ui.onWrap = onWrap;
+            ui.btnMute = btnMute;
+            ui.btnDeafen = btnDeafen;
+            ui.btnNoise = btnNoise;
+            ui.btnLoop = btnLoop;
+            ui.btnMicPrev = btnMicPrev;
+            ui.btnMicNext = btnMicNext;
+            ui.micTf = micTf;
+            ui.boostLbl = boostLbl;
+            ui.boostTrack = boostTrack;
+            ui.vuBar = vuBar;
+            ui.volLbl = volLbl;
+            ui.volTrack = volTrack;
+            ui.sliderW = sliderW;
+            ui.peersHdr = peersHdr;
+            ui.peersTf = peersTf;
+
+            drawVoiceBtn(btnMicPrev.btn, btnMicPrev.w, btnMicPrev.h, 0x3A3A44, 0x222228, 0x62626E);
+            drawVoiceBtn(btnMicNext.btn, btnMicNext.w, btnMicNext.h, 0x3A3A44, 0x222228, 0x62626E);
+            refreshOptVoiceUi(oSt);
+        }
+
+        private function drawSliderTrack(track:Sprite, w:Number, pct:Number, fillCol:uint):void {
+            var g:Graphics = track.graphics;
+            g.clear();
+            // Invisible hit area
+            g.beginFill(0x000000, 0.001);
+            g.drawRect(0, -3, w, 16);
+            g.endFill();
+            // Track background
+            g.beginFill(0x222228, 1);
+            g.lineStyle(1, 0x454550, 1);
+            g.drawRoundRect(0, 2, w, 6, 3, 3);
+            g.endFill();
+            // Filled portion
+            var clamped:Number = Math.max(0, Math.min(1, pct));
+            var fw:Number = Math.max(0, w * clamped);
+            if (fw > 1) {
+                g.lineStyle(0, 0, 0);
+                g.beginFill(fillCol, 1);
+                g.drawRoundRect(0, 2, fw, 6, 3, 3);
+                g.endFill();
+            }
+            // Thumb knob
+            var tx:Number = Math.max(5, Math.min(w - 5, fw));
+            g.lineStyle(1, 0xFFF2C6, 0.95);
+            g.beginFill(0xC99A32, 1);
+            g.drawCircle(tx, 5, 5.5);
+            g.endFill();
+        }
+
+        private function refreshAllOptVoiceUis():void {
+            for (var i:int = 0; i < _optFrameList.length; i++) {
+                refreshOptVoiceUi(_optFrameList[i]);
+            }
+        }
+
+        private function refreshOptVoiceUi(oSt:Object):void {
+            if (oSt == null) return;
+            drawCodexOptTab(oSt);
+            if (!oSt.active) return;
+
+            var ui:Object = oSt.ui;
+            if (ui == null) return;
+
+            // Update pill switch + status subtitle
+            drawVoicePillSwitch(ui.voicePill as Sprite, Number(ui.pillW), Number(ui.pillH), _voiceEnabled, ui.pillTf as TextField);
+            var statusText:String = "Voice Off";
+            if (_voiceEnabled) {
+                statusText = _voiceRunning ? _voiceStatus : "Connecting...";
+                if (_voiceRunning && _voiceCell.length > 0) statusText += " • " + _voiceCell;
+            }
+            TextField(ui.statusTf).text = statusText;
+            TextField(ui.statusTf).textColor = (_voiceEnabled && _voiceRunning) ? 0x6EE79A : 0x9898A6;
+
+            // Toggle clean minimal OFF view vs full active controls
+            Sprite(ui.offWrap).visible = !_voiceEnabled;
+            Sprite(ui.onWrap).visible = _voiceEnabled;
+            if (!_voiceEnabled) return;
+
+            // Buttons: Mute, Deafen, Noise Suppress
+            var mutObj:Object = ui.btnMute;
+            TextField(mutObj.tf).text = _voiceMuted ? "Muted" : "Mute";
+            if (_voiceMuted) {
+                drawVoiceBtn(mutObj.btn, mutObj.w, mutObj.h, 0xB82828, 0x6E1212, 0xFF7B7B);
+            } else {
+                drawVoiceBtn(mutObj.btn, mutObj.w, mutObj.h, 0x35353E, 0x1F1F25, 0x666672);
+            }
+
+            var defObj:Object = ui.btnDeafen;
+            TextField(defObj.tf).text = _voiceDeafened ? "Deafened" : "Deafen";
+            if (_voiceDeafened) {
+                drawVoiceBtn(defObj.btn, defObj.w, defObj.h, 0xB82828, 0x6E1212, 0xFF7B7B);
+            } else {
+                drawVoiceBtn(defObj.btn, defObj.w, defObj.h, 0x35353E, 0x1F1F25, 0x666672);
+            }
+
+            var nsObj:Object = ui.btnNoise;
+            TextField(nsObj.tf).text = _voiceNoiseSuppress ? "Suppress: ON" : "Suppress: OFF";
+            if (_voiceNoiseSuppress) {
+                drawVoiceBtn(nsObj.btn, nsObj.w, nsObj.h, 0x1D7D5C, 0x104C38, 0x4CE3B0);
+            } else {
+                drawVoiceBtn(nsObj.btn, nsObj.w, nsObj.h, 0x35353E, 0x1F1F25, 0x666672);
+            }
+
+            var lpbObj:Object = ui.btnLoop;
+            TextField(lpbObj.tf).text = _voiceLoopback ? "Loopback: ON" : "Loopback: OFF";
+            if (_voiceLoopback) {
+                drawVoiceBtn(lpbObj.btn, lpbObj.w, lpbObj.h, 0x267A9E, 0x164C64, 0x6BC9F2);
+            } else {
+                drawVoiceBtn(lpbObj.btn, lpbObj.w, lpbObj.h, 0x2C2C34, 0x1A1A20, 0x555562);
+            }
+
+            // Mic label
+            var micName:String = "No Microphone Detected";
+            if (_voiceMics != null && _voiceMics.length > 0) {
+                var idx:int = Math.max(0, Math.min(_voiceMics.length - 1, _voiceMicIdx));
+                micName = String(_voiceMics[idx]);
+                if (micName.length > 28) micName = micName.substr(0, 26) + "..";
+            }
+            TextField(ui.micTf).text = micName;
+
+            // Sliders (both 0-300%) & VU meter
+            var sw:Number = Number(ui.sliderW);
+            TextField(ui.boostLbl).text = "Input Boost: " + _voiceBoost + "%";
+            drawSliderTrack(ui.boostTrack as Sprite, sw, _voiceBoost / 300, 0xD4A238);
+
+            var vu:Shape = ui.vuBar as Shape;
+            if (vu != null) {
+                var vg:Graphics = vu.graphics;
+                vg.clear();
+                vg.beginFill(0x18181D, 1);
+                vg.drawRoundRect(0, 0, sw, 4, 2, 2);
+                vg.endFill();
+                if (_voiceEnabled && _voiceRunning && !_voiceMuted && _voiceMicLevel > 0) {
+                    var vw:Number = Math.max(2, sw * Math.min(1, _voiceMicLevel / 100));
+                    var vCol:uint = (_voiceMicLevel > 80) ? 0xEF4444 : ((_voiceMicLevel > 55) ? 0xF5B942 : 0x2EE86B);
+                    vg.beginFill(vCol, 1);
+                    vg.drawRoundRect(0, 0, vw, 4, 2, 2);
+                    vg.endFill();
+                }
+            }
+
+            TextField(ui.volLbl).text = "Output Volume: " + _voiceVolume + "%";
+            drawSliderTrack(ui.volTrack as Sprite, sw, _voiceVolume / 300, 0x2EE86B);
+
+            // Peers list
+            var pCount:int = (_voicePeers != null) ? _voicePeers.length : 0;
+            TextField(ui.peersHdr).text = "Peers in Cell (" + pCount + ")";
+            if (pCount == 0) {
+                TextField(ui.peersTf).htmlText = "<font color='#888894'>No other Codex Voice peers in this cell.</font>";
+            } else {
+                var html:String = "";
+                for (var pi:int = 0; pi < pCount; pi++) {
+                    var pname:String = String(_voicePeers[pi]);
+                    var pLow:String = pname.toLowerCase();
+                    var isDeafP:Boolean = Boolean(_voiceDeafMap[pLow]);
+                    var isMuteP:Boolean = Boolean(_voiceMutedMap[pLow]);
+                    var isSpk:Boolean = Boolean(_voiceSpeakMap[pLow]);
+                    if (pi > 0) html += "<br>";
+                    if (isDeafP) {
+                        html += "<font color='#F87171'>&#9679; " + pname + " (Deafened)</font>";
+                    } else if (isMuteP) {
+                        html += "<font color='#F87171'>&#9679; " + pname + " (Muted)</font>";
+                    } else if (isSpk) {
+                        html += "<font color='#2EE86B'><b>&#9679; " + pname + " (Speaking)</b></font>";
+                    } else {
+                        html += "<font color='#C2C8D0'>&#9679; " + pname + "</font>";
+                    }
+                }
+                TextField(ui.peersTf).htmlText = html;
+            }
+        }
+
+        private function setCodexOptTabActive(oSt:Object, active:Boolean):void {
+            if (oSt == null || oSt.active == active) return;
+            oSt.active = active;
+            var doc:DisplayObjectContainer = oSt.container as DisplayObjectContainer;
+            var panel:Sprite = oSt.panel as Sprite;
+            var nTabs:Array = oSt.nativeTabs as Array;
+
+            if (active) {
+                // Hide ONLY native tab content children strictly inside the content area (preserve gold frame & ping footer)
+                oSt.hiddenChildren = [];
+                if (doc != null) {
+                    var barBottom:Number = Number(oSt.barBottom);
+                    var pY:Number = Number(oSt.panelY);
+                    var pH:Number = Number(oSt.panelH);
+                    var n:int = doc.numChildren;
+                    for (var i:int = 0; i < n; i++) {
+                        var ch:DisplayObject = doc.getChildAt(i);
+                        if (ch == null || ch == panel || ch == oSt.codexTab || ch == oSt.tabVisuals) continue;
+                        if (nTabs != null && nTabs.indexOf(ch) >= 0) continue;
+                        if (!ch.visible) continue;
+                        var cb:Rectangle = ch.getBounds(doc);
+                        if (cb.top >= barBottom - 6 && cb.bottom <= pY + pH + 14 && cb.height < pH + 30) {
+                            oSt.hiddenChildren.push(ch);
+                            ch.visible = false;
+                        }
+                    }
+                    // Bring Codex panel, tab visuals, native hitboxes, and Codex tab to front cleanly
+                    if (panel != null) {
+                        panel.visible = true;
+                        doc.setChildIndex(panel, doc.numChildren - 1);
+                    }
+                    if (oSt.tabVisuals != null && DisplayObject(oSt.tabVisuals).parent == doc) {
+                        doc.setChildIndex(oSt.tabVisuals as DisplayObject, doc.numChildren - 1);
+                    }
+                    if (nTabs != null) {
+                        for (var ntIdx:int = 0; ntIdx < nTabs.length; ntIdx++) {
+                            var ntObj:DisplayObject = nTabs[ntIdx] as DisplayObject;
+                            if (ntObj != null && ntObj.parent == doc) doc.setChildIndex(ntObj, doc.numChildren - 1);
+                        }
+                    }
+                    if (oSt.codexTab != null) {
+                        doc.setChildIndex(oSt.codexTab as DisplayObject, doc.numChildren - 1);
+                    }
+                }
+                callVoiceCs("uiOpen", "1");
+                refreshOptVoiceUi(oSt);
+            } else {
+                if (panel != null) panel.visible = false;
+                var hidden:Array = oSt.hiddenChildren as Array;
+                if (hidden != null) {
+                    for (var hi:int = 0; hi < hidden.length; hi++) {
+                        try { DisplayObject(hidden[hi]).visible = true; } catch (eH:*) {}
+                    }
+                    oSt.hiddenChildren = [];
+                }
+                removeVoiceSliderDrag();
+                drawCodexOptTab(oSt);
+                callVoiceCs("uiOpen", "0");
+            }
+        }
+
+        private function updateOptVoiceState(oSt:Object):void {
+            if (oSt == null) return;
+            var doc:DisplayObjectContainer = oSt.container as DisplayObjectContainer;
+            if (doc == null) return;
+            var nTabs:Array = oSt.nativeTabs as Array;
+            // Ensure transparent native tab hitboxes stay on top of tabVisuals
+            if (oSt.tabVisuals != null && DisplayObject(oSt.tabVisuals).parent == doc) {
+                var visIdx:int = doc.getChildIndex(oSt.tabVisuals as DisplayObject);
+                if (nTabs != null) {
+                    for (var ti:int = 0; ti < nTabs.length; ti++) {
+                        var nt:DisplayObject = nTabs[ti] as DisplayObject;
+                        if (nt != null && nt.parent == doc) {
+                            if (nt.alpha != 0) nt.alpha = 0;
+                            if (doc.getChildIndex(nt) < visIdx) {
+                                doc.setChildIndex(nt, doc.numChildren - 1);
+                            }
+                        }
+                    }
+                }
+            }
+            if (!oSt.active) return;
+            var panel:Sprite = oSt.panel as Sprite;
+            if (panel != null && panel.parent == doc) {
+                var numCh:int = doc.numChildren;
+                var needReorder:Boolean = (doc.getChildIndex(panel) < numCh - 7);
+                if (!needReorder && oSt.codexTab != null && DisplayObject(oSt.codexTab).parent == doc && doc.getChildIndex(oSt.codexTab as DisplayObject) != numCh - 1) {
+                    needReorder = true;
+                }
+                if (needReorder) {
+                    doc.setChildIndex(panel, numCh - 1);
+                    if (oSt.tabVisuals != null && DisplayObject(oSt.tabVisuals).parent == doc) {
+                        doc.setChildIndex(oSt.tabVisuals as DisplayObject, numCh - 1);
+                    }
+                    if (nTabs != null) {
+                        for (var tj:int = 0; tj < nTabs.length; tj++) {
+                            var nt2:DisplayObject = nTabs[tj] as DisplayObject;
+                            if (nt2 != null && nt2.parent == doc) doc.setChildIndex(nt2, numCh - 1);
+                        }
+                    }
+                    if (oSt.codexTab != null && DisplayObject(oSt.codexTab).parent == doc) {
+                        doc.setChildIndex(oSt.codexTab as DisplayObject, numCh - 1);
+                    }
+                }
+            }
+        }
+
+        private function disposeOptVoiceState(oSt:Object):void {
+            if (oSt == null) return;
+            if (oSt.active) {
+                setCodexOptTabActive(oSt, false);
+            }
+            removeVoiceSliderDrag();
+            var tab:Sprite = oSt.codexTab as Sprite;
+            if (tab != null) {
+                try {
+                    tab.removeEventListener(MouseEvent.CLICK, onCodexOptTabClick);
+                    tab.removeEventListener(MouseEvent.MOUSE_OVER, onCodexOptTabOver);
+                    tab.removeEventListener(MouseEvent.MOUSE_OUT, onCodexOptTabOut);
+                    if (tab.parent != null) tab.parent.removeChild(tab);
+                } catch (e0:*) {}
+                delete _voiceUiMap[tab];
+            }
+            var panel:Sprite = oSt.panel as Sprite;
+            if (panel != null) {
+                try {
+                    if (panel.parent != null) panel.parent.removeChild(panel);
+                } catch (e1:*) {}
+            }
+            var tabVis:Sprite = oSt.tabVisuals as Sprite;
+            if (tabVis != null) {
+                try { if (tabVis.parent != null) tabVis.parent.removeChild(tabVis); } catch (eV:*) {}
+            }
+            var origMeta:Array = oSt.origTabsMeta as Array;
+            if (origMeta != null) {
+                for (var mi:int = 0; mi < origMeta.length; mi++) {
+                    var meta:Object = origMeta[mi];
+                    if (meta == null || meta.tab == null) continue;
+                    try {
+                        var mt:DisplayObject = meta.tab as DisplayObject;
+                        mt.scaleX = Number(meta.origSx);
+                        mt.x = Number(meta.origX);
+                        mt.alpha = Number(meta.origAlpha);
+                    } catch (eMeta:*) {}
+                }
+            }
+            var tabs:Array = oSt.nativeTabs as Array;
+            if (tabs != null) {
+                for (var i:int = 0; i < tabs.length; i++) {
+                    var nt:DisplayObject = tabs[i] as DisplayObject;
+                    if (nt != null) {
+                        try {
+                            nt.removeEventListener(MouseEvent.CLICK, onNativeOptTabClick);
+                            nt.removeEventListener(MouseEvent.MOUSE_OVER, onNativeOptTabOver);
+                            nt.removeEventListener(MouseEvent.MOUSE_OUT, onNativeOptTabOut);
+                        } catch (e2:*) {}
+                        delete _voiceUiMap[nt];
+                    }
+                }
+            }
+            var ui:Object = oSt.ui;
+            if (ui != null) {
+                if (ui.voicePill != null) {
+                    try { Sprite(ui.voicePill).removeEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick); } catch (eP:*) {}
+                    delete _voiceUiMap[ui.voicePill];
+                }
+                var btnKeys:Array = ["btnMute", "btnDeafen", "btnNoise", "btnLoop", "btnMicPrev", "btnMicNext"];
+                for (var bi:int = 0; bi < btnKeys.length; bi++) {
+                    var bObj:Object = ui[btnKeys[bi]];
+                    if (bObj != null && bObj.btn != null) {
+                        try { Sprite(bObj.btn).removeEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick); } catch (e3:*) {}
+                        delete _voiceUiMap[bObj.btn];
+                    }
+                }
+                if (ui.boostTrack != null) {
+                    try { Sprite(ui.boostTrack).removeEventListener(MouseEvent.MOUSE_DOWN, onVoiceSliderDown); } catch (e4:*) {}
+                    delete _voiceUiMap[ui.boostTrack];
+                }
+                if (ui.volTrack != null) {
+                    try { Sprite(ui.volTrack).removeEventListener(MouseEvent.MOUSE_DOWN, onVoiceSliderDown); } catch (e5:*) {}
+                    delete _voiceUiMap[ui.volTrack];
+                }
+            }
+        }
+
+        private function cleanupAllVoiceOptions():void {
+            for (var i:int = _optFrameList.length - 1; i >= 0; i--) {
+                var oSt:Object = _optFrameList[i];
+                disposeOptVoiceState(oSt);
+                if (oSt != null && oSt.container != null) delete _optFrames[oSt.container];
+            }
+            _optFrameList.length = 0;
+        }
+
+        private function onCodexOptTabClick(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            ev.stopPropagation();
+            try { if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click"); } catch (e0:*) {}
+            setCodexOptTabActive(info.oSt, true);
+        }
+
+        private function onCodexOptTabOver(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            info.oSt.tabHover = true;
+            drawCodexOptTab(info.oSt);
+        }
+
+        private function onCodexOptTabOut(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            info.oSt.tabHover = false;
+            drawCodexOptTab(info.oSt);
+        }
+
+        private function onNativeOptTabClick(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            info.oSt.activeTabIdx = int(info.idx);
+            if (info.oSt.active) {
+                setCodexOptTabActive(info.oSt, false);
+            } else {
+                drawCodexOptTab(info.oSt);
+            }
+        }
+
+        private function onNativeOptTabOver(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            info.oSt.hoverTabIdx = int(info.idx);
+            drawCodexOptTab(info.oSt);
+        }
+
+        private function onNativeOptTabOut(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            if (info.oSt.hoverTabIdx == int(info.idx)) {
+                info.oSt.hoverTabIdx = -1;
+                drawCodexOptTab(info.oSt);
+            }
+        }
+
+        private function onCodexVoiceBtnClick(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null) return;
+            ev.stopPropagation();
+            try { if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click"); } catch (e0:*) {}
+            var t:String = String(info.type);
+            if (t == "toggleEnable") {
+                _voiceLocalCmdAt = getTimer();
+                _voiceEnabled = !_voiceEnabled;
+                refreshAllOptVoiceUis();
+                callVoiceCs("setEnabled", _voiceEnabled ? "1" : "0");
+            } else if (t == "toggleMute") {
+                _voiceLocalCmdAt = getTimer();
+                _voiceMuted = !_voiceMuted;
+                refreshAllOptVoiceUis();
+                callVoiceCs("setMuted", _voiceMuted ? "1" : "0");
+            } else if (t == "toggleDeafen") {
+                _voiceLocalCmdAt = getTimer();
+                _voiceDeafened = !_voiceDeafened;
+                refreshAllOptVoiceUis();
+                callVoiceCs("setDeafened", _voiceDeafened ? "1" : "0");
+            } else if (t == "toggleNoise") {
+                _voiceLocalCmdAt = getTimer();
+                _voiceNoiseSuppress = !_voiceNoiseSuppress;
+                refreshAllOptVoiceUis();
+                callVoiceCs("setNoiseSuppress", _voiceNoiseSuppress ? "1" : "0");
+            } else if (t == "toggleLoopback") {
+                _voiceLocalCmdAt = getTimer();
+                _voiceLoopback = !_voiceLoopback;
+                refreshAllOptVoiceUis();
+                callVoiceCs("setLoopback", _voiceLoopback ? "1" : "0");
+            } else if (t == "micPrev") {
+                if (_voiceMics != null && _voiceMics.length > 0) {
+                    _voiceMicIdx = (_voiceMicIdx - 1 + _voiceMics.length) % _voiceMics.length;
+                    refreshAllOptVoiceUis();
+                    callVoiceCs("setMic", String(_voiceMicIdx));
+                }
+            } else if (t == "micNext") {
+                if (_voiceMics != null && _voiceMics.length > 0) {
+                    _voiceMicIdx = (_voiceMicIdx + 1) % _voiceMics.length;
+                    refreshAllOptVoiceUis();
+                    callVoiceCs("setMic", String(_voiceMicIdx));
+                }
+            }
+        }
+
+        private function onVoiceSliderDown(ev:MouseEvent):void {
+            var track:Sprite = ev.currentTarget as Sprite;
+            var info:Object = _voiceUiMap[track];
+            if (track == null || info == null) return;
+            ev.stopPropagation();
+            _voiceDragTarget = { track: track, type: info.type, w: Number(info.w), oSt: info.oSt };
+            applyVoiceSliderFromMouse(track, String(info.type), Number(info.w));
+            var stg:Stage = track.stage;
+            if (stg != null) {
+                removeVoiceSliderDrag();
+                _voiceDragTarget = { track: track, type: info.type, w: Number(info.w), oSt: info.oSt };
+                _voiceDragStage = stg;
+                stg.addEventListener(MouseEvent.MOUSE_MOVE, onVoiceSliderMove, false, 0, false);
+                stg.addEventListener(MouseEvent.MOUSE_UP, onVoiceSliderUp, false, 0, false);
+            }
+        }
+
+        private function onVoiceSliderMove(ev:MouseEvent):void {
+            if (_voiceDragTarget == null) return;
+            applyVoiceSliderFromMouse(_voiceDragTarget.track as Sprite, String(_voiceDragTarget.type), Number(_voiceDragTarget.w));
+        }
+
+        private function onVoiceSliderUp(ev:MouseEvent):void {
+            removeVoiceSliderDrag();
+        }
+
+        private function removeVoiceSliderDrag():void {
+            if (_voiceDragStage != null) {
+                try {
+                    _voiceDragStage.removeEventListener(MouseEvent.MOUSE_MOVE, onVoiceSliderMove);
+                    _voiceDragStage.removeEventListener(MouseEvent.MOUSE_UP, onVoiceSliderUp);
+                } catch (e:*) {}
+                _voiceDragStage = null;
+            }
+            _voiceDragTarget = null;
+        }
+
+        private function applyVoiceSliderFromMouse(track:Sprite, type:String, w:Number):void {
+            if (track == null || w <= 0) return;
+            var ratio:Number = track.mouseX / w;
+            if (ratio < 0) ratio = 0;
+            if (ratio > 1) ratio = 1;
+            if (type == "sliderBoost") {
+                var bst:int = Math.round(ratio * 300);
+                if (bst != _voiceBoost) {
+                    _voiceBoost = bst;
+                    refreshAllOptVoiceUis();
+                    callVoiceCs("setBoost", String(bst));
+                }
+            } else if (type == "sliderVolume") {
+                var vol:int = Math.round(ratio * 300);
+                if (vol != _voiceVolume) {
+                    _voiceVolume = vol;
+                    refreshAllOptVoiceUis();
+                    callVoiceCs("setVolume", String(vol));
+                }
+            }
+        }
+
+        // --- Overhead Avatar Speaker Indicators (Green Speaking / Gray Idle / Red Muted) ---
+
+        private function updateOverheadVoiceBadges():void {
+            if (!_voiceEnabled || !_voiceRunning) {
+                if (_voiceBadgeList.length > 0) cleanupAllVoiceBadges();
+                return;
+            }
+            if (_gameRoot == null || _gameRoot.world == null) return;
+
+            _voiceAnimPhase = (_voiceAnimPhase + 1) % 6;
+            var world:Object = _gameRoot.world;
+            var myAv:Object = null;
+            try { myAv = world.myAvatar; } catch (e0:*) {}
+
+            var seenHosts:Dictionary = new Dictionary(true);
+
+            // Helper pass over world.avatars + myAvatar
+            var avatarsObj:Object = null;
+            try { avatarsObj = world.avatars; } catch (e1:*) {}
+
+            if (avatarsObj != null) {
+                for (var key:String in avatarsObj) {
+                    var av:Object = avatarsObj[key];
+                    if (av == null) continue;
+                    var isMe:Boolean = (av == myAv) || Boolean(av.isMyAvatar);
+                    syncAvatarVoiceBadge(av, isMe, seenHosts);
+                }
+            }
+            if (myAv != null) {
+                syncAvatarVoiceBadge(myAv, true, seenHosts);
+            }
+
+            // Prune badges whose avatar left the cell or disconnected from voice
+            for (var bi:int = _voiceBadgeList.length - 1; bi >= 0; bi--) {
+                var entry:Object = _voiceBadgeList[bi];
+                var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
+                var badge:Sprite = entry.badge as Sprite;
+                if (host == null || host.stage == null || !seenHosts[host]) {
+                    try { if (badge != null && badge.parent != null) badge.parent.removeChild(badge); } catch (e2:*) {}
+                    if (host != null) delete _voiceBadges[host];
+                    _voiceBadgeList.splice(bi, 1);
+                }
+            }
+        }
+
+        private function syncAvatarVoiceBadge(av:Object, isMe:Boolean, seenHosts:Dictionary):void {
+            var pMC:DisplayObjectContainer = null;
+            try { pMC = av.pMC as DisplayObjectContainer; } catch (e0:*) {}
+            if (pMC == null || pMC.stage == null || !pMC.visible) return;
+
+            var uname:String = "";
+            try {
+                if (av.dataLeaf != null && av.dataLeaf.strUsername != null) {
+                    uname = String(av.dataLeaf.strUsername).replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+                if ((uname.length == 0 || uname == "null" || uname == "undefined") && av.objData != null && av.objData.strUsername != null) {
+                    uname = String(av.objData.strUsername).replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+                if ((uname.length == 0 || uname == "null" || uname == "undefined") && ("pnm" in av) && av.pnm != null) {
+                    uname = String(av.pnm).replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+                if ((uname.length == 0 || uname == "null" || uname == "undefined") && ("pname" in pMC) && pMC["pname"] != null && ("ti" in pMC["pname"]) && pMC["pname"]["ti"] is TextField) {
+                    uname = String(TextField(pMC["pname"]["ti"]).text || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+            } catch (e1:*) {}
+            if (uname == "null" || uname == "undefined") uname = "";
+            if (uname.length == 0 && !isMe) return;
+
+            // Determine badge visual mode for ALL players: "deaf" | "muted" | "speak" | "idle" | ""
+            var mode:String = "";
+            if (isMe) {
+                if (_voiceDeafened) mode = "deaf";
+                else if (_voiceMuted) mode = "muted";
+                else if (_voiceSelfSpeaking) mode = "speak";
+                else mode = "idle";
+            } else {
+                if (_voiceDeafMap[uname]) mode = "deaf";
+                else if (_voiceMutedMap[uname]) mode = "muted";
+                else if (_voiceSpeakMap[uname]) mode = "speak";
+                else if (_voicePeersMap[uname]) mode = "idle";
+                else return;
+            }
+
+            // Always attach directly to pMC at top z-index (NOT pname, which sits at feet/can be hidden)
+            var host:DisplayObjectContainer = pMC;
+            seenHosts[host] = true;
+
+            var entry:Object = _voiceBadges[host];
+            var badge:Sprite;
+            if (entry == null) {
+                badge = new Sprite();
+                badge.name = VOICE_BADGE_NAME;
+                badge.mouseEnabled = false;
+                badge.mouseChildren = false;
+                host.addChild(badge);
+                entry = { host: host, badge: badge, lastMode: "", lastPhase: -1 };
+                _voiceBadges[host] = entry;
+                _voiceBadgeList.push(entry);
+            } else {
+                badge = entry.badge as Sprite;
+                if (badge.parent != host) host.addChild(badge);
+            }
+
+            // Keep badge on top of armor/cape/helm/wings
+            try {
+                if (host.getChildIndex(badge) < host.numChildren - 1) {
+                    host.setChildIndex(badge, host.numChildren - 1);
+                }
+            } catch (eIdx:*) {}
+
+            // Keep badge upright & proportionally sized across zoomed-out and zoomed-in maps
+            var sxAbs:Number = Math.max(0.35, Math.abs(host.scaleX));
+            var syAbs:Number = Math.max(0.35, Math.abs(host.scaleY));
+
+            // Read AQW's per-map character scale (world.SCALE is applied to pMC.mcChar, NOT pMC!)
+            var charScale:Number = 1.0;
+            var charX:Number = 0;
+            var charY:Number = 0;
+            var headAnchorLocal:Number = -116;
+            try {
+                if ("mcChar" in pMC && pMC["mcChar"] is DisplayObject) {
+                    var mcCharObj:DisplayObject = pMC["mcChar"] as DisplayObject;
+                    var mcSy:Number = Math.abs(mcCharObj.scaleY);
+                    if (mcSy >= 0.25 && mcSy <= 3.0) {
+                        charScale = mcSy;
+                    }
+                    charX = mcCharObj.x;
+                    charY = mcCharObj.y;
+                    // Use skeleton head bone pivot (independent of huge capes/weapons/helms)
+                    if ("head" in mcCharObj && mcCharObj["head"] is DisplayObject) {
+                        var headYLocal:Number = DisplayObject(mcCharObj["head"]).y;
+                        if (headYLocal < -30 && headYLocal > -160) {
+                            headAnchorLocal = headYLocal - 30;
+                        }
+                    }
+                }
+            } catch (eChar:*) {}
+
+            var badgeScale:Number = Math.max(0.78, Math.min(1.08, 0.55 + charScale * 0.45));
+            badge.scaleX = (((host.scaleX < 0) ? -1 : 1) * badgeScale) / sxAbs;
+            badge.scaleY = badgeScale / syAbs;
+
+            // Consistent overhead position scaled with mcChar so every map zoom looks identical
+            var headTopInPmc:Number = charY + headAnchorLocal * charScale;
+            var visualOffset:Number = (16.5 * badgeScale) / syAbs;
+            var anchorTop:Number = headTopInPmc;
+            try {
+                if ("pname" in pMC && pMC["pname"] is DisplayObject) {
+                    var pnObj:DisplayObject = pMC["pname"] as DisplayObject;
+                    if (pnObj.visible) {
+                        var nameTarget:DisplayObject = pnObj;
+                        if ("ti" in pnObj && pnObj["ti"] is DisplayObject && DisplayObject(pnObj["ti"]).visible) {
+                            nameTarget = pnObj["ti"] as DisplayObject;
+                        }
+                        var pb:Rectangle = nameTarget.getBounds(pMC);
+                        if (pb != null && pb.height > 2 && pb.height < 90 && pb.top < -10) {
+                            // Sit cleanly above whichever is higher: username nameplate or scaled head
+                            anchorTop = Math.min(headTopInPmc, pb.top);
+                        }
+                    }
+                }
+            } catch (ePn:*) {}
+
+            var badgeY:Number = anchorTop - visualOffset;
+            var minY:Number = charY - (220 * charScale) - visualOffset;
+            var maxY:Number = charY - (55 * charScale) - visualOffset;
+            if (badgeY > maxY) badgeY = maxY;
+            if (badgeY < minY) badgeY = minY;
+
+            badge.x = Math.round(charX);
+            badge.y = Math.round(badgeY);
+
+            // Redraw only if mode changed or speaking animation phase ticked
+            var needDraw:Boolean = (entry.lastMode != mode) || (mode == "speak" && entry.lastPhase != _voiceAnimPhase);
+            if (needDraw) {
+                entry.lastMode = mode;
+                entry.lastPhase = _voiceAnimPhase;
+                drawOverheadSpeakerBadge(badge, mode, _voiceAnimPhase);
+            }
+        }
+
+        private function drawOverheadSpeakerBadge(badge:Sprite, mode:String, phase:int):void {
+            var g:Graphics = badge.graphics;
+            g.clear();
+
+            if (mode == "speak") {
+                // Dark green-tinted circular pill + glowing green ring
+                g.beginFill(0x0B1A10, 0.85);
+                g.lineStyle(1.4, 0x2EE86B, 0.95);
+                g.drawCircle(0, 0, 10.5);
+                g.endFill();
+
+                // Speaker cone (green-white)
+                g.lineStyle(0, 0, 0);
+                g.beginFill(0x4CFF88, 1);
+                g.drawRect(-6, -2.5, 3, 5);
+                g.moveTo(-3, -2.5);
+                g.lineTo(1, -5.5);
+                g.lineTo(1, 5.5);
+                g.lineTo(-3, 2.5);
+                g.endFill();
+
+                // Animated sound waves ))
+                var wave1Alpha:Number = (phase >= 1) ? 0.95 : 0.35;
+                var wave2Alpha:Number = (phase >= 3) ? 0.95 : 0.25;
+                g.lineStyle(1.4, 0x2EE86B, wave1Alpha, false, "normal", CapsStyle.ROUND);
+                g.moveTo(3, -3);
+                g.curveTo(5.2, 0, 3, 3);
+                g.lineStyle(1.4, 0x2EE86B, wave2Alpha, false, "normal", CapsStyle.ROUND);
+                g.moveTo(5.2, -5);
+                g.curveTo(8.2, 0, 5.2, 5);
+
+                badge.filters = [VOICE_SPEAK_GLOW];
+            } else if (mode == "deaf") {
+                // Deafen: Dark crimson circle + Red Headphone with diagonal slash
+                g.beginFill(0x1E0B0B, 0.88);
+                g.lineStyle(1.3, 0xEF4444, 0.95);
+                g.drawCircle(0, 0, 10.5);
+                g.endFill();
+
+                // Headband arc
+                g.lineStyle(1.7, 0xF87171, 0.98, false, "normal", CapsStyle.ROUND);
+                g.moveTo(-5.2, 0.5);
+                g.curveTo(-5.2, -5.8, 0, -5.8);
+                g.curveTo(5.2, -5.8, 5.2, 0.5);
+
+                // Left & right earcups
+                g.lineStyle(0, 0, 0);
+                g.beginFill(0xF87171, 0.98);
+                g.drawRoundRect(-6.5, -0.5, 2.8, 5.4, 1.8, 1.8);
+                g.drawRoundRect(3.7, -0.5, 2.8, 5.4, 1.8, 1.8);
+                g.endFill();
+
+                // Crisp red diagonal slash
+                g.lineStyle(1.8, 0xEF4444, 1, false, "normal", CapsStyle.ROUND);
+                g.moveTo(-6, -6);
+                g.lineTo(6, 6);
+
+                badge.filters = null;
+            } else if (mode == "muted") {
+                // Mute: Dark crimson circle + Red Microphone with diagonal slash
+                g.beginFill(0x1E0B0B, 0.88);
+                g.lineStyle(1.3, 0xEF4444, 0.95);
+                g.drawCircle(0, 0, 10.5);
+                g.endFill();
+
+                // Microphone capsule head
+                g.lineStyle(0, 0, 0);
+                g.beginFill(0xF87171, 0.98);
+                g.drawRoundRect(-2.3, -6.2, 4.6, 7.6, 4.4, 4.4);
+                g.endFill();
+
+                // U-cradle + stand stem & base
+                g.lineStyle(1.3, 0xF87171, 0.98, false, "normal", CapsStyle.ROUND);
+                g.moveTo(-4.4, -1.2);
+                g.curveTo(-4.4, 3.4, 0, 3.4);
+                g.curveTo(4.4, 3.4, 4.4, -1.2);
+                g.moveTo(0, 3.4);
+                g.lineTo(0, 5.8);
+                g.moveTo(-2.6, 5.8);
+                g.lineTo(2.6, 5.8);
+
+                // Crisp red diagonal slash
+                g.lineStyle(1.8, 0xEF4444, 1, false, "normal", CapsStyle.ROUND);
+                g.moveTo(-6, -6);
+                g.lineTo(6, 6);
+
+                badge.filters = null;
+            } else {
+                // Idle / Connected (soft gray)
+                g.beginFill(0x12141A, 0.65);
+                g.lineStyle(1, 0x7A8394, 0.7);
+                g.drawCircle(0, 0, 9);
+                g.endFill();
+
+                g.lineStyle(0, 0, 0);
+                g.beginFill(0xA6B0C0, 0.9);
+                g.drawRect(-4.5, -2, 2.5, 4);
+                g.moveTo(-2, -2);
+                g.lineTo(1.5, -4.5);
+                g.lineTo(1.5, 4.5);
+                g.lineTo(-2, 2);
+                g.endFill();
+
+                badge.filters = null;
+            }
+        }
+
+        private function cleanupAllVoiceBadges():void {
+            for (var i:int = _voiceBadgeList.length - 1; i >= 0; i--) {
+                var entry:Object = _voiceBadgeList[i];
+                var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
+                var badge:Sprite = entry.badge as Sprite;
+                try { if (badge != null && badge.parent != null) badge.parent.removeChild(badge); } catch (e:*) {}
+                if (host != null) delete _voiceBadges[host];
+            }
+            _voiceBadgeList.length = 0;
+        }
+
+        // =========================================================================
+        // DYNAMIC LOGIN SCENE: Random In-Game Map + Last Character Outfit (Zero-Leak)
+        // =========================================================================
+
+        private function getLoginSceneStore():SharedObject {
+            try {
+                return SharedObject.getLocal(LOGIN_SCENE_SO);
+            } catch (e:*) {}
+            return null;
+        }
+
+        private function capturePlayerLoginSnapshot():void {
+            if (_gameRoot == null) return;
+            try {
+                var world:Object = ("world" in _gameRoot) ? _gameRoot["world"] : null;
+                if (world == null) return;
+                var myAv:Object = ("myAvatar" in world) ? world["myAvatar"] : null;
+                if (myAv == null || myAv.objData == null) return;
+
+                var uname:String = "";
+                if (myAv.dataLeaf != null && myAv.dataLeaf.strUsername != null) {
+                    uname = String(myAv.dataLeaf.strUsername).replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+                if (uname.length == 0 && myAv.objData.strUsername != null) {
+                    uname = String(myAv.objData.strUsername).replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+                if (uname.length == 0 && ("pnm" in myAv) && myAv.pnm != null) {
+                    uname = String(myAv.pnm).replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+                if (uname.length == 0 || uname == "null" || uname == "undefined") return;
+
+                var outfitSig:String = uname + "||" + buildPlayerOutfitSig();
+                var mapFile:String = "";
+                if ("strMapFileName" in world && world["strMapFileName"] != null) {
+                    mapFile = String(world["strMapFileName"]).replace(/^\s+|\s+$/g, "");
+                }
+                if (mapFile == "null" || mapFile == "undefined" || mapFile.indexOf(".swf") < 0) {
+                    mapFile = "";
+                }
+                // Skip private houses or malformed paths so random backgrounds stay scenic
+                if (mapFile.toLowerCase().indexOf("house") >= 0) {
+                    mapFile = "";
+                }
+
+                var outfitChanged:Boolean = (outfitSig != _lastSavedOutfitSig);
+                var mapChanged:Boolean = (mapFile.length > 0 && mapFile != _lastSavedMapFile);
+                if (!outfitChanged && !mapChanged) return;
+
+                var so:SharedObject = getLoginSceneStore();
+                if (so == null || so.data == null) return;
+
+                if (outfitChanged) {
+                    _lastSavedOutfitSig = outfitSig;
+                    var od:Object = myAv.objData;
+                    var dl:Object = myAv.dataLeaf;
+                    var eqp:Object = od.eqp;
+                    var savedEqp:Object = {};
+                    if (eqp != null) {
+                        var slots:Array = ["Weapon", "he", "ba", "ar", "co", "pe", "mi"];
+                        for (var i:int = 0; i < slots.length; i++) {
+                            var sk:String = slots[i];
+                            var it:Object = eqp[sk];
+                            if (it != null && it.sFile != null && String(it.sFile) != "none") {
+                                savedEqp[sk] = {
+                                    sFile: String(it.sFile),
+                                    sLink: (it.sLink != null) ? String(it.sLink) : "",
+                                    sType: (it.sType != null) ? String(it.sType) : ""
+                                };
+                            }
+                        }
+                    }
+                    if (so.data.outfits == null) so.data.outfits = {};
+                    so.data.outfits[uname] = {
+                        strGender: String(od.strGender || "M"),
+                        strHairName: String(od.strHairName || ""),
+                        strHairFilename: String(od.strHairFilename || ""),
+                        intColorHair: od.intColorHair,
+                        intColorSkin: od.intColorSkin,
+                        intColorEye: od.intColorEye,
+                        intColorBase: od.intColorBase,
+                        intColorTrim: od.intColorTrim,
+                        intColorAccessory: od.intColorAccessory,
+                        showHelm: (dl != null) ? Boolean(dl.showHelm) : true,
+                        showCloak: (dl != null) ? Boolean(dl.showCloak) : true,
+                        showGround: isGroundVisibleBySetting(),
+                        showPet: isPetVisibleBySetting(myAv),
+                        eqp: savedEqp
+                    };
+                    so.data.lastUser = uname;
+                }
+
+                if (mapChanged) {
+                    _lastSavedMapFile = mapFile;
+                    var maps:Array = (so.data.maps is Array) ? (so.data.maps as Array) : [];
+                    var lowMap:String = mapFile.toLowerCase();
+                    for (var mi:int = maps.length - 1; mi >= 0; mi--) {
+                        if (String(maps[mi]).toLowerCase() == lowMap) {
+                            maps.splice(mi, 1);
+                        }
+                    }
+                    maps.push(mapFile);
+                    while (maps.length > 5) {
+                        maps.shift();
+                    }
+                    so.data.maps = maps;
+                }
+
+                so.flush();
+            } catch (e:*) {}
+        }
+
+        private function suppressDefaultLoginChildren(mcTitle:DisplayObjectContainer):void {
+            if (mcTitle == null || _loginScene == null) return;
+            try {
+                if (_loginScene.parent != mcTitle) {
+                    mcTitle.addChild(_loginScene);
+                }
+                if (mcTitle.getChildIndex(_loginScene) < mcTitle.numChildren - 1) {
+                    mcTitle.setChildIndex(_loginScene, mcTitle.numChildren - 1);
+                }
+                for (var i:int = 0; i < mcTitle.numChildren; i++) {
+                    var ch:DisplayObject = mcTitle.getChildAt(i);
+                    if (ch != null && ch != _loginScene && ch.visible) {
+                        ch.visible = false;
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function onLoginTitleChildAdded(e:Event):void {
+            if (_loginTitleHost == null || _loginScene == null) return;
+            var tgt:DisplayObject = e.target as DisplayObject;
+            if (tgt != null && tgt.parent == _loginTitleHost && tgt != _loginScene) {
+                suppressDefaultLoginChildren(_loginTitleHost);
+            }
+        }
+
+        private function tickLoginScene(allowSnapshot:Boolean = false):void {
+            if (_gameRoot == null) return;
+            var mcLogin:DisplayObjectContainer = null;
+            try {
+                if ("mcLogin" in _gameRoot) mcLogin = _gameRoot["mcLogin"] as DisplayObjectContainer;
+            } catch (e0:*) {}
+
+            var loginActive:Boolean = (mcLogin != null && mcLogin.stage != null && mcLogin.visible);
+            if (!loginActive) {
+                if (_loginScene != null) {
+                    disposeLoginScene();
+                }
+                if (allowSnapshot && (_frameCounter % 90) == 0) {
+                    capturePlayerLoginSnapshot();
+                }
+                return;
+            }
+
+            var mcTitle:DisplayObjectContainer = null;
+            try {
+                if ("mcTitle" in mcLogin) mcTitle = mcLogin["mcTitle"] as DisplayObjectContainer;
+            } catch (e1:*) {}
+            if (mcTitle == null) return;
+
+            if (_loginScene == null || _loginTitleHost != mcTitle) {
+                initLoginScene(mcLogin, mcTitle);
+            }
+
+            if (_loginScene == null) return;
+
+            // Keep default Generic2.swf hidden at all times (0-frame guarantee)
+            suppressDefaultLoginChildren(mcTitle);
+            if (_loginMapReady && mcTitle.alpha < 1.0) {
+                mcTitle.alpha = 1.0;
+            }
+
+            // Settle avatar part visibility cleanly while armor/helm/cape SWFs finish loading
+            if (_loginAvMC != null) {
+                if (_loginSettleFrames > 0) {
+                    applyLoginAvatarVisibility();
+                    _loginSettleFrames--;
+                } else if ((_frameCounter % 20) == 0) {
+                    applyLoginAvatarVisibility();
+                }
+            }
+
+            // If user types/switches account in Login username field, live-update character outfit
+            if ((_frameCounter % 15) == 0) {
+                var targetUser:String = resolveLoginTargetUser(mcLogin);
+                if (targetUser.length > 0 && targetUser != _loginShownUser) {
+                    spawnLoginCharacter(targetUser);
+                }
+            }
+        }
+
+        private function resolveLoginTargetUser(mcLogin:DisplayObjectContainer):String {
+            var typed:String = "";
+            try {
+                if (mcLogin != null && ("ni" in mcLogin) && mcLogin["ni"] is TextField) {
+                    typed = String(TextField(mcLogin["ni"]).text || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                }
+            } catch (e:*) {}
+
+            var so:SharedObject = getLoginSceneStore();
+            if (so == null || so.data == null || so.data.outfits == null) return "";
+
+            if (typed.length > 0 && so.data.outfits[typed] != null) {
+                return typed;
+            }
+            var lastU:String = (so.data.lastUser != null) ? String(so.data.lastUser) : "";
+            if (lastU.length > 0 && so.data.outfits[lastU] != null) {
+                return lastU;
+            }
+            return "";
+        }
+
+        private function pickRandomLoginMap():String {
+            var pool:Array = [];
+            var seen:Object = {};
+            var so:SharedObject = getLoginSceneStore();
+            var lastPicked:String = "";
+            if (so != null && so.data != null) {
+                if (so.data.lastLoginMap != null) lastPicked = String(so.data.lastLoginMap).toLowerCase();
+                if (so.data.maps is Array) {
+                    var savedMaps:Array = so.data.maps as Array;
+                    if (savedMaps.length > 5) {
+                        savedMaps = savedMaps.slice(savedMaps.length - 5);
+                        so.data.maps = savedMaps;
+                    }
+                    for (var i:int = 0; i < savedMaps.length; i++) {
+                        var sm:String = String(savedMaps[i] || "").replace(/^\s+|\s+$/g, "");
+                        if (sm.length > 4 && sm.indexOf(".swf") > 0 && !seen[sm.toLowerCase()]) {
+                            pool.push(sm);
+                            seen[sm.toLowerCase()] = true;
+                        }
+                    }
+                }
+            }
+
+            // Use built-in defaults only before the user has at least 2 visited maps saved
+            if (pool.length < 2) {
+                for (var d:int = 0; d < LOGIN_DEFAULT_MAPS.length; d++) {
+                    var dm:String = String(LOGIN_DEFAULT_MAPS[d]);
+                    if (!seen[dm.toLowerCase()]) {
+                        pool.push(dm);
+                        seen[dm.toLowerCase()] = true;
+                    }
+                }
+            }
+
+            if (pool.length == 0) return "town-Yulgar.swf";
+
+            // Avoid repeating the exact same map twice in a row
+            var filtered:Array = [];
+            for (var j:int = 0; j < pool.length; j++) {
+                if (String(pool[j]).toLowerCase() != lastPicked) {
+                    filtered.push(pool[j]);
+                }
+            }
+            var pickFrom:Array = (filtered.length > 0) ? filtered : pool;
+            var chosen:String = String(pickFrom[int(Math.floor(Math.random() * pickFrom.length))]);
+
+            try {
+                if (so != null && so.data != null) {
+                    so.data.lastLoginMap = chosen;
+                    so.flush();
+                }
+            } catch (e:*) {}
+
+            return chosen;
+        }
+
+        private function initLoginScene(mcLogin:DisplayObjectContainer, mcTitle:DisplayObjectContainer):void {
+            disposeLoginScene();
+
+            _loginGen++;
+            var gen:int = _loginGen;
+            _loginTitleHost = mcTitle;
+            _loginMapReady = false;
+            _loginShownUser = "";
+            try { if (_store != null) _store["__grimCodexLoginMapReady"] = false; } catch (eFlag:*) {}
+
+            var scene:Sprite = new Sprite();
+            scene.name = LOGIN_SCENE_NAME;
+            scene.mouseEnabled = false;
+            scene.mouseChildren = false;
+            scene.alpha = 1.0;
+            scene.scrollRect = new Rectangle(0, 0, 960, 550);
+
+            // Solid backdrop inside scene while map SWF downloads (~200ms) so default Generic2 never leaks through
+            scene.graphics.beginFill(0x000000, 1);
+            scene.graphics.drawRect(0, 0, 960, 550);
+            scene.graphics.endFill();
+
+            var mapHolder:Sprite = new Sprite();
+            mapHolder.mouseEnabled = false;
+            mapHolder.mouseChildren = false;
+            scene.addChild(mapHolder);
+
+            // No dark filter/scrim over map — keep map crisp and bright in its natural colors
+            var charHolder:Sprite = new Sprite();
+            charHolder.mouseEnabled = false;
+            charHolder.mouseChildren = false;
+            scene.addChild(charHolder);
+
+            mcTitle.addChild(scene);
+            _loginScene = scene;
+            _loginMapHolder = mapHolder;
+            _loginCharHolder = charHolder;
+
+            // Immediately hide any default Generic2.swf children and hook future BGLoader adds synchronously (0-frame)
+            suppressDefaultLoginChildren(mcTitle);
+            mcTitle.alpha = 1.0;
+            try {
+                mcTitle.addEventListener(Event.ADDED, onLoginTitleChildAdded, false, 0, false);
+            } catch (eAddL:*) {}
+
+            // Load random in-game map SWF into isolated ApplicationDomain (zero leak on dispose)
+            var mapFile:String = pickRandomLoginMap();
+            loadLoginMapSwf(mapFile, gen, false);
+
+            // Spawn user's last saved character outfit proportionally on the left showcase area
+            var targetUser:String = resolveLoginTargetUser(mcLogin);
+            if (targetUser.length > 0) {
+                spawnLoginCharacter(targetUser);
+            }
+        }
+
+        private function loadLoginMapSwf(mapFile:String, gen:int, isFallback:Boolean):void {
+            if (gen != _loginGen || _loginMapHolder == null) return;
+            cleanupLoginMapLoader();
+
+            try {
+                var basePath:String = "";
+                try { basePath = String(_gameRoot.getFilePath()); } catch (eP:*) {}
+                if (basePath.length == 0) basePath = "https://game.aq.com/game/gamefiles/";
+                var rel:String = (mapFile.indexOf("maps/") == 0) ? mapFile : ("maps/" + mapFile);
+                var url:String = basePath + rel;
+                try {
+                    if ("vswf" in _gameRoot) url = _gameRoot.vswf(url);
+                } catch (eV:*) {}
+
+                var ldr:Loader = new Loader();
+                _loginMapLoader = ldr;
+                _loginMapDomain = new ApplicationDomain(null);
+
+                var onDone:Function = function(ev:Event):void {
+                    try {
+                        ldr.contentLoaderInfo.removeEventListener(Event.COMPLETE, onDone);
+                        ldr.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, onErr);
+                        ldr.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr);
+                    } catch (eR:*) {}
+                    if (gen != _loginGen || _loginMapHolder == null) {
+                        try { ldr.unloadAndStop(true); } catch (eU:*) {}
+                        return;
+                    }
+                    try {
+                        var mapDisp:DisplayObject = ldr.content;
+                        if (mapDisp != null) {
+                            if (mapDisp is MovieClip) {
+                                var mc:MovieClip = mapDisp as MovieClip;
+                                try { mc.gotoAndStop("Enter"); } catch (eF1:*) {
+                                    try { mc.gotoAndStop(1); } catch (eF2:*) {}
+                                }
+                            }
+                            if (mapDisp is InteractiveObject) InteractiveObject(mapDisp).mouseEnabled = false;
+                            if (mapDisp is DisplayObjectContainer) {
+                                DisplayObjectContainer(mapDisp).mouseChildren = false;
+                                hideMapInteractiveClutter(mapDisp as DisplayObjectContainer);
+                            }
+                            while (_loginMapHolder.numChildren > 0) {
+                                _loginMapHolder.removeChildAt(0);
+                            }
+                            _loginMapHolder.addChild(mapDisp);
+                            fitMapToLoginStage(mapDisp);
+                            _loginMapReady = true;
+                            try { if (_store != null) _store["__grimCodexLoginMapReady"] = true; } catch (eMR:*) {}
+                            suppressDefaultLoginChildren(_loginTitleHost);
+                            try { if (_loginTitleHost != null) _loginTitleHost.alpha = 1.0; } catch (eAl:*) {}
+                        }
+                    } catch (eAdd:*) {}
+                };
+
+                var onErr:Function = function(ev:Event):void {
+                    try {
+                        ldr.contentLoaderInfo.removeEventListener(Event.COMPLETE, onDone);
+                        ldr.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, onErr);
+                        ldr.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr);
+                    } catch (eR2:*) {}
+                    if (gen == _loginGen && !isFallback) {
+                        loadLoginMapSwf("town-Yulgar.swf", gen, true);
+                    }
+                };
+
+                _loginMapDoneFn = onDone;
+                _loginMapErrFn = onErr;
+                ldr.contentLoaderInfo.addEventListener(Event.COMPLETE, onDone, false, 0, false);
+                ldr.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, onErr, false, 0, false);
+                ldr.contentLoaderInfo.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr, false, 0, false);
+
+                var ctx:LoaderContext = new LoaderContext(false, _loginMapDomain);
+                ldr.load(new URLRequest(url), ctx);
+            } catch (eL:*) {}
+        }
+
+        private function hideMapInteractiveClutter(mapDoc:DisplayObjectContainer, depth:int = 0):void {
+            // Hide AQW map pads, green walk arrows, invisible collision shapes, NPCs, quest buttons, and monster placeholders
+            if (mapDoc == null || depth > 2) return;
+            try {
+                var n:int = mapDoc.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    var ch:DisplayObject = mapDoc.getChildAt(i);
+                    if (ch == null) continue;
+                    if (ch is SimpleButton) {
+                        ch.visible = false;
+                        continue;
+                    }
+                    var nm:String = (ch.name != null) ? ch.name.toLowerCase() : "";
+                    if (nm == "mcshadow" || nm == "shadow" || nm.indexOf("pad") >= 0 || nm.indexOf("spawn") >= 0
+                        || nm.indexOf("arrow") >= 0 || nm.indexOf("monster") >= 0 || nm.indexOf("npc") >= 0
+                        || nm.indexOf("collision") >= 0 || nm == "bounds" || nm.indexOf("hitbox") >= 0
+                        || nm.indexOf("quest") >= 0 || nm.indexOf("shop") >= 0 || nm.indexOf("btn") >= 0
+                        || nm.indexOf("sign") >= 0 || nm.indexOf("trigger") >= 0) {
+                        ch.visible = false;
+                        continue;
+                    }
+                    if (ch is Sprite && Sprite(ch).buttonMode) {
+                        ch.visible = false;
+                        continue;
+                    }
+                    if (depth < 2 && ch is DisplayObjectContainer) {
+                        hideMapInteractiveClutter(ch as DisplayObjectContainer, depth + 1);
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function fitMapToLoginStage(mapDisp:DisplayObject):void {
+            // Zoom in uniformly (~1.30x centered) so every AQW map's side/top/bottom margin borders are cropped cleanly,
+            // and expand further if a map's actual bounds still fall short of any viewport edge.
+            try {
+                mapDisp.scaleX = 1.0;
+                mapDisp.scaleY = 1.0;
+                mapDisp.x = 0;
+                mapDisp.y = 0;
+
+                var b0:Rectangle = mapDisp.getBounds(_loginMapHolder);
+                var baseZoom:Number = 1.30;
+                mapDisp.scaleX = baseZoom;
+                mapDisp.scaleY = baseZoom;
+                mapDisp.x = 480 - (480 * baseZoom);
+                mapDisp.y = 275 - (275 * baseZoom);
+
+                var b1:Rectangle = mapDisp.getBounds(_loginMapHolder);
+                if (b1 != null && b0 != null && b0.width > 120 && b0.height > 100) {
+                    if (b1.left > -4 || b1.right < 964 || b1.top > -4 || b1.bottom < 554) {
+                        var needW:Number = 1040 / b0.width;
+                        var needH:Number = 620 / b0.height;
+                        var sc:Number = Math.max(baseZoom, Math.max(needW, needH));
+                        sc = Math.min(2.2, sc);
+                        mapDisp.scaleX = sc;
+                        mapDisp.scaleY = sc;
+                        mapDisp.x = 0;
+                        mapDisp.y = 0;
+                        var b2:Rectangle = mapDisp.getBounds(_loginMapHolder);
+                        if (b2 != null) {
+                            mapDisp.x = 480 - (b2.x + b2.width * 0.5);
+                            mapDisp.y = 275 - (b2.y + b2.height * 0.5);
+                        }
+                    }
+                }
+            } catch (e:*) {}
+        }
+
+        private function createLoginWorldShim(gen:int):MovieClip {
+            var self:CodexInterfaceDriver = this;
+            var domain:ApplicationDomain = _loginAssetDomain;
+            var rootObj:Object = _gameRoot;
+
+            // AvatarMC.world is strongly typed as MovieClip (dynamic class), so the shim MUST be a MovieClip instance.
+            var shim:MovieClip = new MovieClip();
+            shim.rootClass = rootObj;
+            shim.hideAllCapes = false;
+            shim.CHARS = new MovieClip();
+            shim.TRASH = new MovieClip();
+            shim.uoTree = {};
+            shim.myAvatar = { target: null, dataLeaf: {} };
+            shim.bPvP = false;
+            shim.strFrame = "Enter";
+            shim.getAutoAttack = function():* { return null; };
+            shim.testAction = function(a:* = null):void {};
+            shim.recursiveStop = function(mc:*):void {};
+            shim.setTarget = function(t:*):void {};
+            shim.onWalkClick = function():void {};
+            shim.approachTarget = function():void {};
+            shim.castSpellFX = function(a:* = null, b:* = null, c:* = null, d:* = null):void {};
+            shim.getClass = function(clsName:String):Class {
+                if (clsName == null || clsName.length == 0) return null;
+                try {
+                    if (domain != null && domain.hasDefinition(clsName)) {
+                        return domain.getDefinition(clsName) as Class;
+                    }
+                } catch (e1:*) {}
+                try {
+                    if (rootObj != null && rootObj is DisplayObject && DisplayObject(rootObj).loaderInfo != null) {
+                        var gDom:ApplicationDomain = DisplayObject(rootObj).loaderInfo.applicationDomain;
+                        if (gDom != null && gDom.hasDefinition(clsName)) {
+                            return gDom.getDefinition(clsName) as Class;
+                        }
+                    }
+                } catch (e1b:*) {}
+                try {
+                    var cur:ApplicationDomain = ApplicationDomain.currentDomain;
+                    while (cur != null) {
+                        if (cur.hasDefinition(clsName)) {
+                            return cur.getDefinition(clsName) as Class;
+                        }
+                        cur = cur.parentDomain;
+                    }
+                } catch (e2:*) {}
+                return null;
+            };
+            shim.queueLoad = function(req:Object):void {
+                if (req == null || req.strFile == null || gen != self._loginGen) return;
+                try {
+                    var url:String = String(req.strFile);
+                    try {
+                        if (rootObj != null && ("vswf" in rootObj)) url = rootObj.vswf(url);
+                    } catch (eV:*) {}
+                    var ldr:Loader = new Loader();
+                    var entry:Object = { ldr: ldr, onDone: null, onErr: null };
+                    var onDone:Function = function(ev:Event):void {
+                        try {
+                            ldr.contentLoaderInfo.removeEventListener(Event.COMPLETE, onDone);
+                            ldr.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, onErr);
+                            ldr.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr);
+                        } catch (eC:*) {}
+                        if (gen != self._loginGen) {
+                            try { ldr.unloadAndStop(true); } catch (eU:*) {}
+                            return;
+                        }
+                        try {
+                            if (req.callBackA is Function) req.callBackA(ev);
+                        } catch (eCb:*) {}
+                    };
+                    var onErr:Function = function(ev:Event):void {
+                        try {
+                            ldr.contentLoaderInfo.removeEventListener(Event.COMPLETE, onDone);
+                            ldr.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, onErr);
+                            ldr.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr);
+                        } catch (eC2:*) {}
+                        if (gen == self._loginGen) {
+                            try {
+                                if (req.callBackB is Function) req.callBackB(ev);
+                            } catch (eCb2:*) {}
+                        }
+                    };
+                    entry.onDone = onDone;
+                    entry.onErr = onErr;
+                    self._loginLoaders.push(entry);
+                    ldr.contentLoaderInfo.addEventListener(Event.COMPLETE, onDone, false, 0, false);
+                    ldr.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, onErr, false, 0, false);
+                    ldr.contentLoaderInfo.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onErr, false, 0, false);
+                    var ctx:LoaderContext = new LoaderContext(false, domain);
+                    ldr.load(new URLRequest(url), ctx);
+                } catch (eQ:*) {}
+            };
+            return shim;
+        }
+
+        private function spawnLoginCharacter(uname:String):void {
+            clearLoginCharacter();
+            if (_loginCharHolder == null || _gameRoot == null) return;
+
+            var so:SharedObject = getLoginSceneStore();
+            if (so == null || so.data == null || so.data.outfits == null) return;
+            var snap:Object = so.data.outfits[uname];
+            if (snap == null) return;
+
+            _loginShownUser = uname;
+            var gen:int = _loginGen;
+
+            try {
+                var avCls:Class = null;
+                var avMcCls:Class = null;
+                var baseDom:ApplicationDomain = null;
+                try {
+                    if (_gameRoot is DisplayObject && DisplayObject(_gameRoot).loaderInfo != null) {
+                        baseDom = DisplayObject(_gameRoot).loaderInfo.applicationDomain;
+                        if (baseDom != null) {
+                            if (baseDom.hasDefinition("Avatar")) avCls = baseDom.getDefinition("Avatar") as Class;
+                            if (baseDom.hasDefinition("AvatarMC")) avMcCls = baseDom.getDefinition("AvatarMC") as Class;
+                        }
+                    }
+                } catch (eD0:*) {}
+                var dom:ApplicationDomain = ApplicationDomain.currentDomain;
+                while (dom != null && (avCls == null || avMcCls == null)) {
+                    if (avCls == null && dom.hasDefinition("Avatar")) avCls = dom.getDefinition("Avatar") as Class;
+                    if (avMcCls == null && dom.hasDefinition("AvatarMC")) avMcCls = dom.getDefinition("AvatarMC") as Class;
+                    dom = dom.parentDomain;
+                }
+                if (avCls == null || avMcCls == null) return;
+
+                _loginAssetDomain = new ApplicationDomain(baseDom != null ? baseDom : ApplicationDomain.currentDomain);
+                _loginWorldShim = createLoginWorldShim(gen);
+
+                var fakeAv:Object = new avCls(_gameRoot);
+                fakeAv.isCharPage = true;
+                fakeAv.isMyAvatar = false;
+                fakeAv.pnm = uname;
+
+                var gender:String = String(snap.strGender || "M");
+                var eqp:Object = {};
+                if (snap.eqp != null) {
+                    var copySlots:Array = ["Weapon", "he", "ba", "ar", "co", "pe", "mi"];
+                    for (var s:int = 0; s < copySlots.length; s++) {
+                        var sk:String = copySlots[s];
+                        if (snap.eqp[sk] != null) {
+                            eqp[sk] = {
+                                sFile: String(snap.eqp[sk].sFile || ""),
+                                sLink: String(snap.eqp[sk].sLink || ""),
+                                sType: String(snap.eqp[sk].sType || "")
+                            };
+                        }
+                    }
+                }
+
+                fakeAv.objData = {
+                    strUsername: uname,
+                    strGender: gender,
+                    strHairName: String(snap.strHairName || ""),
+                    strHairFilename: String(snap.strHairFilename || ""),
+                    intColorHair: snap.intColorHair,
+                    intColorSkin: snap.intColorSkin,
+                    intColorEye: snap.intColorEye,
+                    intColorBase: snap.intColorBase,
+                    intColorTrim: snap.intColorTrim,
+                    intColorAccessory: snap.intColorAccessory,
+                    eqp: eqp
+                };
+
+                var wantHelm:Boolean = Boolean(snap.showHelm);
+                var wantCape:Boolean = Boolean(snap.showCloak);
+                var wantGround:Boolean = Boolean(snap.showGround) && (eqp["mi"] != null);
+
+                fakeAv.dataLeaf = {
+                    showHelm: wantHelm,
+                    showCloak: wantCape
+                };
+
+                var avMC:MovieClip = new avMcCls(false) as MovieClip;
+                avMC.name = "__grimLoginAvatar";
+                avMC.mouseEnabled = false;
+                avMC.mouseChildren = false;
+                avMC.world = _loginWorldShim;
+                avMC.pAV = fakeAv;
+                fakeAv.pMC = avMC;
+                avMC.strGender = gender;
+                avMC.x = 152;
+                avMC.y = 610;
+                avMC.scaleX = 3.75;
+                avMC.scaleY = 3.75;
+
+                try { avMC.hideHPBar(); } catch (eH:*) {}
+                try { avMC.pname.visible = false; } catch (e1:*) {}
+                try { avMC.hpBar.visible = false; } catch (e2:*) {}
+                try { avMC.bubble.visible = false; } catch (e3:*) {}
+                try { avMC.ignore.visible = false; } catch (e4:*) {}
+                try { avMC.shadow.visible = false; } catch (e5:*) {}
+                try { avMC.cShadow.visible = false; } catch (e6:*) {}
+
+                try {
+                    var mcChar:Object = avMC.mcChar;
+                    if (mcChar != null) {
+                        var hideParts:Array = ["cape", "backhair", "robe", "backrobe"];
+                        for (var h:int = 0; h < hideParts.length; h++) {
+                            if (hideParts[h] in mcChar && mcChar[hideParts[h]] != null) {
+                                mcChar[hideParts[h]].visible = false;
+                            }
+                        }
+                        if (eqp["Weapon"] == null) {
+                            if ("weapon" in mcChar && mcChar.weapon != null) mcChar.weapon.visible = false;
+                            if ("weaponOff" in mcChar && mcChar.weaponOff != null) mcChar.weaponOff.visible = false;
+                        }
+                        mcChar.filters = null;
+                    }
+                } catch (eInit:*) {}
+
+                _loginCharHolder.addChild(avMC);
+                _loginAvMC = avMC;
+                _loginWantHelm = wantHelm;
+                _loginWantCape = wantCape;
+                _loginWantGround = wantGround;
+
+                if (eqp["co"] != null && eqp["co"].sFile.length > 0 && eqp["co"].sFile != "none") {
+                    avMC.loadArmor(eqp["co"].sFile, eqp["co"].sLink);
+                } else if (eqp["ar"] != null && eqp["ar"].sFile.length > 0 && eqp["ar"].sFile != "none") {
+                    avMC.loadClass(eqp["ar"].sFile, eqp["ar"].sLink);
+                }
+
+                if (!wantHelm || eqp["he"] == null || eqp["he"].sFile.length == 0 || eqp["he"].sFile == "none") {
+                    try { avMC.loadHair(); } catch (eHair:*) {}
+                }
+                if (wantHelm && eqp["he"] != null && eqp["he"].sFile.length > 0 && eqp["he"].sFile != "none") {
+                    avMC.loadHelm(eqp["he"].sFile, eqp["he"].sLink);
+                }
+                if (wantCape && eqp["ba"] != null && eqp["ba"].sFile.length > 0 && eqp["ba"].sFile != "none") {
+                    avMC.loadCape(eqp["ba"].sFile, eqp["ba"].sLink);
+                }
+                if (eqp["Weapon"] != null && eqp["Weapon"].sFile.length > 0 && eqp["Weapon"].sFile != "none") {
+                    avMC.loadWeapon(eqp["Weapon"].sFile, eqp["Weapon"].sLink);
+                }
+                if (wantGround && eqp["mi"] != null && eqp["mi"].sFile.length > 0 && eqp["mi"].sFile != "none") {
+                    avMC.loadMisc(eqp["mi"].sFile, eqp["mi"].sLink);
+                }
+
+                _loginSettleFrames = 60;
+                applyLoginAvatarVisibility();
+            } catch (err:*) {}
+        }
+
+        private function applyLoginAvatarVisibility():void {
+            var avMC:MovieClip = _loginAvMC;
+            if (avMC == null) return;
+            try {
+                avMC.visible = true;
+                if (avMC.mcChar != null) {
+                    avMC.mcChar.visible = true;
+                    if (avMC.mcChar.cape != null && !_loginWantCape) {
+                        avMC.mcChar.cape.visible = false;
+                    }
+                    if (avMC.mcChar.head != null) {
+                        if (!_loginWantHelm) {
+                            if (avMC.mcChar.head.helm != null) avMC.mcChar.head.helm.visible = false;
+                            if (avMC.mcChar.head.hair != null) avMC.mcChar.head.hair.visible = true;
+                        } else if (avMC.mcChar.head.helm != null && avMC.mcChar.head.helm.numChildren > 0) {
+                            avMC.mcChar.head.helm.visible = true;
+                            if (avMC.mcChar.head.hair != null) avMC.mcChar.head.hair.visible = false;
+                        }
+                    }
+                }
+                if (avMC.pname != null) avMC.pname.visible = false;
+                if (avMC.hpBar != null) avMC.hpBar.visible = false;
+                if (avMC.bubble != null) avMC.bubble.visible = false;
+                if (avMC.ignore != null) avMC.ignore.visible = false;
+                if (avMC.shadow != null) avMC.shadow.visible = false;
+                if (avMC.cShadow != null) {
+                    avMC.cShadow.visible = (_loginWantGround && avMC.cShadow.numChildren > 0);
+                }
+            } catch (e:*) {}
+        }
+
+        private function cleanupLoginMapLoader():void {
+            if (_loginMapLoader != null) {
+                try {
+                    if (_loginMapDoneFn != null) _loginMapLoader.contentLoaderInfo.removeEventListener(Event.COMPLETE, _loginMapDoneFn);
+                    if (_loginMapErrFn != null) {
+                        _loginMapLoader.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, _loginMapErrFn);
+                        _loginMapLoader.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, _loginMapErrFn);
+                    }
+                } catch (e0:*) {}
+                try { _loginMapLoader.close(); } catch (e1:*) {}
+                try { _loginMapLoader.unloadAndStop(true); } catch (e2:*) {}
+                _loginMapLoader = null;
+                _loginMapDoneFn = null;
+                _loginMapErrFn = null;
+            }
+            _loginMapDomain = null;
+        }
+
+        private function clearLoginCharacter():void {
+            for (var i:int = 0; i < _loginLoaders.length; i++) {
+                var ent:Object = _loginLoaders[i];
+                if (ent == null || ent.ldr == null) continue;
+                var l:Loader = ent.ldr as Loader;
+                try {
+                    if (ent.onDone != null) l.contentLoaderInfo.removeEventListener(Event.COMPLETE, ent.onDone);
+                    if (ent.onErr != null) {
+                        l.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR, ent.onErr);
+                        l.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR, ent.onErr);
+                    }
+                } catch (eL0:*) {}
+                try { l.close(); } catch (eL1:*) {}
+                try { l.unloadAndStop(true); } catch (eL2:*) {}
+            }
+            _loginLoaders.length = 0;
+
+            if (_loginAvMC != null) {
+                try { if ("fClose" in _loginAvMC) _loginAvMC.fClose(); } catch (eF:*) {}
+                try { if (_loginAvMC.parent != null) _loginAvMC.parent.removeChild(_loginAvMC); } catch (eP:*) {}
+                _loginAvMC = null;
+            }
+            if (_loginCharHolder != null) {
+                while (_loginCharHolder.numChildren > 0) _loginCharHolder.removeChildAt(0);
+            }
+            _loginWorldShim = null;
+            _loginAssetDomain = null;
+            _loginShownUser = "";
+            _loginSettleFrames = 0;
+        }
+
+        private function disposeLoginScene():void {
+            _loginGen++;
+            cleanupLoginMapLoader();
+            clearLoginCharacter();
+
+            if (_loginMapHolder != null) {
+                while (_loginMapHolder.numChildren > 0) _loginMapHolder.removeChildAt(0);
+                _loginMapHolder = null;
+            }
+            _loginCharHolder = null;
+
+            if (_loginTitleHost != null) {
+                try { _loginTitleHost.removeEventListener(Event.ADDED, onLoginTitleChildAdded); } catch (eRm:*) {}
+                try {
+                    _loginTitleHost.alpha = 1.0;
+                    for (var i:int = 0; i < _loginTitleHost.numChildren; i++) {
+                        var ch:DisplayObject = _loginTitleHost.getChildAt(i);
+                        if (ch != null && ch != _loginScene) ch.visible = true;
+                    }
+                } catch (eV:*) {}
+                _loginTitleHost = null;
+            }
+            if (_loginScene != null) {
+                try { if (_loginScene.parent != null) _loginScene.parent.removeChild(_loginScene); } catch (eS:*) {}
+                _loginScene = null;
+            }
+            _loginMapReady = false;
+            try { if (_store != null) _store["__grimCodexLoginMapReady"] = false; } catch (eF2:*) {}
         }
     }
 }

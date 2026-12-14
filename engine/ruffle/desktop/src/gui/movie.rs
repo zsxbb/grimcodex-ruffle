@@ -1,4 +1,3 @@
-use crate::gui::MENU_HEIGHT;
 use ruffle_render_wgpu::descriptors::Descriptors;
 use ruffle_render_wgpu::target::{RenderTarget, RenderTargetFrame};
 use std::borrow::Cow;
@@ -13,9 +12,9 @@ pub struct MovieViewRenderer {
     vertices: wgpu::Buffer,
 }
 
-fn get_vertices(has_menu: bool, height: u32, scale_factor: f64) -> [[f32; 4]; 6] {
-    let top = if has_menu {
-        let menu_height = MENU_HEIGHT as f64 * scale_factor;
+fn get_vertices(menu_height_px: u32, height: u32, scale_factor: f64) -> [[f32; 4]; 6] {
+    let top = if menu_height_px > 0 && height > 0 {
+        let menu_height = f64::from(menu_height_px) * scale_factor;
         1.0 - ((menu_height / height as f64) * 2.0) as f32
     } else {
         1.0
@@ -35,7 +34,7 @@ impl MovieViewRenderer {
     pub fn new(
         device: &wgpu::Device,
         surface_format: wgpu::TextureFormat,
-        has_menu: bool,
+        menu_height_px: u32,
         height: u32,
         scale_factor: f64,
     ) -> Self {
@@ -124,7 +123,7 @@ impl MovieViewRenderer {
         });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&get_vertices(has_menu, height, scale_factor)),
+            contents: bytemuck::cast_slice(&get_vertices(menu_height_px, height, scale_factor)),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
 
@@ -139,14 +138,14 @@ impl MovieViewRenderer {
     pub fn update_resolution(
         &self,
         descriptors: &Descriptors,
-        has_menu: bool,
+        menu_height_px: u32,
         height: u32,
         scale_factor: f64,
     ) {
         descriptors.queue.write_buffer(
             &self.vertices,
             0,
-            bytemuck::cast_slice(&get_vertices(has_menu, height, scale_factor)),
+            bytemuck::cast_slice(&get_vertices(menu_height_px, height, scale_factor)),
         );
     }
 }

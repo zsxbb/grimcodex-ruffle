@@ -105,6 +105,7 @@ OriginalFilename = "grimcodex_engine.dll"
 
 [features]
 default = ["software_video", "external_video", "lzma", "fontconfig", "freetype"]
+codex-host = []
 shell-completions = ["dep:clap_complete"]
 jpegxr = ["ruffle_core/jpegxr"]
 
