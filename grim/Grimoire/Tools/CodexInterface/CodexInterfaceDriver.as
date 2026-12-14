@@ -1,5 +1,6 @@
 package {
     import flash.display.Bitmap;
+    import flash.display.BitmapData;
     import flash.display.CapsStyle;
     import flash.display.DisplayObject;
     import flash.display.DisplayObjectContainer;
@@ -224,6 +225,7 @@ package {
         private var _loginMapHolder:Sprite = null;
         private var _loginCharHolder:Sprite = null;
         private var _loginMapLoader:Loader = null;
+        private var _loginMapBitmapData:BitmapData = null;
         private var _loginMapDoneFn:Function = null;
         private var _loginMapErrFn:Function = null;
         private var _loginLoaders:Array = [];
@@ -9661,6 +9663,21 @@ package {
                             }
                             _loginMapHolder.addChild(mapDisp);
                             fitMapToLoginStage(mapDisp);
+
+                            // Bake map once to a crisp 100% (960x550) static Bitmap and immediately unload the heavy vector SWF
+                            try {
+                                disposeLoginMapBitmap();
+                                var snap:BitmapData = new BitmapData(960, 550, false, 0x000000);
+                                snap.draw(_loginMapHolder, null, null, null, new Rectangle(0, 0, 960, 550), true);
+                                var bmp:Bitmap = new Bitmap(snap, "auto", true);
+                                while (_loginMapHolder.numChildren > 0) {
+                                    _loginMapHolder.removeChildAt(0);
+                                }
+                                _loginMapHolder.addChild(bmp);
+                                _loginMapBitmapData = snap;
+                                cleanupLoginMapLoader();
+                            } catch (eBake:*) {}
+
                             _loginMapReady = true;
                             try { if (_store != null) _store["__grimCodexLoginMapReady"] = true; } catch (eMR:*) {}
                             suppressDefaultLoginChildren(_loginTitleHost);
@@ -10038,6 +10055,13 @@ package {
             } catch (e:*) {}
         }
 
+        private function disposeLoginMapBitmap():void {
+            if (_loginMapBitmapData != null) {
+                try { _loginMapBitmapData.dispose(); } catch (eBd:*) {}
+                _loginMapBitmapData = null;
+            }
+        }
+
         private function cleanupLoginMapLoader():void {
             if (_loginMapLoader != null) {
                 try {
@@ -10090,6 +10114,7 @@ package {
         private function disposeLoginScene():void {
             _loginGen++;
             cleanupLoginMapLoader();
+            disposeLoginMapBitmap();
             clearLoginCharacter();
 
             if (_loginMapHolder != null) {
