@@ -86,40 +86,87 @@ Jika hanya menambah/mengubah skrip `.gbot` di `grim/CodexBank/`:
 
 ## 3. Prosedur Rilis Versi Baru (`vX.Y.Z`)
 
-Ikuti urutan ini setiap kali merilis versi baru (contoh `1.1.8`):
+> [!CAUTION]
+> **JANGAN PERNAH `git push --force` / `--force-with-lease` ke `main` setelah GitHub Actions rilis selesai!**
+> Commit otomatis bot (`chore(release): sync manifest & VERSION to vX.Y.Z [skip ci]`) menyimpan `app_version` dan `engine_dll_sha256` milik binary terbaru di `releases/latest`. Jika commit bot tertimpa oleh force-push, `manifest.json` di `main` akan kembali ke hash versi lama dan semua user akan terkena error **`Update failed: Engine SHA-256 verification failed`**.
+
+### Checklist Wajib Sebelum Rilis Tag
+- [ ] Sudah `git pull --rebase origin main` (tidak ada commit bot yang tertinggal).
+- [ ] Sudah mengisi field `"changelog"` terbaru di `grim/CodexBank/manifest.json` **sebelum** membuat commit & tag.
+- [ ] **Jangan** mengubah `"app_version"` maupun `"engine_dll_sha256"` di `grim/CodexBank/manifest.json` secara manual sebelum rilis terbit (biarkan CI mengisi otomatis setelah artefak selesai di-upload).
+
+### Prosedur Rilis Versi Baru (`vX.Y.Z`)
+
+Ikuti urutan ini setiap kali merilis versi baru (contoh `1.4.2`):
 
 ```powershell
 # 1. WAJIB: Tarik commit bot manifest/VERSION terbaru dari GitHub agar main tidak diverged
 git pull --rebase origin main
 
 # 2. Sinkronkan nomor versi di seluruh file & verifikasi compile C#
-powershell -ExecutionPolicy Bypass -File build.ps1 -Version 1.1.8 -SyncReleaseDate -SkipEngine
+powershell -ExecutionPolicy Bypass -File build.ps1 -Version 1.4.2 -SyncReleaseDate -SkipEngine
 
-# 3. Tulis detail patch di field "changelog" pada grim/CodexBank/manifest.json
+# 3. WAJIB sebelum tag: Tulis detail patch di field "changelog" pada grim/CodexBank/manifest.json
+#    (Biarkan "app_version" & "engine_dll_sha256" tetap — CI akan update otomatis setelah upload selesai.)
 #    Format yang dipakai untuk GitHub Release Notes & pop-up notif update in-app:
-#    "GrimCodex Ruffle v1.1.8\n- Judul Perubahan 1: Penjelasan singkat.\n- Judul Perubahan 2: Penjelasan singkat."
+#    "GrimCodex Ruffle v1.4.2\nNew:\n1. ...\nPatch:\n1. ..."
 
 # 4. Commit dan push branch main terlebih dahulu, baru buat & push tag rilis
 git add .
-git commit -m "release: GrimCodex Ruffle v1.1.8"
+git commit -m "release: GrimCodex Ruffle v1.4.2"
 git push origin main
 if ($LASTEXITCODE -eq 0) {
-    git tag v1.1.8
-    git push origin v1.1.8
+    git tag v1.4.2
+    git push origin v1.4.2
 }
 ```
 
 > [!TIP]
 > Gunakan pengecekan `if ($LASTEXITCODE -eq 0)` (jangan langsung `git push origin main; git push origin vX.Y.Z` tanpa cek) supaya tag tidak terlanjur di-push jika `main` masih tertinggal dari `origin/main`.
 
+### Update `changelog` Saja Setelah Rilis Terbit (Tanpa Trigger Action)
+Jika rilis sudah sukses di GitHub Actions dan hanya ingin memperbarui teks `"changelog"` untuk pop-up update in-app:
+```powershell
+# 1. WAJIB pull dulu agar app_version & engine_dll_sha256 hasil CI tidak tertimpa!
+git pull --rebase origin main
+
+# 2. Edit HANYA field "changelog" di grim/CodexBank/manifest.json
+# 3. Commit & push normal ke main (JANGAN push tag, JANGAN force-push):
+git add grim/CodexBank/manifest.json
+git commit -m "docs(manifest): update changelog vX.Y.Z [skip ci]"
+git push origin main
+```
+
 ---
 
 ## 4. Troubleshooting & Build Manual
 
+### Jika User Kena `Update failed: Engine SHA-256 verification failed`
+Error ini terjadi jika `engine_dll_sha256` di `grim/CodexBank/manifest.json` (`origin/main`) tidak cocok dengan `grimcodex_engine.dll` yang terpasang di `releases/latest/download/grimcodex-engine.zip` (misalnya karena commit bot CI tertimpa force-push atau rilis manual).
+
+Cara perbaikan cepat **tanpa perlu rebuild CI**:
+```powershell
+# 1. Ambil SHA-256 aktual dari grimcodex_engine.dll di releases/latest
+$tmpZip = Join-Path $env:TEMP "chk_engine.zip"
+$tmpDir = Join-Path $env:TEMP "chk_engine_dir"
+Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $tmpZip, $tmpDir
+Invoke-WebRequest -Uri "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip" -OutFile $tmpZip -UseBasicParsing
+Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force
+$dll = Get-ChildItem $tmpDir -Filter "grimcodex_engine.dll" -Recurse | Select-Object -First 1
+(Get-FileHash -Algorithm SHA256 -Path $dll.FullName).Hash
+Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $tmpZip, $tmpDir
+
+# 2. Pastikan "app_version" & "engine_dll_sha256" di grim/CodexBank/manifest.json sesuai dengan releases/latest
+# 3. Commit & push normal ke main (tanpa push tag):
+git add grim/CodexBank/manifest.json
+git commit -m "chore(release): sync manifest SHA-256 [skip ci]"
+git push origin main
+```
+
 ### Jika `origin/main` Tertinggal / Changelog In-App Hanya Menampilkan Nama Versi
 Jika `git push origin main` gagal karena commit bot rilis sebelumnya sementara tag sudah terlanjur di-push:
 1. Cek `engine_dll_sha256` hasil build CI terbaru di `origin/main:grim/CodexBank/manifest.json`.
-2. Gabungkan `origin/main` ke `main` lokal (`git fetch origin`, lalu merge dengan mempertahankan kode lokal & `changelog` lengkap serta `engine_dll_sha256` dari `origin/main`).
+2. Gabungkan `origin/main` ke `main` lokal (`git fetch origin`, lalu rebase/merge dengan mempertahankan kode lokal & `changelog` lengkap serta `app_version` + `engine_dll_sha256` dari `origin/main` — **jangan force-push**).
 3. Jalankan `git push origin main` (tanpa tag baru). Notifikasi update in-app akan langsung membaca `changelog` lengkap dalam beberapa detik tanpa perlu rebuild CI.
 
 ### Memicu Ulang Tag yang Sama
