@@ -34,7 +34,7 @@
   --border: #756268;
   --hairline: #33252A;
   --focus-ring: #F9B949;
-  --sunburst-stroke: rgba(249, 185, 73, 0.14);
+  --sunburst-stroke: rgba(249, 185, 73, 0.19);
   --shadow-plate: 0 18px 40px rgba(0, 0, 0, 0.55);
 }
 
@@ -359,13 +359,10 @@ img {
 }
 
 .sunburst-rays {
-  transform-origin: 600px 340px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .sunburst-rays {
-    animation: astrolabe-drift 90s linear infinite;
-  }
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: astrolabe-drift 55s linear infinite;
+  will-change: transform;
 }
 
 @keyframes astrolabe-drift {
@@ -653,15 +650,12 @@ img {
 
 .engraving-frame-link {
   display: block;
-  border: 1px solid var(--border);
-  background-color: #0A0809;
-  padding: 6px;
-  border-radius: var(--radius-sharp);
-  transition: border-color 180ms var(--ease-out), transform 180ms var(--ease-out);
+  overflow: hidden;
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
 }
 
 .engraving-frame-link:hover {
-  border-color: var(--gold);
+  opacity: 0.92;
   transform: translateY(-2px);
 }
 
@@ -1755,7 +1749,7 @@ img {
     scroll-behavior: auto;
   }
 
-  *,
+  *:not(.sunburst-rays),
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
