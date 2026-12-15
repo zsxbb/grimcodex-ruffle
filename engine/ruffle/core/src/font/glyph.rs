@@ -235,12 +235,16 @@ impl Glyph {
                 GlyphShape::Swf(glyph) => {
                     let transform = context.transform_stack.transform();
                     let scale = crate::tessellation_cache::Measure::of(&transform.matrix);
-                    let handle = glyph.borrow_mut().scaled_handle(context.renderer, scale);
+                    let handle = ruffle_render::tessellator::with_glyph_tessellation(|| {
+                        glyph.borrow_mut().scaled_handle(context.renderer, scale)
+                    });
                     context.commands.render_shape(handle, transform);
                     return;
                 }
                 GlyphShape::Drawing(drawing) => {
-                    drawing.render(context);
+                    ruffle_render::tessellator::with_glyph_tessellation(|| {
+                        drawing.render(context);
+                    });
                     return;
                 }
                 _ => {}

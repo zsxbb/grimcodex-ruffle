@@ -42,7 +42,7 @@ namespace Grimoire.UI
             this.Name = "BypassMapForm";
             this.ShowIcon = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            this.Text = "Bypass Map";
+            this.Text = "Bypass Story";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.BypassMapForm_FormClosing);
             this.ResumeLayout(false);
         }

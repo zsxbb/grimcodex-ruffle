@@ -56,7 +56,22 @@ namespace Grimoire.UI
         private static readonly object _fontLock = new object();
         private static readonly ConditionalWeakTable<Control, CodexControlHook> _attachedHooks = new ConditionalWeakTable<Control, CodexControlHook>();
         private static readonly ConditionalWeakTable<Control, object> _trackedContainers = new ConditionalWeakTable<Control, object>();
+        private static readonly ConditionalWeakTable<Control, object> _visualCardControls = new ConditionalWeakTable<Control, object>();
         private static readonly ConditionalWeakTable<Form, object> _dpiScaledForms = new ConditionalWeakTable<Form, object>();
+
+        public static void RegisterVisualCardControl(Control ctrl)
+        {
+            if (ctrl == null || ctrl.IsDisposed) return;
+            if (!_visualCardControls.TryGetValue(ctrl, out _))
+            {
+                _visualCardControls.Add(ctrl, new object());
+            }
+        }
+
+        public static bool IsVisualCardControl(Control ctrl)
+        {
+            return ctrl != null && _visualCardControls.TryGetValue(ctrl, out _);
+        }
 
         private sealed class DpiCacheEntry
         {
@@ -655,6 +670,10 @@ namespace Grimoire.UI
 
         public static Color GetParentSurfaceColor(Control ctrl)
         {
+            if (ctrl != null && _visualCardControls.TryGetValue(ctrl, out _))
+            {
+                return GetCardSurfaceColor();
+            }
             Control p = ctrl != null ? ctrl.Parent : null;
             while (p != null)
             {

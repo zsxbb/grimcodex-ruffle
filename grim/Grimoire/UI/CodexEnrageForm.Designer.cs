@@ -32,11 +32,12 @@ namespace Grimoire.UI
             // 
             // chkEnableLoopEnrage
             // 
-            this.chkEnableLoopEnrage.AutoSize = true;
-            this.chkEnableLoopEnrage.Location = new System.Drawing.Point(12, 10);
+            this.chkEnableLoopEnrage.AutoSize = false;
+            this.chkEnableLoopEnrage.Location = new System.Drawing.Point(12, 8);
             this.chkEnableLoopEnrage.Name = "chkEnableLoopEnrage";
-            this.chkEnableLoopEnrage.Size = new System.Drawing.Size(180, 17);
+            this.chkEnableLoopEnrage.Size = new System.Drawing.Size(185, 20);
             this.chkEnableLoopEnrage.TabIndex = 0;
+            this.chkEnableLoopEnrage.Tag = "codex-switch";
             this.chkEnableLoopEnrage.Text = "Enable Loop Taunt";
             this.chkEnableLoopEnrage.CheckedChanged += new System.EventHandler(this.chkEnableLoopEnrage_CheckedChanged);
 

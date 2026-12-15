@@ -34,6 +34,7 @@ package {
     import flash.text.TextField;
     import flash.text.TextFieldType;
     import flash.text.TextFormat;
+    import flash.utils.ByteArray;
     import flash.utils.Dictionary;
     import flash.utils.getQualifiedClassName;
     import flash.utils.getTimer;
@@ -239,9 +240,46 @@ package {
         private var _loginGen:int = 0;
         private var _loginMapReady:Boolean = false;
         private var _loginShownUser:String = "";
+        private var _loginTypedUser:String = "";
+        private var _loginSessionBgSlot:int = -1;
         private var _loginSettleFrames:int = 0;
         private var _lastSavedOutfitSig:String = "";
         private var _lastSavedMapFile:String = "";
+
+        // --- Enhanced /who Area User List (OFrameMC userListA: Live HP + Tonic/Elixir Icons & Hover Tooltip) ---
+        private static const WHO_EXTRA_W:int = 114;
+        private static const WHO_HP_COL_X:int = 290;
+        private static const WHO_HP_COL_W:int = 44;
+        private static const WHO_POT_COL_X:int = 344;
+        private static const WHO_ICON_W:int = 17;
+        private static const WHO_ICON_H:int = 16;
+        private static const WHO_ICON_PITCH:int = 19;
+        private static const WHO_MAX_ICONS:int = 3;
+        private static const WHO_HDR_HP_NAME:String = "__grimWhoHdrHp";
+        private static const WHO_HDR_POT_NAME:String = "__grimWhoHdrPot";
+        private static const WHO_ROW_HP_NAME:String = "__grimWhoRowHp";
+        private static const WHO_ROW_POT_NAME:String = "__grimWhoRowPot";
+        private static const WHO_TONIC_SHORT_NAMES:Object = {
+            "fate": true, "sage": true, "might": true, "body": true,
+            "fortitude": true, "finesse": true, "brilliance": true, "cunning": true,
+            "insight": true, "mastery": true, "foresight": true, "karma": true,
+            "judgment": true, "brave": true, "brawn": true, "bright": true,
+            "brute": true, "chance": true, "courage": true, "fortune": true,
+            "mind": true, "power": true, "skill": true, "wise": true
+        };
+        private var _whoFrame:MovieClip = null;
+        private var _whoExpanded:Boolean = false;
+        private var _whoActiveCnt:MovieClip = null;
+        private var _whoOrig:Object = null;
+        private var _whoRowStates:Array = [];
+        private var _whoSlotData:Dictionary = new Dictionary(false);
+        private var _whoHoverSlot:Sprite = null;
+        private var _whoLastHoverTip:String = "";
+        private var _whoLastSyncFrame:int = -999;
+        private var _whoLastRoom:int = -1;
+        private var _whoLastRosterSig:String = "";
+        private var _whoDirty:Boolean = false;
+        private var _whoInUpdate:Boolean = false;
 
         public function CodexInterfaceDriver() {
             super();
@@ -395,6 +433,7 @@ package {
                             cleanupFocusHooks();
                             cleanupAllVoiceOptions();
                             cleanupAllVoiceBadges();
+                            cleanupWhoUserList();
                             disposeLoginScene();
                             removeEventListener(Event.ENTER_FRAME, onEnterFrame);
                             return;
@@ -422,6 +461,7 @@ package {
                 startStageLoop();
             }
             ensurePopupHook();
+            ensureWhoHook();
 
             // Voice live sync + overhead speaker badges (every 4 frames; O(1) when voice is off)
             if ((_frameCounter & 3) == 0) {
@@ -515,6 +555,7 @@ package {
             if (_gameRoot == null || _inPopupUpdate) return;
             tickLoginScene();
             checkOptionsPreRender();
+            tickWhoUserList();
             if (_popupDirty) {
                 updatePopupsBeforeRender();
             } else if (_invFrameList.length > 0 || _scanListFrames.length > 0) {
@@ -535,6 +576,7 @@ package {
             _inPopupUpdate = true;
             try {
                 ensurePopupHook();
+            ensureWhoHook();
 
                 var popup:DisplayObjectContainer = _hookedPopup;
                 var popupChildren:int = (popup != null) ? popup.numChildren : 0;
@@ -5158,6 +5200,7 @@ package {
             tickLoginScene();
             // 1. Pre-render Inventory / Preview / Consumable / Options Codex tab updates (0-frame seamless, O(1) when closed)
             checkOptionsPreRender();
+            tickWhoUserList();
             updatePopupsBeforeRender();
 
             // 2. Fast path for Focus aura icons: do nothing on steady-state frames unless an aura child was added
@@ -9392,10 +9435,16 @@ package {
                         }
                     }
                     maps.push(mapFile);
-                    while (maps.length > 5) {
+                    while (maps.length > 2) {
                         maps.shift();
                     }
                     so.data.maps = maps;
+
+                    // Capture 1x clean in-game world.map snapshot (already scrubbed of QS/pads/spawns by AQW)
+                    var aliveState:Boolean = (myAv.dataLeaf == null || !("intState" in myAv.dataLeaf) || int(myAv.dataLeaf.intState) != 0);
+                    if (aliveState && ("map" in world) && world["map"] is DisplayObject) {
+                        captureCleanWorldMapBitmap(world["map"] as DisplayObject, mapFile, so);
+                    }
                 }
 
                 so.flush();
@@ -9440,11 +9489,16 @@ package {
                 if (_loginScene != null) {
                     disposeLoginScene();
                 }
+                _loginSessionBgSlot = -1;
+                _loginTypedUser = "";
                 if (allowSnapshot && (_frameCounter % 90) == 0) {
                     capturePlayerLoginSnapshot();
                 }
                 return;
             }
+
+            // Replace bottom Login pill links with "Right-click to open CodexRuffle Settings"
+            applyLoginBottomHint(mcLogin);
 
             var mcTitle:DisplayObjectContainer = null;
             try {
@@ -9483,20 +9537,97 @@ package {
             }
         }
 
+        private function applyLoginBottomHint(mcLogin:DisplayObjectContainer):void {
+            if (mcLogin == null) return;
+            try {
+                var fp:DisplayObject = ("mcForgotPassword" in mcLogin) ? (mcLogin["mcForgotPassword"] as DisplayObject) : null;
+                var existing:TextField = mcLogin.getChildByName("__grimCodexLoginHint") as TextField;
+                if (fp == null) {
+                    if (existing != null) existing.visible = false;
+                    return;
+                }
+
+                if (existing == null) {
+                    var b:Rectangle = fp.getBounds(mcLogin);
+                    var hintY:Number = (b != null && b.height > 4) ? (b.y + (b.height - 20) * 0.5 + 4) : 529;
+                    var tf:TextField = new TextField();
+                    tf.name = "__grimCodexLoginHint";
+                    tf.selectable = false;
+                    tf.mouseEnabled = false;
+                    tf.multiline = false;
+                    tf.wordWrap = false;
+                    tf.width = 400;
+                    tf.height = 20;
+                    tf.x = 280;
+                    tf.y = hintY;
+                    var fmt:TextFormat = new TextFormat("Arial", 11.5, 0x39FF14, true, false, false, null, null, "center");
+                    tf.defaultTextFormat = fmt;
+                    tf.text = "Right-click to open CodexRuffle Settings";
+                    mcLogin.addChild(tf);
+                } else {
+                    existing.visible = true;
+                }
+            } catch (eHint:*) {}
+        }
+
+        private function readActiveGameLoginUsername():String {
+            try {
+                var dom:ApplicationDomain = null;
+                if (_gameRoot is DisplayObject && DisplayObject(_gameRoot).loaderInfo != null) {
+                    dom = DisplayObject(_gameRoot).loaderInfo.applicationDomain;
+                }
+                if (dom == null) dom = ApplicationDomain.currentDomain;
+                while (dom != null) {
+                    if (dom.hasDefinition("Game")) {
+                        var gameCls:Class = dom.getDefinition("Game") as Class;
+                        if (gameCls != null) {
+                            if ("loginInfo" in gameCls && gameCls["loginInfo"] != null && gameCls["loginInfo"].strUsername != null) {
+                                var li:String = String(gameCls["loginInfo"].strUsername).replace(/^\s+|\s+$/g, "").toLowerCase();
+                                if (li.length > 0 && li != "null" && li != "undefined") return li;
+                            }
+                            if ("objLogin" in gameCls && gameCls["objLogin"] != null && gameCls["objLogin"].unm != null) {
+                                var un:String = String(gameCls["objLogin"].unm).replace(/^\s+|\s+$/g, "").toLowerCase();
+                                if (un.length > 0 && un != "null" && un != "undefined") return un;
+                            }
+                        }
+                        break;
+                    }
+                    dom = dom.parentDomain;
+                }
+            } catch (e:*) {}
+            return "";
+        }
+
         private function resolveLoginTargetUser(mcLogin:DisplayObjectContainer):String {
             var typed:String = "";
             try {
                 if (mcLogin != null && ("ni" in mcLogin) && mcLogin["ni"] is TextField) {
                     typed = String(TextField(mcLogin["ni"]).text || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+                    if (typed.length > 0) {
+                        _loginTypedUser = typed;
+                    }
                 }
             } catch (e:*) {}
 
             var so:SharedObject = getLoginSceneStore();
             if (so == null || so.data == null || so.data.outfits == null) return "";
 
+            // 1. Live typed username on Login screen
             if (typed.length > 0 && so.data.outfits[typed] != null) {
                 return typed;
             }
+            // 2. Consistent username on Select a Server screen (where mcLogin.ni no longer exists)
+            if (typed.length == 0) {
+                if (_loginTypedUser.length > 0 && so.data.outfits[_loginTypedUser] != null) {
+                    return _loginTypedUser;
+                }
+                var activeLoginU:String = readActiveGameLoginUsername();
+                if (activeLoginU.length > 0 && so.data.outfits[activeLoginU] != null) {
+                    _loginTypedUser = activeLoginU;
+                    return activeLoginU;
+                }
+            }
+            // 3. Fallback to last logged-in user
             var lastU:String = (so.data.lastUser != null) ? String(so.data.lastUser) : "";
             if (lastU.length > 0 && so.data.outfits[lastU] != null) {
                 return lastU;
@@ -9513,8 +9644,8 @@ package {
                 if (so.data.lastLoginMap != null) lastPicked = String(so.data.lastLoginMap).toLowerCase();
                 if (so.data.maps is Array) {
                     var savedMaps:Array = so.data.maps as Array;
-                    if (savedMaps.length > 5) {
-                        savedMaps = savedMaps.slice(savedMaps.length - 5);
+                    if (savedMaps.length > 2) {
+                        savedMaps = savedMaps.slice(savedMaps.length - 2);
                         so.data.maps = savedMaps;
                     }
                     for (var i:int = 0; i < savedMaps.length; i++) {
@@ -9605,15 +9736,153 @@ package {
                 mcTitle.addEventListener(Event.ADDED, onLoginTitleChildAdded, false, 0, false);
             } catch (eAddL:*) {}
 
-            // Load random in-game map SWF into isolated ApplicationDomain (zero leak on dispose)
-            var mapFile:String = pickRandomLoginMap();
-            loadLoginMapSwf(mapFile, gen, false);
+            // Fast path (<10ms, zero network wait, zero black delay): restore cached 100% map BitmapData from local disk
+            if (!tryLoadCachedLoginMapBitmap()) {
+                // Fallback for first-time run before any in-game map snapshot exists
+                var mapFile:String = pickRandomLoginMap();
+                loadLoginMapSwf(mapFile, gen, false);
+            }
 
             // Spawn user's last saved character outfit proportionally on the left showcase area
             var targetUser:String = resolveLoginTargetUser(mcLogin);
             if (targetUser.length > 0) {
                 spawnLoginCharacter(targetUser);
             }
+        }
+
+        private function saveLoginMapBitmapToSlot(mapFile:String, snap:BitmapData, soMeta:SharedObject):void {
+            if (snap == null || soMeta == null || soMeta.data == null) return;
+            try {
+                var slots:Array = (soMeta.data.bgSlots is Array) ? (soMeta.data.bgSlots as Array) : ["", ""];
+                while (slots.length < 2) slots.push("");
+                if (slots.length > 2) slots = slots.slice(0, 2);
+
+                var low:String = mapFile.toLowerCase();
+                var targetSlot:int = -1;
+                for (var i:int = 0; i < 2; i++) {
+                    if (String(slots[i] || "").toLowerCase() == low) {
+                        targetSlot = i;
+                        break;
+                    }
+                }
+                if (targetSlot < 0) {
+                    var lastWrite:int = ("bgLastWriteSlot" in soMeta.data) ? int(soMeta.data.bgLastWriteSlot) : -1;
+                    targetSlot = (lastWrite == 0) ? 1 : 0;
+                }
+
+                var ba:ByteArray = snap.getPixels(new Rectangle(0, 0, 960, 550));
+                ba.compress();
+
+                var soBg:SharedObject = SharedObject.getLocal("grimcodex_login_bg_" + targetSlot);
+                if (soBg != null && soBg.data != null) {
+                    soBg.data.map = mapFile;
+                    soBg.data.w = 960;
+                    soBg.data.h = 550;
+                    soBg.data.px = ba;
+                    soBg.flush();
+                }
+
+                slots[targetSlot] = mapFile;
+                soMeta.data.bgSlots = slots;
+                soMeta.data.bgLastWriteSlot = targetSlot;
+            } catch (eSave:*) {}
+        }
+
+        private function captureCleanWorldMapBitmap(mapDisp:DisplayObject, mapFile:String, soMeta:SharedObject):void {
+            if (mapDisp == null || soMeta == null || soMeta.data == null) return;
+            try {
+                // Skip if this map is already cached in one of the 2 slots (0 ms in-game cost on revisit)
+                if (soMeta.data.bgSlots is Array) {
+                    var existing:Array = soMeta.data.bgSlots as Array;
+                    var low:String = mapFile.toLowerCase();
+                    for (var i:int = 0; i < existing.length && i < 2; i++) {
+                        if (String(existing[i] || "").toLowerCase() == low) {
+                            var chkSo:SharedObject = SharedObject.getLocal("grimcodex_login_bg_" + i);
+                            if (chkSo != null && chkSo.data != null && chkSo.data.px is ByteArray && ByteArray(chkSo.data.px).length > 1000) {
+                                return;
+                            }
+                        }
+                    }
+                }
+                if (mapDisp.width < 200 || mapDisp.height < 150) return;
+
+                // Render clean 1.30x zoomed-in snapshot without mutating live world.map
+                var mtx:Matrix = new Matrix();
+                var z:Number = 1.30;
+                mtx.scale(z, z);
+                mtx.translate(480 - (480 * z), 275 - (275 * z));
+
+                var snap:BitmapData = new BitmapData(960, 550, false, 0x000000);
+                snap.draw(mapDisp, mtx, null, null, new Rectangle(0, 0, 960, 550), true);
+                saveLoginMapBitmapToSlot(mapFile, snap, soMeta);
+                snap.dispose();
+            } catch (eCap:*) {}
+        }
+
+        private function tryLoadCachedLoginMapBitmap():Boolean {
+            if (_loginMapHolder == null) return false;
+            try {
+                var soMeta:SharedObject = getLoginSceneStore();
+                if (soMeta == null || soMeta.data == null) return false;
+
+                var avail:Array = [];
+                for (var s:int = 0; s < 2; s++) {
+                    var soBg:SharedObject = SharedObject.getLocal("grimcodex_login_bg_" + s);
+                    if (soBg != null && soBg.data != null && soBg.data.px is ByteArray && ByteArray(soBg.data.px).length > 1000) {
+                        avail.push(s);
+                    }
+                }
+                if (avail.length == 0) return false;
+
+                var lastSlot:int = ("lastBgSlot" in soMeta.data) ? int(soMeta.data.lastBgSlot) : -1;
+                var chosenSlot:int = int(avail[0]);
+                if (_loginSessionBgSlot >= 0 && avail.indexOf(_loginSessionBgSlot) >= 0) {
+                    // Keep the exact same map when moving from Login -> Select a Server
+                    chosenSlot = _loginSessionBgSlot;
+                } else if (avail.length > 1) {
+                    chosenSlot = (lastSlot == int(avail[0])) ? int(avail[1]) : int(avail[0]);
+                }
+                _loginSessionBgSlot = chosenSlot;
+
+                var pickSo:SharedObject = SharedObject.getLocal("grimcodex_login_bg_" + chosenSlot);
+                if (pickSo == null || pickSo.data == null || !(pickSo.data.px is ByteArray)) return false;
+
+                var srcBa:ByteArray = pickSo.data.px as ByteArray;
+                var raw:ByteArray = new ByteArray();
+                srcBa.position = 0;
+                raw.writeBytes(srcBa, 0, srcBa.length);
+                raw.position = 0;
+                raw.uncompress();
+                raw.position = 0;
+
+                if (raw.length != 960 * 550 * 4) {
+                    raw.clear();
+                    return false;
+                }
+
+                disposeLoginMapBitmap();
+                var snap:BitmapData = new BitmapData(960, 550, false, 0x000000);
+                snap.setPixels(new Rectangle(0, 0, 960, 550), raw);
+                raw.clear();
+
+                var bmp:Bitmap = new Bitmap(snap, "auto", true);
+                while (_loginMapHolder.numChildren > 0) {
+                    _loginMapHolder.removeChildAt(0);
+                }
+                _loginMapHolder.addChild(bmp);
+                _loginMapBitmapData = snap;
+                _loginMapReady = true;
+
+                try {
+                    soMeta.data.lastBgSlot = chosenSlot;
+                    soMeta.flush();
+                } catch (eFl:*) {}
+                try { if (_store != null) _store["__grimCodexLoginMapReady"] = true; } catch (eMR:*) {}
+                suppressDefaultLoginChildren(_loginTitleHost);
+                try { if (_loginTitleHost != null) _loginTitleHost.alpha = 1.0; } catch (eAl:*) {}
+                return true;
+            } catch (eLoad:*) {}
+            return false;
         }
 
         private function loadLoginMapSwf(mapFile:String, gen:int, isFallback:Boolean):void {
@@ -9676,6 +9945,13 @@ package {
                                 _loginMapHolder.addChild(bmp);
                                 _loginMapBitmapData = snap;
                                 cleanupLoginMapLoader();
+                                try {
+                                    var soF:SharedObject = getLoginSceneStore();
+                                    if (soF != null) {
+                                        saveLoginMapBitmapToSlot(mapFile, snap, soF);
+                                        soF.flush();
+                                    }
+                                } catch (eSc:*) {}
                             } catch (eBake:*) {}
 
                             _loginMapReady = true;
@@ -9721,11 +9997,16 @@ package {
                         continue;
                     }
                     var nm:String = (ch.name != null) ? ch.name.toLowerCase() : "";
-                    if (nm == "mcshadow" || nm == "shadow" || nm.indexOf("pad") >= 0 || nm.indexOf("spawn") >= 0
-                        || nm.indexOf("arrow") >= 0 || nm.indexOf("monster") >= 0 || nm.indexOf("npc") >= 0
-                        || nm.indexOf("collision") >= 0 || nm == "bounds" || nm.indexOf("hitbox") >= 0
-                        || nm.indexOf("quest") >= 0 || nm.indexOf("shop") >= 0 || nm.indexOf("btn") >= 0
-                        || nm.indexOf("sign") >= 0 || nm.indexOf("trigger") >= 0) {
+                    if (nm == "mcshadow" || nm == "shadow" || nm == "qs" || nm.indexOf("qs") == 0
+                        || nm == "left" || nm == "right" || nm == "center" || nm == "top" || nm == "bottom"
+                        || nm == "bounds" || nm == "enter" || nm == "cell" || nm == "wall" || nm == "solid"
+                        || (nm.length <= 3 && nm.charAt(0) == "m" && !isNaN(Number(nm.substr(1))))
+                        || nm.indexOf("pad") >= 0 || nm.indexOf("spawn") >= 0 || nm.indexOf("arrow") >= 0
+                        || nm.indexOf("monster") >= 0 || nm.indexOf("npc") >= 0 || nm.indexOf("collision") >= 0
+                        || nm.indexOf("hitbox") >= 0 || nm.indexOf("quest") >= 0 || nm.indexOf("shop") >= 0
+                        || nm.indexOf("btn") >= 0 || nm.indexOf("sign") >= 0 || nm.indexOf("trigger") >= 0
+                        || nm.indexOf("event") >= 0 || nm.indexOf("warp") >= 0 || nm.indexOf("zone") >= 0
+                        || nm.indexOf("block") >= 0 || nm.indexOf("door") >= 0) {
                         ch.visible = false;
                         continue;
                     }
@@ -9961,7 +10242,7 @@ package {
                 avMC.pAV = fakeAv;
                 fakeAv.pMC = avMC;
                 avMC.strGender = gender;
-                avMC.x = 152;
+                avMC.x = 142;
                 avMC.y = 610;
                 avMC.scaleX = 3.75;
                 avMC.scaleY = 3.75;
@@ -10140,6 +10421,1215 @@ package {
             }
             _loginMapReady = false;
             try { if (_store != null) _store["__grimCodexLoginMapReady"] = false; } catch (eF2:*) {}
+        }
+
+        // =========================================================================
+        // FEATURE: Enhanced /who Area User List (OFrameMC userListA)
+        // Adds Live HP + Active Potion (Tonic/Elixir) Icons with Hover Tooltips.
+        // Zero-leak: all listeners & strong maps detached on close/type-switch.
+        // =========================================================================
+
+        private function ensureWhoHook():void {
+            if (_gameRoot == null) return;
+            try {
+                var ui:Object = _gameRoot.ui;
+                var oframe:MovieClip = null;
+                if (ui != null) {
+                    if ("mcOFrame" in ui) oframe = ui["mcOFrame"] as MovieClip;
+                    if (oframe == null && ui is DisplayObjectContainer) {
+                        oframe = DisplayObjectContainer(ui).getChildByName("mcOFrame") as MovieClip;
+                    }
+                }
+                if (oframe == _whoFrame) return;
+                cleanupWhoUserList();
+                if (oframe != null) {
+                    _whoFrame = oframe;
+                    oframe.addEventListener(Event.ADDED, onWhoFrameMutated, false, 0, false);
+                    oframe.addEventListener(Event.REMOVED, onWhoFrameMutated, false, 0, false);
+                    _whoDirty = true;
+                }
+            } catch (e:*) {}
+        }
+
+        private function onWhoFrameMutated(e:Event):void {
+            if (_whoInUpdate) return;
+            var tgt:DisplayObject = e.target as DisplayObject;
+            if (tgt != null) {
+                var nm:String = tgt.name;
+                if (nm != null && nm.indexOf("__grimWho") == 0) return;
+            }
+            _whoDirty = true;
+            try {
+                var stg:Stage = getActiveStage();
+                if (stg != null) stg.invalidate();
+            } catch (eInv:*) {}
+        }
+
+        private function cleanupWhoUserList():void {
+            restoreWhoFrame();
+            if (_whoFrame != null) {
+                try {
+                    _whoFrame.removeEventListener(Event.ADDED, onWhoFrameMutated);
+                    _whoFrame.removeEventListener(Event.REMOVED, onWhoFrameMutated);
+                } catch (e:*) {}
+                _whoFrame = null;
+            }
+            _whoOrig = null;
+            _whoDirty = false;
+        }
+
+        private function tickWhoUserList():void {
+            if (_whoInUpdate || _gameRoot == null) return;
+            var oframe:MovieClip = _whoFrame;
+            if (oframe == null) {
+                try {
+                    var ui:Object = _gameRoot.ui;
+                    if (ui != null) {
+                        if ("mcOFrame" in ui) oframe = ui["mcOFrame"] as MovieClip;
+                        if (oframe == null && ui is DisplayObjectContainer) {
+                            oframe = DisplayObjectContainer(ui).getChildByName("mcOFrame") as MovieClip;
+                        }
+                    }
+                } catch (e0:*) { oframe = null; }
+                if (oframe == null) return;
+                ensureWhoHook();
+            }
+
+            // O(1) fast-path when OFrameMC is closed (Init) or showing Friends/Guild/Ignore.
+            // Note: OFrameMC places `bg` on Frame 5 ("Open") and adds `cnt` on Frame 6 (update()).
+            // Expanding immediately on Frame 5 (when `fData.typ == "userListA"` and `bg != null`)
+            // eliminates the 1-frame narrow flash before `cnt` arrives, and keeping expansion until
+            // `bg` detaches on Frame 1 ("Init") eliminates the 1-frame snap on close.
+            var isAreaWho:Boolean = false;
+            var hasOtherTyp:Boolean = false;
+            var hasBg:Boolean = false;
+            var cnt:MovieClip = null;
+            try {
+                if (oframe.visible && oframe.stage != null) {
+                    var bgObj:DisplayObject = ("bg" in oframe) ? (oframe["bg"] as DisplayObject) : oframe.getChildByName("bg");
+                    hasBg = (bgObj != null);
+                    var fd:Object = ("fData" in oframe) ? oframe["fData"] : null;
+                    var typStr:String = (fd != null && fd.typ != null) ? String(fd.typ) : "";
+                    if (typStr == "userListA" && hasBg) {
+                        isAreaWho = true;
+                        cnt = oframe.getChildByName("cnt") as MovieClip;
+                    } else if (typStr.length > 0 && typStr != "userListA") {
+                        hasOtherTyp = true;
+                    }
+                }
+            } catch (eChk:*) {
+                isAreaWho = false;
+                hasOtherTyp = false;
+                hasBg = false;
+                cnt = null;
+            }
+
+            if (!isAreaWho) {
+                if (_whoExpanded || _whoActiveCnt != null || _whoRowStates.length > 0) {
+                    if (hasBg && !hasOtherTyp && _whoExpanded) {
+                        // Closing fade-out frames (15..20): release rows/tooltips immediately, keep frame wide until Init
+                        if (_whoRowStates.length > 0 || _whoActiveCnt != null) {
+                            disposeWhoRowStates();
+                            _whoActiveCnt = null;
+                        }
+                        _whoInUpdate = true;
+                        try { applyWhoFrameExpansion(oframe); } catch (eCl:*) {} finally { _whoInUpdate = false; }
+                    } else {
+                        restoreWhoFrame();
+                    }
+                }
+                _whoDirty = false;
+                return;
+            }
+
+            _whoInUpdate = true;
+            try {
+                // Frame 5 ("Open"): `bg` is on stage, `cnt` arrives on Frame 6 -> expand frame immediately (0-frame seamless!)
+                if (cnt == null) {
+                    captureWhoOriginalsIfNeeded(oframe);
+                    applyWhoFrameExpansion(oframe);
+                    _whoDirty = false;
+                    return;
+                }
+                if (cnt != _whoActiveCnt) {
+                    disposeWhoRowStates();
+                    _whoActiveCnt = cnt;
+                    captureWhoOriginalsIfNeeded(oframe);
+                    applyWhoFrameExpansion(oframe);
+                    decorateWhoListContent(oframe, cnt);
+                    captureWhoRosterBaseline();
+                    syncWhoRowsLive(true);
+                    _whoLastSyncFrame = _frameCounter;
+                    _whoDirty = false;
+                } else {
+                    // During Open -> Idle timeline frames (6..10), re-assert expanded frame geometry if needed
+                    if (_whoDirty || (_frameCounter - _whoLastSyncFrame) >= 8) {
+                        if (checkWhoRosterChanged(oframe)) {
+                            // oframe.update() replaced `cnt`; decorate immediately in the same frame (0-frame seamless)
+                            var newCnt:MovieClip = oframe.getChildByName("cnt") as MovieClip;
+                            if (newCnt != null && newCnt != _whoActiveCnt) {
+                                disposeWhoRowStates();
+                                _whoActiveCnt = newCnt;
+                                applyWhoFrameExpansion(oframe);
+                                decorateWhoListContent(oframe, newCnt);
+                                syncWhoRowsLive(true);
+                            }
+                        } else {
+                            applyWhoFrameExpansion(oframe);
+                            repositionWhoListX(oframe, cnt);
+                            syncWhoRowsLive(false);
+                        }
+                        _whoLastSyncFrame = _frameCounter;
+                        _whoDirty = false;
+                    }
+                }
+            } catch (eUpd:*) {} finally {
+                _whoInUpdate = false;
+            }
+        }
+
+        private function captureWhoOriginalsIfNeeded(oframe:MovieClip):void {
+            if (_whoExpanded && _whoOrig != null) return;
+            var orig:Object = {
+                frameX: oframe.x,
+                outerMaskW: NaN,
+                bgInnerX: NaN,
+                bgInnerW: NaN,
+                bgScaleX: 1.0,
+                rightX: {}
+            };
+            try {
+                var cm:DisplayObject = ("cntMask" in oframe) ? (oframe["cntMask"] as DisplayObject) : null;
+                if (cm != null) orig.outerMaskW = cm.width;
+            } catch (eM:*) {}
+            try {
+                var bg:DisplayObjectContainer = ("bg" in oframe) ? (oframe["bg"] as DisplayObjectContainer) : null;
+                if (bg != null) {
+                    orig.bgScaleX = (Math.abs(bg.scaleX) > 0.01) ? Math.abs(bg.scaleX) : 1.0;
+                    var bgInner:DisplayObject = ("bg" in bg) ? (bg["bg"] as DisplayObject) : bg.getChildByName("bg");
+                    if (bgInner != null) {
+                        orig.bgInnerX = bgInner.x;
+                        orig.bgInnerW = bgInner.width;
+                    }
+                    var rightNames:Array = ["tr1", "tr2", "tr3", "br1", "btnClose", "fx"];
+                    for (var i:int = 0; i < rightNames.length; i++) {
+                        var rn:String = String(rightNames[i]);
+                        var ch:DisplayObject = (rn in bg) ? (bg[rn] as DisplayObject) : bg.getChildByName(rn);
+                        if (ch != null) {
+                            orig.rightX[rn] = ch.x;
+                        }
+                    }
+                }
+            } catch (eBg:*) {}
+            _whoOrig = orig;
+        }
+
+        private function applyWhoFrameExpansion(oframe:MovieClip):void {
+            if (oframe == null || _whoOrig == null) return;
+            var orig:Object = _whoOrig;
+            var extraW:Number = WHO_EXTRA_W;
+            var bgScaleX:Number = Number(orig.bgScaleX);
+            if (!(bgScaleX > 0.01)) bgScaleX = 1.0;
+            var extraBgLocal:Number = extraW / bgScaleX;
+
+            try {
+                var targetFrameX:Number = Math.round(Number(orig.frameX) - extraW * 0.5);
+                if (Math.abs(oframe.x - targetFrameX) > 0.5) {
+                    oframe.x = targetFrameX;
+                }
+            } catch (eX:*) {}
+
+            try {
+                var cm:DisplayObject = ("cntMask" in oframe) ? (oframe["cntMask"] as DisplayObject) : null;
+                if (cm != null && !isNaN(orig.outerMaskW)) {
+                    var targetMaskW:Number = Number(orig.outerMaskW) + extraW;
+                    if (Math.abs(cm.width - targetMaskW) > 0.5) {
+                        cm.width = targetMaskW;
+                    }
+                }
+            } catch (eM:*) {}
+
+            try {
+                var bg:DisplayObjectContainer = ("bg" in oframe) ? (oframe["bg"] as DisplayObjectContainer) : null;
+                if (bg != null) {
+                    var bgInner:DisplayObject = ("bg" in bg) ? (bg["bg"] as DisplayObject) : bg.getChildByName("bg");
+                    if (bgInner != null && !isNaN(orig.bgInnerW)) {
+                        var targetBgW:Number = Number(orig.bgInnerW) + extraBgLocal;
+                        var targetBgX:Number = Number(orig.bgInnerX) + extraBgLocal * 0.5;
+                        if (Math.abs(bgInner.width - targetBgW) > 0.5) bgInner.width = targetBgW;
+                        if (Math.abs(bgInner.x - targetBgX) > 0.5) bgInner.x = targetBgX;
+                    }
+                    var rightX:Object = orig.rightX;
+                    for (var rn:String in rightX) {
+                        var ch:DisplayObject = (rn in bg) ? (bg[rn] as DisplayObject) : bg.getChildByName(rn);
+                        if (ch != null) {
+                            var targetChX:Number = Number(rightX[rn]) + extraBgLocal;
+                            if (Math.abs(ch.x - targetChX) > 0.5) ch.x = targetChX;
+                        }
+                    }
+                }
+            } catch (eBg:*) {}
+
+            _whoExpanded = true;
+        }
+
+        private function restoreWhoFrame():void {
+            disposeWhoRowStates();
+            if (_whoActiveCnt != null) {
+                try {
+                    var h1:DisplayObject = _whoActiveCnt.getChildByName(WHO_HDR_HP_NAME);
+                    if (h1 != null && h1.parent == _whoActiveCnt) _whoActiveCnt.removeChild(h1);
+                    var h2:DisplayObject = _whoActiveCnt.getChildByName(WHO_HDR_POT_NAME);
+                    if (h2 != null && h2.parent == _whoActiveCnt) _whoActiveCnt.removeChild(h2);
+                } catch (eRm:*) {}
+                _whoActiveCnt = null;
+            }
+            if (!_whoExpanded || _whoFrame == null || _whoOrig == null) {
+                _whoExpanded = false;
+                return;
+            }
+            var oframe:MovieClip = _whoFrame;
+            var orig:Object = _whoOrig;
+            try { oframe.x = Number(orig.frameX); } catch (eX:*) {}
+            try {
+                var cm:DisplayObject = ("cntMask" in oframe) ? (oframe["cntMask"] as DisplayObject) : null;
+                if (cm != null && !isNaN(orig.outerMaskW)) cm.width = Number(orig.outerMaskW);
+            } catch (eM:*) {}
+            try {
+                var bg:DisplayObjectContainer = ("bg" in oframe) ? (oframe["bg"] as DisplayObjectContainer) : null;
+                if (bg != null) {
+                    var bgInner:DisplayObject = ("bg" in bg) ? (bg["bg"] as DisplayObject) : bg.getChildByName("bg");
+                    if (bgInner != null && !isNaN(orig.bgInnerW)) {
+                        bgInner.width = Number(orig.bgInnerW);
+                        bgInner.x = Number(orig.bgInnerX);
+                    }
+                    var rightX:Object = orig.rightX;
+                    for (var rn:String in rightX) {
+                        var ch:DisplayObject = (rn in bg) ? (bg[rn] as DisplayObject) : bg.getChildByName(rn);
+                        if (ch != null) ch.x = Number(rightX[rn]);
+                    }
+                }
+            } catch (eBg:*) {}
+            _whoExpanded = false;
+            _whoOrig = null;
+            _whoLastRoom = -1;
+            _whoLastRosterSig = "";
+        }
+
+        private function repositionWhoListX(oframe:MovieClip, cnt:MovieClip):void {
+            if (oframe == null || cnt == null) return;
+            try {
+                var bg:DisplayObject = ("bg" in oframe) ? (oframe["bg"] as DisplayObject) : null;
+                var maskObj:DisplayObject = ("cntMask" in cnt) ? (cnt["cntMask"] as DisplayObject) : null;
+                var scrObj:DisplayObject = ("scr" in cnt) ? (cnt["scr"] as DisplayObject) : null;
+                if (bg != null && maskObj != null) {
+                    var contentW:Number = maskObj.width + ((scrObj != null && scrObj.visible) ? (scrObj.width + 6) : 0);
+                    var targetX:int = int(bg.x + bg.width * 0.5 - contentW * 0.5);
+                    if (Math.abs(cnt.x - targetX) > 1) {
+                        cnt.x = targetX;
+                    }
+                }
+            } catch (ePos:*) {}
+        }
+
+        private function decorateWhoListContent(oframe:MovieClip, cnt:MovieClip):void {
+            if (cnt == null) return;
+            var extraW:Number = WHO_EXTRA_W;
+
+            // 1. Widen mcUListA header bar (depth 1 child at x~0, y~1.1)
+            try {
+                if (cnt.numChildren > 0) {
+                    var hdrBar:DisplayObject = cnt.getChildAt(0);
+                    if (hdrBar != null && hdrBar.y < 10 && hdrBar.width > 150 && hdrBar.width < 340) {
+                        hdrBar.width = hdrBar.width + extraW;
+                    }
+                }
+            } catch (eHb:*) {}
+
+            // 2. Widen mcUListA.cntMask and shift scrollbar right
+            try {
+                var listMask:DisplayObject = ("cntMask" in cnt) ? (cnt["cntMask"] as DisplayObject) : null;
+                if (listMask != null && listMask.width < 340) {
+                    listMask.width = listMask.width + extraW;
+                }
+            } catch (eLm:*) {}
+
+            try {
+                var scr:DisplayObject = ("scr" in cnt) ? (cnt["scr"] as DisplayObject) : null;
+                if (scr != null && scr.x < 360) {
+                    scr.x = scr.x + extraW;
+                }
+            } catch (eSc:*) {}
+
+            // 3. Add "HP" (red) and "Potion" (gold) column headers matching native strMeta size/baseline
+            // Use device Arial Bold (`embedFonts = false`) so no glyph subset can ever hide characters.
+            var strMetaTf:TextField = ("strMeta" in cnt) ? (cnt["strMeta"] as TextField) : null;
+            var hdrSize:Object = 12;
+            if (strMetaTf != null) {
+                try {
+                    var metaFmt:TextFormat = strMetaTf.getTextFormat();
+                    if (metaFmt != null && metaFmt.size != null) hdrSize = metaFmt.size;
+                } catch (eFmt:*) {}
+            }
+
+            if (cnt.getChildByName(WHO_HDR_HP_NAME) == null) {
+                var hdrHp:TextField = new TextField();
+                hdrHp.name = WHO_HDR_HP_NAME;
+                hdrHp.selectable = false;
+                hdrHp.mouseEnabled = false;
+                hdrHp.embedFonts = false;
+                var hpFmt:TextFormat = new TextFormat("Arial", hdrSize, 0x0099FF, true);
+                hpFmt.align = "right";
+                hdrHp.defaultTextFormat = hpFmt;
+                hdrHp.text = "HP";
+                hdrHp.x = WHO_HP_COL_X;
+                hdrHp.y = (strMetaTf != null) ? strMetaTf.y : 2;
+                hdrHp.width = WHO_HP_COL_W;
+                hdrHp.height = 18;
+                cnt.addChild(hdrHp);
+            }
+
+            if (cnt.getChildByName(WHO_HDR_POT_NAME) == null) {
+                var hdrPot:TextField = new TextField();
+                hdrPot.name = WHO_HDR_POT_NAME;
+                hdrPot.selectable = false;
+                hdrPot.mouseEnabled = false;
+                hdrPot.embedFonts = false;
+                var potFmt:TextFormat = new TextFormat("Arial", hdrSize, 0x0099FF, true);
+                potFmt.align = "left";
+                hdrPot.defaultTextFormat = potFmt;
+                hdrPot.text = "Potion";
+                hdrPot.x = WHO_POT_COL_X;
+                hdrPot.y = (strMetaTf != null) ? strMetaTf.y : 2;
+                hdrPot.width = 72;
+                hdrPot.height = 18;
+                cnt.addChild(hdrPot);
+            }
+
+            repositionWhoListX(oframe, cnt);
+
+            // 4. Decorate each mcUListAItem row inside cnt.cnt
+            var rowsHolder:DisplayObjectContainer = ("cnt" in cnt) ? (cnt["cnt"] as DisplayObjectContainer) : null;
+            if (rowsHolder == null) return;
+            var nRows:int = rowsHolder.numChildren;
+            for (var i:int = 0; i < nRows; i++) {
+                var row:MovieClip = rowsHolder.getChildAt(i) as MovieClip;
+                if (row == null || !row.visible) continue;
+                var nmRow:String = row.name;
+                if (nmRow == "iproto") continue;
+                var tfName:TextField = ("txtName" in row) ? (row["txtName"] as TextField) : null;
+                if (tfName == null || tfName.text == null || tfName.text.length == 0) continue;
+
+                // Widen hit area so clicking anywhere across HP / row still opens AQW's native user menu
+                try {
+                    var hitObj:DisplayObject = ("hit" in row) ? (row["hit"] as DisplayObject) : null;
+                    if (hitObj != null && hitObj.width < 340) {
+                        hitObj.width = hitObj.width + extraW;
+                    }
+                } catch (eHit:*) {}
+
+                // Match txtLevel size/baseline using device Arial Bold so digits & "--" always render
+                var lvlTf:TextField = ("txtLevel" in row) ? (row["txtLevel"] as TextField) : tfName;
+                var rowSize:Object = 12;
+                if (lvlTf != null) {
+                    try {
+                        var lvlFmt:TextFormat = lvlTf.getTextFormat();
+                        if (lvlFmt != null && lvlFmt.size != null) rowSize = lvlFmt.size;
+                    } catch (eRF:*) {}
+                }
+
+                var hpTf:TextField = row.getChildByName(WHO_ROW_HP_NAME) as TextField;
+                if (hpTf == null) {
+                    hpTf = new TextField();
+                    hpTf.name = WHO_ROW_HP_NAME;
+                    hpTf.selectable = false;
+                    hpTf.mouseEnabled = false;
+                    hpTf.embedFonts = false;
+                    var rHpFmt:TextFormat = new TextFormat("Arial", rowSize, 0xFED23B, true);
+                    rHpFmt.align = "right";
+                    hpTf.defaultTextFormat = rHpFmt;
+                    hpTf.x = WHO_HP_COL_X - 4;
+                    hpTf.y = (lvlTf != null) ? lvlTf.y : 2;
+                    hpTf.width = WHO_HP_COL_W;
+                    hpTf.height = 18;
+                    row.addChild(hpTf);
+                }
+
+                var potBox:Sprite = row.getChildByName(WHO_ROW_POT_NAME) as Sprite;
+                if (potBox == null) {
+                    potBox = new Sprite();
+                    potBox.name = WHO_ROW_POT_NAME;
+                    potBox.x = WHO_POT_COL_X - 4;
+                    potBox.y = 2;
+                    potBox.mouseEnabled = false;
+                    potBox.mouseChildren = true;
+                    row.addChild(potBox);
+                }
+
+                var uidVal:int = ("ID" in row) ? int(row["ID"]) : 0;
+                var metaTf:TextField = ("txtMeta" in row) ? (row["txtMeta"] as TextField) : null;
+                _whoRowStates.push({
+                    row: row,
+                    name: tfName.text,
+                    nameLower: tfName.text.toLowerCase(),
+                    uid: uidVal,
+                    metaTf: metaTf,
+                    lvlTf: lvlTf,
+                    lastClassName: (metaTf != null && metaTf.text != null) ? metaTf.text : "",
+                    lastLvlText: (lvlTf != null && lvlTf.text != null) ? lvlTf.text : "",
+                    hpTf: hpTf,
+                    potBox: potBox,
+                    lastHpSig: "",
+                    lastPotSig: "",
+                    slots: []
+                });
+            }
+        }
+
+        private function disposeWhoRowStates():void {
+            if (_whoHoverSlot != null) {
+                _whoHoverSlot = null;
+                _whoLastHoverTip = "";
+                hideTooltip();
+            }
+            for (var i:int = 0; i < _whoRowStates.length; i++) {
+                var rs:Object = _whoRowStates[i];
+                clearWhoRowSlots(rs);
+                try {
+                    var hpTf:DisplayObject = rs.hpTf as DisplayObject;
+                    if (hpTf != null && hpTf.parent != null) hpTf.parent.removeChild(hpTf);
+                } catch (e1:*) {}
+                try {
+                    var potBox:DisplayObject = rs.potBox as DisplayObject;
+                    if (potBox != null && potBox.parent != null) potBox.parent.removeChild(potBox);
+                } catch (e2:*) {}
+            }
+            _whoRowStates.length = 0;
+            // Clear any remaining strong references from _whoSlotData
+            var leftover:Array = [];
+            for (var k:* in _whoSlotData) {
+                leftover.push(k);
+            }
+            for (var j:int = 0; j < leftover.length; j++) {
+                delete _whoSlotData[leftover[j]];
+            }
+        }
+
+        private function clearWhoRowSlots(rs:Object):void {
+            if (rs == null) return;
+            var slots:Array = rs.slots as Array;
+            if (slots != null) {
+                for (var i:int = 0; i < slots.length; i++) {
+                    var sl:Sprite = slots[i] as Sprite;
+                    if (sl == null) continue;
+                    if (sl == _whoHoverSlot) {
+                        _whoHoverSlot = null;
+                        _whoLastHoverTip = "";
+                        hideTooltip();
+                    }
+                    try {
+                        sl.removeEventListener(MouseEvent.ROLL_OVER, onWhoPotionOver);
+                        sl.removeEventListener(MouseEvent.ROLL_OUT, onWhoPotionOut);
+                    } catch (eRm:*) {}
+                    delete _whoSlotData[sl];
+                    stopAllMovieClipsIn(sl);
+                    try {
+                        if (sl.parent != null) sl.parent.removeChild(sl);
+                    } catch (eP:*) {}
+                }
+                slots.length = 0;
+            }
+            var potBox:Sprite = rs.potBox as Sprite;
+            if (potBox != null) {
+                while (potBox.numChildren > 0) {
+                    var ch:DisplayObject = potBox.removeChildAt(0);
+                    stopAllMovieClipsIn(ch);
+                }
+            }
+        }
+
+        private function stopAllMovieClipsIn(obj:DisplayObject):void {
+            if (obj == null) return;
+            if (obj is MovieClip) {
+                try { MovieClip(obj).stop(); } catch (e:*) {}
+            }
+            if (obj is DisplayObjectContainer) {
+                var doc:DisplayObjectContainer = obj as DisplayObjectContainer;
+                var n:int = doc.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    stopAllMovieClipsIn(doc.getChildAt(i));
+                }
+            }
+        }
+
+        private function captureWhoRosterBaseline():void {
+            _whoLastRoom = -1;
+            _whoLastRosterSig = "";
+            if (_gameRoot == null) return;
+            try {
+                var world:Object = _gameRoot.world;
+                if (world == null) return;
+                _whoLastRoom = ("curRoom" in world) ? int(world.curRoom) : -1;
+                _whoLastRosterSig = buildWhoLiveRosterSig(world, _whoLastRoom);
+            } catch (e:*) {}
+        }
+
+        private function buildWhoLiveRosterSig(world:Object, roomId:int):String {
+            var uoTree:Object = null;
+            try { uoTree = world.uoTree; } catch (e1:*) {}
+            if (uoTree == null) return roomId + "|";
+            var names:Array = [];
+            for (var k:String in uoTree) {
+                var leaf:Object = uoTree[k];
+                if (leaf == null) continue;
+                var unm:String = ("strUsername" in leaf && leaf.strUsername != null) ? String(leaf.strUsername) : k;
+                if (unm.length > 0) names.push(unm.toLowerCase());
+            }
+            if (names.length > 1) names.sort();
+            return roomId + "|" + names.join(",");
+        }
+
+        private function checkWhoRosterChanged(oframe:MovieClip):Boolean {
+            if (oframe == null || _gameRoot == null) return false;
+            var world:Object = null;
+            try { world = _gameRoot.world; } catch (eW:*) { return false; }
+            if (world == null) return false;
+
+            var curRoom:int = ("curRoom" in world) ? int(world.curRoom) : -1;
+            var uoTree:Object = null;
+            try { uoTree = world.uoTree; } catch (eU:*) {}
+            if (uoTree == null) return false;
+
+            var sig:String = buildWhoLiveRosterSig(world, curRoom);
+            if (sig == _whoLastRosterSig) return false;
+
+            // Skip rebuilding during brief map-load frame when uoTree is empty
+            var liveCount:int = 0;
+            for (var kChk:String in uoTree) {
+                if (uoTree[kChk] != null) liveCount++;
+            }
+            if (liveCount == 0) return false;
+
+            // Preserve known class/level from current fData.ul only if still in the same room
+            var prevByLower:Object = {};
+            if (curRoom == _whoLastRoom) {
+                try {
+                    var oldFd:Object = ("fData" in oframe) ? oframe["fData"] : null;
+                    if (oldFd != null && oldFd.ul != null) {
+                        for (var ok:String in oldFd.ul) {
+                            var oe:Object = oldFd.ul[ok];
+                            if (oe != null && oe.sName != null) {
+                                prevByLower[String(oe.sName).toLowerCase()] = oe;
+                            }
+                        }
+                    }
+                } catch (eOld:*) {}
+            }
+
+            var avatars:Object = null;
+            var myAv:Object = null;
+            try { avatars = world.avatars; } catch (eAv:*) {}
+            try { myAv = world.myAvatar; } catch (eMe:*) {}
+
+            var newUl:Array = [];
+            for (var key:String in uoTree) {
+                var leaf:Object = uoTree[key];
+                if (leaf == null) continue;
+                var sName:String = ("strUsername" in leaf && leaf.strUsername != null) ? String(leaf.strUsername) : key;
+                if (sName.length == 0) continue;
+                var low:String = sName.toLowerCase();
+                var entId:int = ("entID" in leaf && leaf.entID != null) ? int(leaf.entID) : 0;
+                var av:Object = resolveWhoAvatar(avatars, myAv, low, entId);
+                if (entId <= 0 && av != null && ("uid" in av)) entId = int(av.uid);
+
+                var sClass:String = "";
+                try {
+                    if (av != null && av.objData != null && ("strClassName" in av.objData) && av.objData.strClassName != null) {
+                        sClass = String(av.objData.strClassName);
+                    } else if ("strClassName" in leaf && leaf.strClassName != null) {
+                        sClass = String(leaf.strClassName);
+                    } else if (av != null && av.dataLeaf != null && ("strClassName" in av.dataLeaf) && av.dataLeaf.strClassName != null) {
+                        sClass = String(av.dataLeaf.strClassName);
+                    }
+                } catch (eC:*) {}
+                if (sClass.length == 0 && (low in prevByLower) && prevByLower[low].sClass != null) {
+                    sClass = String(prevByLower[low].sClass);
+                }
+
+                var iLvl:int = 0;
+                try {
+                    if ("intLevel" in leaf && leaf.intLevel != null) iLvl = int(leaf.intLevel);
+                    else if (av != null && av.objData != null && ("intLevel" in av.objData) && av.objData.intLevel != null) iLvl = int(av.objData.intLevel);
+                } catch (eL:*) {}
+                if (iLvl <= 0 && (low in prevByLower) && prevByLower[low].iLvl != null) {
+                    iLvl = int(prevByLower[low].iLvl);
+                }
+
+                newUl.push({
+                    ID: entId,
+                    sName: sName,
+                    sClass: sClass,
+                    iLvl: (iLvl > 0 ? iLvl : "")
+                });
+            }
+
+            if (newUl.length == 0) return false;
+            newUl.sortOn("sName", Array.CASEINSENSITIVE);
+
+            _whoLastRoom = curRoom;
+            _whoLastRosterSig = sig;
+            try {
+                var fd:Object = ("fData" in oframe) ? oframe["fData"] : null;
+                if (fd != null) {
+                    fd.ul = newUl;
+                    if ("update" in oframe) {
+                        oframe["update"]();
+                        return true;
+                    }
+                }
+            } catch (eUp:*) {}
+            return false;
+        }
+
+        private function syncWhoRowsLive(force:Boolean):void {
+            if (_whoRowStates.length == 0 || _gameRoot == null) return;
+            var world:Object = null;
+            try { world = _gameRoot.world; } catch (eW:*) { return; }
+            if (world == null) return;
+
+            // Keep consumable icon cache warm so potion icons can resolve item sFile if needed
+            refreshConsumableMapIfNeeded();
+
+            var uoTree:Object = null;
+            var avatars:Object = null;
+            var myAv:Object = null;
+            try { uoTree = world.uoTree; } catch (e1:*) {}
+            try { avatars = world.avatars; } catch (e2:*) {}
+            try { myAv = world.myAvatar; } catch (e3:*) {}
+
+            var nowTimer:int = getTimer();
+            var nowEpoch:Number = new Date().getTime();
+
+            for (var i:int = 0; i < _whoRowStates.length; i++) {
+                var rs:Object = _whoRowStates[i];
+                var nameLower:String = String(rs.nameLower);
+                var uid:int = int(rs.uid);
+
+                var uoLeaf:Object = (uoTree != null && nameLower in uoTree) ? uoTree[nameLower] : null;
+                var av:Object = resolveWhoAvatar(avatars, myAv, nameLower, uid);
+                if (uoLeaf == null && av != null && av.dataLeaf != null) {
+                    uoLeaf = av.dataLeaf;
+                }
+
+                // 0. Adaptive live Class detection (updates row.txtMeta when player switches class while /who is open)
+                var liveClass:String = "";
+                try {
+                    if (av != null && av.objData != null && ("strClassName" in av.objData) && av.objData.strClassName != null) {
+                        liveClass = String(av.objData.strClassName);
+                    } else if (uoLeaf != null && ("strClassName" in uoLeaf) && uoLeaf.strClassName != null) {
+                        liveClass = String(uoLeaf.strClassName);
+                    } else if (av != null && av.dataLeaf != null && ("strClassName" in av.dataLeaf) && av.dataLeaf.strClassName != null) {
+                        liveClass = String(av.dataLeaf.strClassName);
+                    }
+                } catch (eCls:*) {}
+                if (liveClass.length > 0 && liveClass != rs.lastClassName) {
+                    rs.lastClassName = liveClass;
+                    var metaTfRow:TextField = rs.metaTf as TextField;
+                    if (metaTfRow != null) {
+                        metaTfRow.text = liveClass;
+                    }
+                }
+
+                // 0b. Adaptive live Level detection (fills in level if avatar finished loading after map change)
+                var liveLvl:int = 0;
+                try {
+                    if (uoLeaf != null && ("intLevel" in uoLeaf) && uoLeaf.intLevel != null) liveLvl = int(uoLeaf.intLevel);
+                    else if (av != null && av.objData != null && ("intLevel" in av.objData) && av.objData.intLevel != null) liveLvl = int(av.objData.intLevel);
+                } catch (eLv:*) {}
+                if (liveLvl > 0) {
+                    var liveLvlStr:String = String(liveLvl);
+                    if (liveLvlStr != rs.lastLvlText) {
+                        rs.lastLvlText = liveLvlStr;
+                        var lvlTfRow:TextField = rs.lvlTf as TextField;
+                        if (lvlTfRow != null) lvlTfRow.text = liveLvlStr;
+                    }
+                }
+
+                // 1. Update HP column
+                var hpText:String = "--";
+                var hpColor:uint = 0x777777;
+                var hasHp:Boolean = false;
+                var hpVal:int = -1;
+                var isDead:Boolean = false;
+                if (uoLeaf != null && ("intHP" in uoLeaf) && uoLeaf.intHP != null) {
+                    hpVal = int(uoLeaf.intHP);
+                    if (("intState" in uoLeaf) && uoLeaf.intState != null && int(uoLeaf.intState) == 0) isDead = true;
+                    hasHp = true;
+                } else if (av != null && av.dataLeaf != null && ("intHP" in av.dataLeaf) && av.dataLeaf.intHP != null) {
+                    hpVal = int(av.dataLeaf.intHP);
+                    if (("intState" in av.dataLeaf) && av.dataLeaf.intState != null && int(av.dataLeaf.intState) == 0) isDead = true;
+                    hasHp = true;
+                } else if (av != null && av.objData != null && ("intHP" in av.objData) && av.objData.intHP != null) {
+                    hpVal = int(av.objData.intHP);
+                    hasHp = true;
+                }
+
+                if (hasHp) {
+                    if (isDead || hpVal <= 0) {
+                        hpText = "0";
+                        hpColor = 0x888888;
+                    } else {
+                        hpText = String(hpVal);
+                        hpColor = 0xFED23B;
+                    }
+                }
+
+                var hpSig:String = hpText + "|" + hpColor;
+                if (force || hpSig != rs.lastHpSig) {
+                    rs.lastHpSig = hpSig;
+                    var hpTf:TextField = rs.hpTf as TextField;
+                    if (hpTf != null) {
+                        hpTf.text = hpText;
+                        hpTf.textColor = hpColor;
+                    }
+                }
+
+                // 2. Update Potion (Tonic / Elixir / Combat Potion) column
+                var pots:Array = collectWhoPotions(uoLeaf, av, world, nowTimer, nowEpoch);
+                var potSig:String = "";
+                for (var p:int = 0; p < pots.length; p++) {
+                    var pi:Object = pots[p];
+                    potSig += pi.kind + ":" + pi.name + ":" + pi.icon + ":" + pi.stacks + "|";
+                }
+                if (force || potSig != rs.lastPotSig) {
+                    rs.lastPotSig = potSig;
+                    rebuildWhoRowPotionIcons(rs, pots);
+                } else if (pots.length > 0) {
+                    // Refresh live expiry timestamps on existing slot data without rebuilding display objects
+                    var curSlots:Array = rs.slots as Array;
+                    for (var s:int = 0; s < curSlots.length && s < pots.length; s++) {
+                        var sl:Sprite = curSlots[s] as Sprite;
+                        if (sl != null && _whoSlotData[sl] != null) {
+                            _whoSlotData[sl].end = pots[s].end;
+                            _whoSlotData[sl].dur = pots[s].dur;
+                            _whoSlotData[sl].desc = pots[s].desc;
+                        }
+                    }
+                }
+            }
+
+            // Refresh countdown text if user is currently hovering a potion icon
+            if (_whoHoverSlot != null && _whoHoverSlot.stage != null && _whoSlotData[_whoHoverSlot] != null) {
+                showWhoPotionTooltip(_whoHoverSlot);
+            }
+        }
+
+        private function resolveWhoAvatar(avatars:Object, myAv:Object, nameLower:String, uid:int):Object {
+            if (myAv != null) {
+                try {
+                    if (uid > 0 && int(myAv.uid) == uid) return myAv;
+                    if (myAv.pnm != null && String(myAv.pnm).toLowerCase() == nameLower) return myAv;
+                    if (myAv.objData != null && myAv.objData.strUsername != null && String(myAv.objData.strUsername).toLowerCase() == nameLower) return myAv;
+                } catch (eMe:*) {}
+            }
+            if (avatars == null) return null;
+            if (uid > 0) {
+                var byId:Object = avatars[uid];
+                if (byId == null) byId = avatars[String(uid)];
+                if (byId != null) return byId;
+            }
+            for (var k:String in avatars) {
+                var av:Object = avatars[k];
+                if (av == null) continue;
+                try {
+                    if (av.pnm != null && String(av.pnm).toLowerCase() == nameLower) return av;
+                    if (av.objData != null && av.objData.strUsername != null && String(av.objData.strUsername).toLowerCase() == nameLower) return av;
+                } catch (eAv:*) {}
+            }
+            return null;
+        }
+
+        private function collectWhoPotions(uoLeaf:Object, av:Object, world:Object, nowTimer:int, nowEpoch:Number):Array {
+            var explicitTypes:Object = {};
+            var rawAuraByLower:Object = {};
+            var auraDescs:Object = null;
+            try { auraDescs = world.auraDescs; } catch (eD:*) {}
+
+            // Gather explicit potionType & fallback aura entries from uoLeaf.auras + av.dataLeaf.auras
+            var auraArrays:Array = [];
+            if (uoLeaf != null && uoLeaf.auras is Array) auraArrays.push(uoLeaf.auras);
+            if (av != null && av.dataLeaf != null && av.dataLeaf.auras is Array && av.dataLeaf.auras != (uoLeaf != null ? uoLeaf.auras : null)) {
+                auraArrays.push(av.dataLeaf.auras);
+            }
+            for (var aIdx:int = 0; aIdx < auraArrays.length; aIdx++) {
+                var arr:Array = auraArrays[aIdx] as Array;
+                for (var j:int = 0; j < arr.length; j++) {
+                    var au:Object = arr[j];
+                    if (au == null || au.nam == null) continue;
+                    var aName:String = String(au.nam);
+                    var aLow:String = aName.toLowerCase();
+                    // Check epoch expiration if ts + dur are present
+                    var aDur:Number = (au.dur != null) ? Number(au.dur) : 0;
+                    var aTs:Number = (au.ts != null) ? Number(au.ts) : 0;
+                    if (aDur > 0 && aTs > 0 && nowEpoch > (aTs + aDur * 1000 + 2500)) continue;
+                    if (au.potionType != null && String(au.potionType).length > 0) {
+                        explicitTypes[aLow] = String(au.potionType).toLowerCase();
+                    }
+                    if (!(aLow in rawAuraByLower)) {
+                        rawAuraByLower[aLow] = au;
+                    }
+                }
+            }
+
+            var foundByLower:Object = {};
+            var list:Array = [];
+            var hasTonic:Boolean = false;
+            var hasElixir:Boolean = false;
+
+            // 1. Scan hudAuras (primary live source for all players in map)
+            var hudMaps:Array = [];
+            if (uoLeaf != null && uoLeaf.hudAuras != null) hudMaps.push(uoLeaf.hudAuras);
+            if (av != null && av.dataLeaf != null && av.dataLeaf.hudAuras != null && av.dataLeaf.hudAuras != (uoLeaf != null ? uoLeaf.hudAuras : null)) {
+                hudMaps.push(av.dataLeaf.hudAuras);
+            }
+            for (var mIdx:int = 0; mIdx < hudMaps.length; mIdx++) {
+                var hMap:Object = hudMaps[mIdx];
+                for (var hName:String in hMap) {
+                    var h:Object = hMap[hName];
+                    if (h == null) continue;
+                    var hEnd:int = (h.end != null) ? int(h.end) : 0;
+                    if (hEnd > 0 && nowTimer > (hEnd + 2500)) continue;
+
+                    var hLow:String = hName.toLowerCase();
+                    if (hLow in foundByLower) continue;
+
+                    var hIcon:String = (h.icon != null) ? String(h.icon) : "";
+                    var hPersist:Boolean = Boolean(h.persist);
+                    var hDur:Number = (h.dur != null) ? Number(h.dur) : 0;
+                    var expType:String = (hLow in explicitTypes) ? String(explicitTypes[hLow]) : "";
+                    var kind:int = classifyWhoPotionKind(hName, hIcon, hPersist, hDur, expType);
+                    if (kind == 0) continue;
+
+                    var desc:String = (auraDescs != null && hName in auraDescs && auraDescs[hName] != null) ? String(auraDescs[hName]) : "";
+                    if (desc.length == 0 && (hLow in rawAuraByLower) && rawAuraByLower[hLow].desc != null) {
+                        desc = String(rawAuraByLower[hLow].desc);
+                    }
+                    var entry:Object = {
+                        kind: kind,
+                        name: hName,
+                        icon: hIcon,
+                        desc: desc,
+                        stacks: (h.n != null && int(h.n) > 1) ? int(h.n) : 1,
+                        end: hEnd,
+                        dur: hDur
+                    };
+                    foundByLower[hLow] = entry;
+                    list.push(entry);
+                    if (kind == 1) hasTonic = true;
+                    else if (kind == 2) hasElixir = true;
+                }
+            }
+
+            // 2. Scan raw auras array for any potion aura not yet in hudAuras
+            for (var rLow:String in rawAuraByLower) {
+                if (rLow in foundByLower) continue;
+                var rau:Object = rawAuraByLower[rLow];
+                var rName:String = String(rau.nam);
+                var rIcon:String = (rau.icon != null) ? String(rau.icon) : "";
+                var rPersist:Boolean = Boolean(rau.persist);
+                var rDur:Number = (rau.dur != null) ? Number(rau.dur) : 0;
+                var rExpType:String = (rLow in explicitTypes) ? String(explicitTypes[rLow]) : "";
+                var rKind:int = classifyWhoPotionKind(rName, rIcon, rPersist, rDur, rExpType);
+                if (rKind == 0) continue;
+
+                var rEnd:int = 0;
+                var rTs:Number = (rau.ts != null) ? Number(rau.ts) : 0;
+                if (rDur > 0 && rTs > 0) {
+                    var remMs:Number = (rTs + rDur * 1000) - nowEpoch;
+                    if (remMs > 0) rEnd = nowTimer + int(remMs);
+                }
+                var rDesc:String = (rau.desc != null) ? String(rau.desc) : "";
+                if (rDesc.length == 0 && auraDescs != null && rName in auraDescs && auraDescs[rName] != null) {
+                    rDesc = String(auraDescs[rName]);
+                }
+                var rEntry:Object = {
+                    kind: rKind,
+                    name: rName,
+                    icon: rIcon,
+                    desc: rDesc,
+                    stacks: (rau.stk != null && int(rau.stk) > 1) ? int(rau.stk) : 1,
+                    end: rEnd,
+                    dur: rDur
+                };
+                foundByLower[rLow] = rEntry;
+                list.push(rEntry);
+                if (rKind == 1) hasTonic = true;
+                else if (rKind == 2) hasElixir = true;
+            }
+
+            // 3. Fallback boolean flags on av.objData (Tonic / Elixir) if server flagged them without named aura
+            if (av != null && av.objData != null) {
+                if (!hasTonic && ("Tonic" in av.objData) && Boolean(av.objData.Tonic)) {
+                    list.push({
+                        kind: 1,
+                        name: "Active Tonic",
+                        icon: "imr2",
+                        desc: "Tonic buff active",
+                        stacks: 1,
+                        end: 0,
+                        dur: 0
+                    });
+                }
+                if (!hasElixir && ("Elixir" in av.objData) && Boolean(av.objData.Elixir)) {
+                    list.push({
+                        kind: 2,
+                        name: "Active Elixir",
+                        icon: "imr1",
+                        desc: "Elixir buff active",
+                        stacks: 1,
+                        end: 0,
+                        dur: 0
+                    });
+                }
+            }
+
+            if (list.length > 1) {
+                list.sortOn(["kind", "name"], [Array.NUMERIC, Array.CASEINSENSITIVE]);
+            }
+            if (list.length > WHO_MAX_ICONS) {
+                list.length = WHO_MAX_ICONS;
+            }
+            return list;
+        }
+
+        private function classifyWhoPotionKind(auraName:String, icon:String, persist:Boolean, dur:Number, explicitPotionType:String):int {
+            if (explicitPotionType == "tonic") return 1;
+            if (explicitPotionType == "elixir") return 2;
+            if (explicitPotionType == "potion") return 3;
+
+            var low:String = (auraName != null) ? auraName.toLowerCase() : "";
+            if (low.length == 0) return 0;
+
+            if (low.indexOf("tonic") >= 0) return 1;
+            if (low.indexOf("elixir") >= 0) return 2;
+            if (low.indexOf("philtre") >= 0 || low.indexOf("potion") >= 0 || low.indexOf("salve") >= 0 || low.indexOf("antitoxin") >= 0) {
+                return 3;
+            }
+
+            var isLongBuff:Boolean = persist || dur >= 300;
+            if (isLongBuff) {
+                // Match short AQW Tonic aura names (e.g. "Fate", "Sage", "Potent Fate", "Unstable Might")
+                var base:String = low;
+                if (base.indexOf("potent ") == 0) base = base.substring(7);
+                else if (base.indexOf("unstable ") == 0) base = base.substring(9);
+                else if (base.indexOf("basic ") == 0) base = base.substring(6);
+                if (base in WHO_TONIC_SHORT_NAMES) return 1;
+
+                var icLow:String = (icon != null) ? icon.toLowerCase() : "";
+                if (icLow.indexOf("tonic") >= 0) return 1;
+                if (icLow.indexOf("elixir") >= 0) return 2;
+                if (icLow.indexOf("potion") >= 0) return 3;
+            }
+            return 0;
+        }
+
+        private function rebuildWhoRowPotionIcons(rs:Object, pots:Array):void {
+            clearWhoRowSlots(rs);
+            var potBox:Sprite = rs.potBox as Sprite;
+            if (potBox == null || pots == null || pots.length == 0) return;
+
+            var slots:Array = rs.slots as Array;
+            for (var i:int = 0; i < pots.length; i++) {
+                var pInfo:Object = pots[i];
+                var sl:Sprite = createWhoPotionSlot(pInfo);
+                sl.x = i * WHO_ICON_PITCH;
+                sl.y = 0;
+                potBox.addChild(sl);
+                slots.push(sl);
+            }
+        }
+
+        private function createWhoPotionSlot(pInfo:Object):Sprite {
+            var sl:Sprite = new Sprite();
+            sl.mouseEnabled = true;
+            sl.mouseChildren = false;
+            sl.buttonMode = true;
+
+            // Use AQW's native ib3 aura cell frame (identical to AuraHUD) scaled cleanly to 20x18
+            var baseClip:MovieClip = null;
+            var ib3Cls:Class = getIconClassCached("ib3");
+            if (ib3Cls != null) {
+                try {
+                    baseClip = new ib3Cls() as MovieClip;
+                } catch (eB:*) { baseClip = null; }
+            }
+
+            var iconDisp:DisplayObject = createWhoPotionVisual(pInfo);
+
+            if (baseClip != null) {
+                baseClip.mouseEnabled = false;
+                baseClip.mouseChildren = false;
+                try {
+                    if (baseClip.cnt != null) {
+                        while (baseClip.cnt.numChildren > 0) baseClip.cnt.removeChildAt(0);
+                    }
+                    if (baseClip.tQty != null) baseClip.tQty.visible = false;
+                } catch (eC:*) {}
+
+                if (iconDisp != null && baseClip.cnt != null) {
+                    if (iconDisp is MovieClip) {
+                        MovieClip(iconDisp).stop();
+                        MovieClip(iconDisp).mouseEnabled = false;
+                        MovieClip(iconDisp).mouseChildren = false;
+                    }
+                    baseClip.cnt.addChild(iconDisp);
+                    if (iconDisp.width > 0 && iconDisp.height > 0) {
+                        if (iconDisp.width > iconDisp.height) {
+                            iconDisp.scaleX = iconDisp.scaleY = 34 / iconDisp.width;
+                        } else {
+                            iconDisp.scaleX = iconDisp.scaleY = 31 / iconDisp.height;
+                        }
+                    }
+                    var bgW:Number = (baseClip.bg != null) ? baseClip.bg.width : 42;
+                    var bgH:Number = (baseClip.bg != null) ? baseClip.bg.height : 39;
+                    iconDisp.x = bgW * 0.5 - iconDisp.width * 0.5;
+                    iconDisp.y = bgH * 0.5 - iconDisp.height * 0.5;
+                }
+                baseClip.width = WHO_ICON_W;
+                baseClip.height = WHO_ICON_H;
+                sl.addChild(baseClip);
+            } else {
+                // Crisp dark bevel fallback box if ib3 isn't loaded
+                var g:Graphics = sl.graphics;
+                g.beginFill(0x1E1E24, 0.92);
+                g.lineStyle(1, 0x6A6A76, 0.9);
+                g.drawRoundRect(0, 0, WHO_ICON_W, WHO_ICON_H, 3, 3);
+                g.endFill();
+                if (iconDisp != null) {
+                    sl.addChild(iconDisp);
+                    if (iconDisp.width > 0 && iconDisp.height > 0) {
+                        var sc:Number = Math.min((WHO_ICON_W - 4) / iconDisp.width, (WHO_ICON_H - 4) / iconDisp.height);
+                        iconDisp.scaleX = iconDisp.scaleY = sc;
+                    }
+                    iconDisp.x = (WHO_ICON_W - iconDisp.width) * 0.5;
+                    iconDisp.y = (WHO_ICON_H - iconDisp.height) * 0.5;
+                }
+            }
+
+            _whoSlotData[sl] = pInfo;
+            sl.addEventListener(MouseEvent.ROLL_OVER, onWhoPotionOver, false, 0, false);
+            sl.addEventListener(MouseEvent.ROLL_OUT, onWhoPotionOut, false, 0, false);
+            return sl;
+        }
+
+        private function createWhoPotionVisual(pInfo:Object):DisplayObject {
+            var candidates:Array = [];
+            var rawIcon:String = (pInfo.icon != null) ? String(pInfo.icon) : "";
+            if (rawIcon.length > 0 && rawIcon != "undefined") {
+                var link:String = rawIcon;
+                if (link.indexOf(",") > -1) {
+                    var parts:Array = link.split(",");
+                    link = parts[parts.length - 1];
+                }
+                if (link.length > 0) candidates.push(link);
+            }
+            if (pInfo.name != null && (String(pInfo.name) in _consumableByName)) {
+                candidates.push(String(_consumableByName[String(pInfo.name)]));
+            }
+            if (int(pInfo.kind) == 1) {
+                candidates.push("imr2", "iitonic", "iipotion", "isp2");
+            } else if (int(pInfo.kind) == 2) {
+                candidates.push("imr1", "iielixir", "iipotion", "isp2");
+            } else {
+                candidates.push("iipotion", "isp2");
+            }
+
+            for (var i:int = 0; i < candidates.length; i++) {
+                var c:Class = getIconClassCached(String(candidates[i]));
+                if (c != null) {
+                    try {
+                        var d:DisplayObject = new c() as DisplayObject;
+                        if (d != null) return d;
+                    } catch (eNew:*) {}
+                }
+            }
+
+            // Clean vector flask fallback (purple = Tonic, amber = Elixir, cyan = Potion)
+            var vec:Sprite = new Sprite();
+            var vg:Graphics = vec.graphics;
+            var fillCol:uint = (int(pInfo.kind) == 1) ? 0xD946EF : ((int(pInfo.kind) == 2) ? 0xF59E0B : 0x38BDF8);
+            vg.lineStyle(1.5, 0xE5E7EB, 0.95);
+            vg.beginFill(fillCol, 0.95);
+            vg.moveTo(12, 4);
+            vg.lineTo(18, 4);
+            vg.lineTo(18, 11);
+            vg.lineTo(25, 25);
+            vg.lineTo(5, 25);
+            vg.lineTo(12, 11);
+            vg.lineTo(12, 4);
+            vg.endFill();
+            return vec;
+        }
+
+        private function onWhoPotionOver(ev:MouseEvent):void {
+            var sl:Sprite = ev.currentTarget as Sprite;
+            if (sl == null || _whoSlotData[sl] == null) return;
+            _whoHoverSlot = sl;
+            _whoLastHoverTip = "";
+            showWhoPotionTooltip(sl);
+        }
+
+        private function onWhoPotionOut(ev:MouseEvent):void {
+            var sl:Sprite = ev.currentTarget as Sprite;
+            if (_whoHoverSlot == sl) {
+                _whoHoverSlot = null;
+                _whoLastHoverTip = "";
+                hideTooltip();
+            }
+        }
+
+        private function showWhoPotionTooltip(sl:Sprite):void {
+            var pInfo:Object = _whoSlotData[sl];
+            if (pInfo == null) return;
+            var kindTag:String = (int(pInfo.kind) == 1)
+                ? "<font color='#7E22CE'>Tonic</font>"
+                : ((int(pInfo.kind) == 2)
+                    ? "<font color='#B45309'>Elixir</font>"
+                    : "<font color='#0369A1'>Potion</font>");
+            var title:String = "<b>" + whoEscapeHtml(String(pInfo.name))
+                + (int(pInfo.stacks) > 1 ? ("  x" + int(pInfo.stacks)) : "")
+                + "</b>";
+            var metaLine:String = kindTag;
+            var endTs:int = int(pInfo.end);
+            if (endTs > 0) {
+                var remSec:int = int(Math.ceil((endTs - getTimer()) / 1000));
+                if (remSec > 0) {
+                    metaLine += "  <font color='#000000'>(" + whoFormatDuration(remSec) + ")</font>";
+                }
+            }
+            var tip:String = title + "\n" + metaLine;
+            if (pInfo.desc != null && String(pInfo.desc).length > 0) {
+                tip += "\n" + whoEscapeHtml(String(pInfo.desc));
+            }
+            if (tip == _whoLastHoverTip) return;
+            _whoLastHoverTip = tip;
+            try {
+                if (_gameRoot != null && _gameRoot.ui != null && _gameRoot.ui.ToolTip != null) {
+                    _gameRoot.ui.ToolTip.openWith({"str": tip});
+                }
+            } catch (eTip:*) {}
+        }
+
+        private function whoFormatDuration(totalSec:int):String {
+            if (totalSec < 60) return totalSec + "s";
+            var m:int = int(totalSec / 60);
+            var s:int = totalSec % 60;
+            return m + "m " + (s < 10 ? "0" : "") + s + "s";
+        }
+
+        private function whoEscapeHtml(s:String):String {
+            if (s == null || s.length == 0) return "";
+            return s.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
         }
     }
 }
