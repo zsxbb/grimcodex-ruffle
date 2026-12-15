@@ -22,7 +22,7 @@
       "nav.menu": "Menu",
       "nav.github": "GitHub Page",
       "hero.title": "Grinding without The Boring",
-      "hero.subtitle": "A free Windows desktop client for AdventureQuest Worlds. Comes with built-in farming scripts, ultra-boss helpers, fast map search, and animated chat emojis.",
+      "hero.subtitle": "Experience AdventureQuest Worlds with full animations, complete suite of farming tools, and thoughtful quality of life features in one app.",
       "hero.ctaDownload": "Download for Windows",
       "hero.ctaGuide": "How to Install",
       "facts.release": "Latest Version",
