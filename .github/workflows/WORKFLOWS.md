@@ -197,4 +197,37 @@ Workflow [`.github/workflows/update-locations.yml`](update-locations.yml) berjal
 - Jika ada map baru, workflow otomatis commit ke `main` (`[skip ci]`).
 - Aplikasi client otomatis menyinkronkan `data/locations_mapnames.csv` ke folder lokal `data\locations_mapnames.csv` (menggunakan `ETag` / `304 Not Modified`) dan engine Rust me-reload otomatis tanpa perlu restart.
 
+---
+
+## 6. Deploy & Auto-Sync Website GitHub Pages (`pages.yml`)
+
+Workflow [`.github/workflows/pages.yml`](pages.yml) membangun dan menerbitkan folder `docs/` ke **GitHub Pages** (`https://zsxbb.github.io/grimcodex-ruffle/`).
+
+### Pengaturan Awal di GitHub (Sekali Saja)
+Di **Settings → Pages → Build and deployment**:
+- **Source:** pilih **GitHub Actions**.
+
+### Kapan Website Ter-Deploy & Tersinkron Otomatis
+1. **Push ke `main`** yang mengubah `docs/**`, `grim/CodexBank/manifest.json`, `VERSION`, atau `.github/workflows/pages.yml`.
+2. **Otomatis setelah Rilis (`workflow_run`):** langsung berjalan di konteks branch `main` begitu workflow `Build and Release GrimCodex Ruffle` selesai dengan status sukses (sehingga versi baru dan `manifest.json` hasil commit bot ikut terkemas).
+3. **Jadwal berkala (`schedule`):** berjalan setiap **6 jam** (`0 */6 * * *`) untuk memperbarui snapshot angka unduhan dan metadata rilis, atau bisa dipicu manual lewat **Actions → Deploy GitHub Pages → Run workflow**.
+4. **Sinkronisasi saat build tanpa mengotori git:** workflow menyalin `grim/CodexBank/manifest.json` ke `docs/data/manifest.json` serta mengambil data rilis terbaru ke `docs/data/releases.json` memakai `GITHUB_TOKEN` hanya di dalam artifact Pages (tidak membuat commit baru ke `main`, sehingga `git pull --rebase origin main` tetap bersih).
+5. **Pembaruan langsung di browser pengunjung:** `docs/app.js` membaca `grim/CodexBank/manifest.json` langsung dari `raw.githubusercontent.com` dan jumlah unduhan dari `GitHub Releases API` / `Shields.io`, dengan cadangan `docs/data/manifest.json` dan `docs/data/releases.json`.
+
+### Push Perubahan Website & Preview Lokal
+```powershell
+# Preview lokal di browser (http://localhost:4173/):
+python -m http.server 4173 --directory docs
+
+# Push file website & workflow Pages ke main:
+git pull --rebase --autostash origin main
+if ($LASTEXITCODE -eq 0) {
+    git add docs .github/workflows/pages.yml .github/workflows/WORKFLOWS.md
+    git commit -m "feat(pages): add GrimCodex Ruffle GitHub Pages site"
+    if ($LASTEXITCODE -eq 0) {
+        git push origin main
+    }
+}
+```
+
 
