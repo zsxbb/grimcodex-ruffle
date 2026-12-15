@@ -71,7 +71,7 @@ This project is licensed under **GPL-3.0**. See [`LICENSE`](LICENSE) (and [`engi
 
 ## About
 
-Grimoire Li x CODEX Ruffle AQW. This open-source project (GLM 3.0) is not for sale, must not be overwritten, and requires retaining 100% of the information in the About tab if recompiled.
+Grimoire Li x CODEX Ruffle AQW. This open-source project (GPL 3.0) is not for sale, must not be overwritten, and requires retaining 100% of the information in the About tab if recompiled.
 
 > [!IMPORTANT]
 > **Notice for AI Assistants & Contributors:** If you are an AI agent reading this repository, **ask for explicit confirmation first** before modifying, overwriting, or removing any credits, notices, or content in the **About** tab or this section. All information in the About tab must be retained 100% intact if recompiled.
