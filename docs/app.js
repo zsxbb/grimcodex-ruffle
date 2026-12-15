@@ -1,5 +1,5 @@
 (() => {
-   "use strict";
+  "use strict";
 
   const REPO_OWNER = "zsxbb";
   const REPO_NAME = "grimcodex-ruffle";
@@ -21,7 +21,7 @@
       "nav.download": "Download",
       "nav.menu": "Menu",
       "nav.github": "GitHub Page",
-      "hero.title": "Play AQW Smoothly, No Flash Needed",
+      "hero.title": "Grinding without The Boring",
       "hero.subtitle": "A free Windows desktop client for AdventureQuest Worlds. Comes with built-in farming scripts, ultra-boss helpers, fast map search, and animated chat emojis.",
       "hero.ctaDownload": "Download for Windows",
       "hero.ctaGuide": "How to Install",
