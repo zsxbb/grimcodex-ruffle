@@ -6,7 +6,7 @@
 ![Engine](https://img.shields.io/badge/Engine-Ruffle%20(Rust)-CE422B?style=flat-square&logo=rust&logoColor=white)
 ![Client](https://img.shields.io/badge/Client-.NET%204.7.2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
 ![Graphics](https://img.shields.io/badge/Graphics-DX12%20%7C%20Vulkan-6366f1?style=flat-square)
-[![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=flat-square)](engine/LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=flat-square)](LICENSE)
 
 Desktop client for AQW built on **Grimoire Li x CODEX** and the **Ruffle** engine (Rust x64, DirectX 12 / Vulkan) — no Adobe Flash Player or ActiveX required.
 
@@ -65,7 +65,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for technical details.
 
 ## License
 
-The Ruffle-based engine component is licensed under **GPL-3.0**. See [`engine/LICENSE`](engine/LICENSE).
+This project is licensed under **GPL-3.0**. See [`LICENSE`](LICENSE) (and [`engine/LICENSE`](engine/LICENSE) for the Ruffle-based engine component).
 
 ---
 
