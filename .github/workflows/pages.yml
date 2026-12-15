@@ -41,11 +41,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          BUILD_VER: ${{ github.run_number }}
         run: |
           mkdir -p docs/data
           cp grim/CodexBank/manifest.json docs/data/manifest.json
           python3 - << 'EOF'
-          import json, os, pathlib, urllib.request
+          import json, os, pathlib, re, urllib.request
+
+          idx_path = pathlib.Path("docs/index.html")
+          build_ver = os.environ.get("BUILD_VER", "1")
+          idx_txt = idx_path.read_text(encoding="utf-8")
+          idx_txt = re.sub(r'(\./styles\.css)(\?v=[^"]*)?', rf'\1?v={build_ver}', idx_txt)
+          idx_txt = re.sub(r'(\./app\.js)(\?v=[^"]*)?', rf'\1?v={build_ver}', idx_txt)
+          idx_path.write_text(idx_txt, encoding="utf-8")
 
           repo = os.environ["REPO"]
           token = os.environ.get("GH_TOKEN", "")

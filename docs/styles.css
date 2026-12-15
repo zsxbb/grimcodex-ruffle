@@ -650,6 +650,9 @@ img {
 
 .engraving-frame-link {
   display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
   overflow: hidden;
   transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
 }
@@ -1547,11 +1550,15 @@ img {
 
 /* Footer */
 .site-footer {
+  position: relative;
+  overflow: hidden;
   padding: clamp(2.5rem, 5vw, 4rem) var(--space-4);
   background-color: var(--bg);
 }
 
 .footer-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: clamp(2rem, 4vw, 3.5rem);
