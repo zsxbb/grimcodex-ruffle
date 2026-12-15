@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="GrimCodex Ruffle: Play AdventureQuest Worlds on Windows without Adobe Flash. Includes built-in scripts, ultra-boss helpers, fast /join autocomplete, and animated chat emojis.">
+  <meta name="theme-color" content="#0A0809">
+  <title>GrimCodex Ruffle | Play AQW on Windows Without Flash</title>
+  <link rel="icon" type="image/png" href="./assets/grimcodex-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+  </noscript>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content" data-i18n="skip">Skip to main content</a>
+
+  <header class="site-header" id="top">
+    <div class="header-inner">
+      <nav class="nav-group nav-left" aria-label="Primary navigation">
+        <a href="#features" class="nav-link" data-i18n="nav.features">Features</a>
+        <a href="#codexbank" class="nav-link" data-i18n="nav.scripts">Scripts</a>
+      </nav>
+
+      <a href="#top" class="brand-wordmark" aria-label="GrimCodex Ruffle Home">
+        <img src="./assets/grimcodex-icon.png" alt="" width="34" height="34" class="brand-crest" aria-hidden="true">
+        <span class="wordmark-stack">
+          <span class="wordmark-top">GRIMCODEX</span>
+          <span class="wordmark-bottom">RUFFLE</span>
+        </span>
+      </a>
+
+      <div class="nav-group nav-right">
+        <a href="#download" class="nav-link desktop-only-link" data-i18n="nav.install">Install</a>
+        <a href="#faq" class="nav-link desktop-only-link" data-i18n="nav.faq">FAQ</a>
+
+        <div class="header-controls">
+          <button type="button" id="lang-toggle" class="ctrl-btn" aria-label="Switch language between English and Indonesian">
+            <span class="ctrl-label" id="lang-label">EN</span>
+          </button>
+          <a href="https://github.com/zsxbb/grimcodex-ruffle" target="_blank" rel="noopener noreferrer" class="ctrl-btn ctrl-github-link" aria-label="GrimCodex Ruffle on GitHub">
+            <svg class="ctrl-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"></path>
+            </svg>
+            <span class="ctrl-label github-text">GitHub</span>
+          </a>
+          <a id="header-download-btn" href="#download" class="btn-header-cta" data-i18n="nav.download">Download</a>
+          <button type="button" id="mobile-menu-btn" class="menu-toggle-btn" aria-expanded="false" aria-controls="mobile-drawer">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16"></path>
+            </svg>
+            <span data-i18n="nav.menu">Menu</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="mobile-drawer" class="mobile-drawer" hidden>
+      <nav class="mobile-nav-list" aria-label="Mobile navigation">
+        <a href="#features" class="mobile-nav-link" data-i18n="nav.features">Features</a>
+        <a href="#codexbank" class="mobile-nav-link" data-i18n="nav.scripts">Scripts</a>
+        <a href="#download" class="mobile-nav-link" data-i18n="nav.install">Install &amp; Updates</a>
+        <a href="#faq" class="mobile-nav-link" data-i18n="nav.faq">FAQ</a>
+        <a href="https://github.com/zsxbb/grimcodex-ruffle" target="_blank" rel="noopener noreferrer" class="mobile-nav-link" data-i18n="nav.github">GitHub Page</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero-section" aria-labelledby="hero-title">
+      <div class="hero-engraving-bg" aria-hidden="true">
+        <svg class="sunburst-svg" viewBox="0 0 1200 640" preserveAspectRatio="xMidYMid slice">
+          <g class="sunburst-rays" stroke="currentColor" stroke-width="0.9" fill="none">
+            <circle cx="600" cy="340" r="185"></circle>
+            <circle cx="600" cy="340" r="285" stroke-dasharray="4 6"></circle>
+            <circle cx="600" cy="340" r="410"></circle>
+            <line x1="600" y1="-80" x2="600" y2="760"></line>
+            <line x1="120" y1="340" x2="1080" y2="340"></line>
+            <line x1="220" y1="20" x2="980" y2="660"></line>
+            <line x1="980" y1="20" x2="220" y2="660"></line>
+            <line x1="360" y1="-40" x2="840" y2="720"></line>
+            <line x1="840" y1="-40" x2="360" y2="720"></line>
+            <line x1="140" y1="120" x2="1060" y2="560"></line>
+            <line x1="1060" y1="120" x2="140" y2="560"></line>
+          </g>
+        </svg>
+      </div>
+
+      <div class="container hero-layout">
+        <div class="hero-main">
+          <h1 id="hero-title" class="hero-title" data-i18n="hero.title">
+            Play AQW Smoothly, No Flash Needed
+          </h1>
+          <p class="hero-subtitle" data-i18n="hero.subtitle">
+            A free Windows desktop client for AdventureQuest Worlds. Comes with built-in farming scripts, ultra-boss helpers, fast map search, and animated chat emojis.
+          </p>
+
+          <div class="hero-actions">
+            <a id="hero-download-cta" href="https://github.com/zsxbb/grimcodex-ruffle/releases/latest" class="btn-primary">
+              <span data-i18n="hero.ctaDownload">Download for Windows</span>
+              <span id="hero-version-tag" class="mono-inline" hidden></span>
+            </a>
+            <a href="#download" class="btn-secondary" data-i18n="hero.ctaGuide">How to Install</a>
+          </div>
+
+          <dl class="hero-facts" aria-label="Quick overview">
+            <div class="fact-item">
+              <dt data-i18n="facts.release">Latest Version</dt>
+              <dd id="fact-version" class="mono-val" data-i18n="facts.latestPending">Checking...</dd>
+            </div>
+            <div class="fact-item">
+              <dt data-i18n="facts.platform">System</dt>
+              <dd data-i18n="facts.platformVal">Windows (64-bit)</dd>
+            </div>
+            <div class="fact-item">
+              <dt data-i18n="facts.scripts">Built-in Scripts</dt>
+              <dd id="fact-scripts" class="mono-val" data-i18n="facts.latestPending">Checking...</dd>
+            </div>
+            <div class="fact-item" id="fact-downloads-wrap">
+              <dt data-i18n="facts.downloads">Downloads</dt>
+              <dd id="fact-downloads" data-i18n="facts.loading">Checking...</dd>
+            </div>
+          </dl>
+        </div>
+
+        <aside class="hero-plate" aria-label="GrimCodex Ruffle preview card">
+          <div class="plate-frame">
+            <div class="plate-artwork">
+              <img src="./assets/grimcodex-icon.png" alt="GrimCodex Ruffle Logo" width="256" height="256" fetchpriority="high" class="plate-emblem">
+            </div>
+            <div class="plate-crimson-footer">
+              <div class="plate-meta-row">
+                <span class="plate-kicker" data-i18n="plate.kicker">FREE OPEN-SOURCE CLIENT</span>
+              </div>
+              <p class="plate-headline">GrimCodex Ruffle</p>
+              <p class="plate-spec" data-i18n="plate.spec">Extract and play right away. No Adobe Flash required.</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section-band plates-section" aria-labelledby="plates-heading">
+      <div class="container">
+        <div class="plates-head">
+          <h2 id="plates-heading" class="section-title" data-i18n="plates.heading">Why Players Use GrimCodex Ruffle</h2>
+          <p class="section-desc" data-i18n="plates.sub">Built to keep AQW smooth on modern Windows PCs while giving you everyday tools in one place.</p>
+        </div>
+
+        <div class="plates-grid">
+          <article class="engraving-card">
+            <div class="engraving-copy">
+              <span class="engraving-num" data-i18n="plates.c1Tag">#1 SMOOTH PERFORMANCE</span>
+              <h3 class="engraving-title" data-i18n="plates.c1Title">No Flash Needed</h3>
+              <p class="engraving-desc" data-i18n="plates.c1Desc">Runs natively on modern Windows graphics with low lag mode, smart memory cleanup, and zero Flash Player setup.</p>
+            </div>
+            <a href="#download" class="engraving-frame-link" aria-label="Go to Download and Setup">
+              <img src="./assets/plates/plate-ffi-spark.jpg" alt="Renaissance human hand and mechanical hand sparking" width="768" height="768" loading="lazy" class="engraving-img">
+            </a>
+          </article>
+
+          <article class="engraving-card">
+            <div class="engraving-copy">
+              <span class="engraving-num" data-i18n="plates.c2Tag">#2 BOSS &amp; TEAM HELPERS</span>
+              <h3 class="engraving-title" data-i18n="plates.c2Title">Built for Ultra Bosses</h3>
+              <p class="engraving-desc" data-i18n="plates.c2Desc">Trigger skills on boss warnings, take turns taunting automatically, and bring alt characters along cleanly.</p>
+            </div>
+            <a href="#features" class="engraving-frame-link" aria-label="View Combat and Team Features">
+              <img src="./assets/plates/plate-codex-knight.jpg" alt="Armored Renaissance knight illustration with targeting lines" width="768" height="768" loading="lazy" class="engraving-img">
+            </a>
+          </article>
+
+          <article class="engraving-card">
+            <div class="engraving-copy">
+              <span class="engraving-num" data-i18n="plates.c3Tag">#3 SCRIPTS &amp; MAPS</span>
+              <h3 class="engraving-title" data-i18n="plates.c3Title">Ready-to-Use Library</h3>
+              <p class="engraving-desc" data-i18n="plates.c3Desc">Includes built-in quest and boss scripts, searchable AQW maps for /join, and animated chat emojis.</p>
+            </div>
+            <a href="#codexbank" class="engraving-frame-link" aria-label="Browse Ready-to-Use Scripts">
+              <img src="./assets/plates/plate-celestial-vault.jpg" alt="Classical figure ascending stairs beneath a golden astrolabe" width="768" height="768" loading="lazy" class="engraving-img">
+            </a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section-band features-section" aria-labelledby="feat-heading">
+      <div class="container">
+        <div class="section-header-split">
+          <h2 id="feat-heading" class="section-title" data-i18n="feat.title">What You Get Inside</h2>
+        </div>
+
+        <div class="capability-matrix" aria-label="Grimoire and CODEX overview">
+          <div class="cap-item">
+            <h3 data-i18n="cap.grimoireTitle">Like Grimoire Client</h3>
+            <p data-i18n="cap.grimoireDesc">Includes the familiar Bot Editor, Fast Travels, Loaders, Bank helper, Drop UI, Packet tools, and community Plugins.</p>
+          </div>
+          <div class="cap-item">
+            <h3 data-i18n="cap.codexTitle">New CODEX Tools</h3>
+            <p data-i18n="cap.codexDesc">Adds Room Voice Chat, Maid Codex, Alchemist, Skill Moment, Loop Taunt, Quest Pinner, Bypass Map, UI Skins, and Super Lag Killer.</p>
+          </div>
+          <div class="cap-item">
+            <h3 data-i18n="cap.swfTitle">CODEX In-Game SWF Interface</h3>
+            <p data-i18n="cap.swfDesc">Enhances the game screen with an updated /who room list (HP &amp; active potions), Stats Overview, Battle Analyzer, /join search, and animated emojis.</p>
+          </div>
+        </div>
+
+        <div class="workbench-shell" aria-label="Interactive CODEX Tools simulator">
+          <div class="workbench-tabs" role="tablist" aria-label="CODEX Tools">
+            <button type="button" role="tab" id="wtab-voice" aria-selected="true" aria-controls="wpanel-voice" class="wb-tab" data-i18n="wb.tabVoice">Voice Chat</button>
+            <button type="button" role="tab" id="wtab-chat" aria-selected="false" aria-controls="wpanel-chat" class="wb-tab" tabindex="-1" data-i18n="wb.tabChat">Chat &amp; Emojis</button>
+            <button type="button" role="tab" id="wtab-maid" aria-selected="false" aria-controls="wpanel-maid" class="wb-tab" tabindex="-1" data-i18n="wb.tabMaid">Maid Codex</button>
+            <button type="button" role="tab" id="wtab-alchemist" aria-selected="false" aria-controls="wpanel-alchemist" class="wb-tab" tabindex="-1" data-i18n="wb.tabAlchemist">Alchemist</button>
+            <button type="button" role="tab" id="wtab-skins" aria-selected="false" aria-controls="wpanel-skins" class="wb-tab" tabindex="-1" data-i18n="wb.tabSkins">UI Skins</button>
+            <button type="button" role="tab" id="wtab-lag" aria-selected="false" aria-controls="wpanel-lag" class="wb-tab" tabindex="-1" data-i18n="wb.tabLag">Super Lag Killer</button>
+            <button type="button" role="tab" id="wtab-skill" aria-selected="false" aria-controls="wpanel-skill" class="wb-tab" tabindex="-1" data-i18n="wb.tabSkill">Skill Moment</button>
+            <button type="button" role="tab" id="wtab-taunt" aria-selected="false" aria-controls="wpanel-taunt" class="wb-tab" tabindex="-1" data-i18n="wb.tabTaunt">Loop Taunt</button>
+            <button type="button" role="tab" id="wtab-bypass" aria-selected="false" aria-controls="wpanel-bypass" class="wb-tab" tabindex="-1" data-i18n="wb.tabBypass">Bypass Map</button>
+            <button type="button" role="tab" id="wtab-pinner" aria-selected="false" aria-controls="wpanel-pinner" class="wb-tab" tabindex="-1" data-i18n="wb.tabPinner">Quest Pinner</button>
+          </div>
+
+          <div class="workbench-stage">
+            <!-- 1. Skill Moment -->
+            <div id="wpanel-skill" role="tabpanel" aria-labelledby="wtab-skill" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.skillTitle">Skill Moment</h3>
+                <p class="wb-desc" data-i18n="wb.skillDesc">
+                  Automatically fires your chosen skill right when a boss shows a warning message or reaches an HP percentage you set.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.skillP1">Never miss a heal, shield, or nuke during Ultra Speaker or Champion Drakath.</li>
+                  <li data-i18n="wb.skillP2">Works alongside Auto Attack without messing up your normal combo.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="sim-bar-head">
+                  <span data-i18n="wb.skillSimBoss">Ultra Boss HP Simulator</span>
+                  <strong id="sim-skill-hp-val" class="mono-val">100%</strong>
+                </div>
+                <label for="sim-skill-hp" class="field-label" data-i18n="wb.skillSliderLabel">Drag Boss HP down to trigger the defense skill</label>
+                <input id="sim-skill-hp" type="range" min="10" max="100" step="5" value="100" class="wb-range">
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-skill-msg-btn" class="btn-primary" data-i18n="wb.skillTriggerMsg">Simulate Boss Warning Text</button>
+                  <button type="button" id="sim-skill-reset-btn" class="btn-outline" data-i18n="wb.reset">Reset</button>
+                </div>
+                <div id="sim-skill-log" class="wb-output" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <!-- 2. Loop Taunt -->
+            <div id="wpanel-taunt" role="tabpanel" aria-labelledby="wtab-taunt" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.tauntTitle">Loop Taunt (Scroll of Enrage)</h3>
+                <p class="wb-desc" data-i18n="wb.tauntDesc">
+                  Takes turns taunting the boss with your partner. Picks Taunt 1 or Taunt 2 and watches the boss Focus timer for you.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.tauntP1">Waits for your partner's taunt before casting your next turn.</li>
+                  <li data-i18n="wb.tauntP2">Includes a backup safety timer if a taunt gets missed.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="sim-bar-head">
+                  <span data-i18n="wb.tauntRoleLabel">Your Role</span>
+                  <div class="wb-btn-row">
+                    <button type="button" class="wb-chip-btn taunt-role-btn" data-role="1" aria-pressed="true">Taunt 1</button>
+                    <button type="button" class="wb-chip-btn taunt-role-btn" data-role="2" aria-pressed="false">Taunt 2</button>
+                  </div>
+                </div>
+                <div class="wb-status-card">
+                  <div class="wb-kv">
+                    <span data-i18n="wb.tauntActive">Current Turn</span>
+                    <strong id="sim-taunt-turn" class="mono-val">Taunt 1</strong>
+                  </div>
+                  <div class="wb-kv">
+                    <span data-i18n="wb.tauntFocus">Boss Focus Status</span>
+                    <strong id="sim-taunt-timer" class="mono-val">Active</strong>
+                  </div>
+                </div>
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-taunt-step-btn" class="btn-primary" data-i18n="wb.tauntNext">Advance Next Taunt Turn</button>
+                  <button type="button" id="sim-taunt-toggle-btn" class="btn-outline" data-i18n="wb.tauntStart">Start Auto Loop</button>
+                </div>
+                <div id="sim-taunt-log" class="wb-output" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <!-- 3. Voice Chat -->
+            <div id="wpanel-voice" role="tabpanel" aria-labelledby="wtab-voice" class="wb-panel">
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.voiceTitle">Room Voice Chat</h3>
+                <p class="wb-desc" data-i18n="wb.voiceDesc">
+                  Talk directly with players standing in the same AQW server, map, and room without opening a separate app.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.voiceP1">Automatically switches rooms with you when you /join a new map.</li>
+                  <li data-i18n="wb.voiceP2">Includes quick Mute, Deafen, Mic Boost, and live speaking indicators.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-voice-mute" class="wb-chip-btn" aria-pressed="false" data-i18n="wb.voiceMute">Mute Mic</button>
+                  <button type="button" id="sim-voice-deafen" class="wb-chip-btn" aria-pressed="false" data-i18n="wb.voiceDeafen">Deafen</button>
+                  <button type="button" id="sim-voice-test" class="btn-outline" data-i18n="wb.voiceSpeak">Test Mic</button>
+                </div>
+                <div>
+                  <div class="sim-bar-head">
+                    <label for="sim-voice-boost" data-i18n="wb.voiceBoost">Mic Boost</label>
+                    <strong id="sim-voice-boost-val" class="mono-val">100%</strong>
+                  </div>
+                  <input id="sim-voice-boost" type="range" min="0" max="200" step="10" value="100" class="wb-range">
+                </div>
+                <div class="wb-meter-track" aria-hidden="true">
+                  <div id="sim-voice-meter" class="wb-meter-fill" style="width: 35%"></div>
+                </div>
+                <div id="sim-voice-peers" class="wb-peers-list"></div>
+              </div>
+            </div>
+
+            <!-- 4. Bypass Map -->
+            <div id="wpanel-bypass" role="tabpanel" aria-labelledby="wtab-bypass" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.bypassTitle">Bypass Map</h3>
+                <p class="wb-desc" data-i18n="wb.bypassDesc">
+                  Skip storyline gate locks on your client so you can enter restricted maps or join friends right away.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.bypassP1">One switch unlocks blocked saga zones locally in your current session.</li>
+                  <li data-i18n="wb.bypassP2">Pair it with /join autocomplete to hop straight into farming rooms.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="wb-status-card">
+                  <div class="wb-kv">
+                    <span data-i18n="wb.bypassMapName">Target Story Zone</span>
+                    <strong class="mono-val">/join ultradarkon</strong>
+                  </div>
+                  <div class="wb-kv">
+                    <span data-i18n="wb.bypassGateLabel">Access Status</span>
+                    <strong id="sim-bypass-status" class="mono-val">Locked</strong>
+                  </div>
+                </div>
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-bypass-toggle" class="btn-primary" aria-pressed="false" data-i18n="wb.bypassBtnEnable">Enable Map Bypass</button>
+                  <button type="button" id="sim-bypass-enter" class="btn-outline" data-i18n="wb.bypassBtnEnter">Try Entering Map</button>
+                </div>
+                <div id="sim-bypass-log" class="wb-output" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <!-- 5. Quest Pinner -->
+            <div id="wpanel-pinner" role="tabpanel" aria-labelledby="wtab-pinner" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.pinnerTitle">Quest Pinner</h3>
+                <p class="wb-desc" data-i18n="wb.pinnerDesc">
+                  Keep your favorite daily and weekly ultra quests pinned in one list so you can accept and turn them in with a single click.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.pinnerP1">Comes preloaded with popular Ultra Daily and Weekly quests.</li>
+                  <li data-i18n="wb.pinnerP2">Supports Auto Turn-In while you fight without opening quest menus.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div id="sim-pinner-list" class="wb-checklist"></div>
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-pinner-accept" class="btn-primary" data-i18n="wb.pinnerAccept">Accept Checked</button>
+                  <button type="button" id="sim-pinner-turnin" class="btn-outline" data-i18n="wb.pinnerTurnIn">Auto Turn-In</button>
+                </div>
+                <div id="sim-pinner-log" class="wb-output" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <!-- 6. Alchemist -->
+            <div id="wpanel-alchemist" role="tabpanel" aria-labelledby="wtab-alchemist" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.alchTitle">Alchemist</h3>
+                <p class="wb-desc" data-i18n="wb.alchDesc">
+                  Automatically brews tonics, elixirs, and potions from built-in AQW recipes so you do not have to play the alchemy mini-game by hand.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.alchP1">Pick a potion, check the required herbs, and brew until your target stack is full.</li>
+                  <li data-i18n="wb.alchP2">Automatically picks up finished potions as they drop.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <label for="sim-alch-recipe" class="field-label" data-i18n="wb.alchPickLabel">Choose Alchemy Recipe</label>
+                <select id="sim-alch-recipe" class="wb-select">
+                  <option value="0">Fate Tonic (Dried Slime + Trollola Nectar, Gebo)</option>
+                  <option value="1">Battle Elixir (Dragon Scale + Rhison Blood, Gebo)</option>
+                  <option value="2">Destruction Elixir (Arashtite Ore + Dried Slime, Gebo)</option>
+                  <option value="3">Wise Tonic (Chaoroot + Moglin Tears, Gebo)</option>
+                </select>
+                <div id="sim-alch-reqs" class="wb-status-card"></div>
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-alch-brew" class="btn-primary" data-i18n="wb.alchBrewBtn">Brew +1 Potion</button>
+                  <button type="button" id="sim-alch-reset" class="btn-outline" data-i18n="wb.reset">Reset</button>
+                </div>
+                <div id="sim-alch-log" class="wb-output" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <!-- 7. UI Skins -->
+            <div id="wpanel-skins" role="tabpanel" aria-labelledby="wtab-skins" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.skinsTitle">UI Skins</h3>
+                <p class="wb-desc" data-i18n="wb.skinsDesc">
+                  Customize how the GrimCodex client looks with built-in color presets, custom panel colors, and sharp text on high-resolution screens.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.skinsP1">Switch presets instantly and your theme saves automatically for next launch.</li>
+                  <li data-i18n="wb.skinsP2">Choose your preferred menu font size so buttons and bot steps stay easy to read.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="wb-btn-row" id="sim-skin-buttons">
+                  <button type="button" class="wb-chip-btn skin-preset-btn" data-skin="crimson" aria-pressed="true">Crimson Shadow</button>
+                  <button type="button" class="wb-chip-btn skin-preset-btn" data-skin="pitch" aria-pressed="false">Pitch Black</button>
+                  <button type="button" class="wb-chip-btn skin-preset-btn" data-skin="emerald" aria-pressed="false">Emerald Matrix</button>
+                  <button type="button" class="wb-chip-btn skin-preset-btn" data-skin="violet" aria-pressed="false">CODEX Violet</button>
+                </div>
+                <div id="sim-skin-preview" class="wb-skin-preview" data-skin="crimson">
+                  <div class="skin-win-bar">
+                    <span>GrimCodex Ruffle</span>
+                    <span id="sim-skin-name">Crimson Shadow</span>
+                  </div>
+                  <div class="skin-win-body">
+                    <p data-i18n="wb.skinsMockText">Sample client toolbar and button preview</p>
+                    <div class="skin-win-btns">
+                      <span class="skin-mock-btn primary">Start Bot</span>
+                      <span class="skin-mock-btn">Auto Attack</span>
+                      <span class="skin-mock-btn">Bank</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 8. Super Lag Killer -->
+            <div id="wpanel-lag" role="tabpanel" aria-labelledby="wtab-lag" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.lagTitle">Super Lag Killer</h3>
+                <p class="wb-desc" data-i18n="wb.lagDesc">
+                  Turns off heavy Flash graphics during long farms and shows a clean status HUD with your HP, MP, map room, target, and inventory.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.lagP1">Cuts GPU and RAM usage dramatically while farming overnight or on laptops.</li>
+                  <li data-i18n="wb.lagP2">Turn graphics back on anytime with one click.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-lag-toggle" class="btn-primary" aria-pressed="false" data-i18n="wb.lagToggleOn">Turn On Super Lag Killer</button>
+                </div>
+                <div id="sim-lag-hud" class="wb-status-card"></div>
+              </div>
+            </div>
+
+            <!-- 9. Maid Codex -->
+            <div id="wpanel-maid" role="tabpanel" aria-labelledby="wtab-maid" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.maidTitle">Maid Codex</h3>
+                <p class="wb-desc" data-i18n="wb.maidDesc">
+                  Run support alt accounts in lightweight tabs inside one window. Each alt logs in without opening a heavy second game screen.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.maidP1">Follows your main account server and room automatically with With Master mode.</li>
+                  <li data-i18n="wb.maidP2">Auto-equips popular support classes such as Lord of Order, Legion Revenant, ArchPaladin, and StoneCrusher.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="wb-btn-row">
+                  <button type="button" id="sim-maid-start" class="btn-primary" data-i18n="wb.maidStartAll">Start All Alts</button>
+                  <button type="button" id="sim-maid-stop" class="btn-outline" data-i18n="wb.maidStopAll">Stop All</button>
+                  <button type="button" id="sim-maid-add" class="btn-outline" data-i18n="wb.maidAdd">+ Add Alt</button>
+                </div>
+                <label for="sim-maid-class" class="field-label" data-i18n="wb.maidClassLabel">Alt Class Preset</label>
+                <select id="sim-maid-class" class="wb-select">
+                  <option value="Lord of Order">Lord of Order</option>
+                  <option value="Legion Revenant">Legion Revenant</option>
+                  <option value="ArchPaladin">ArchPaladin</option>
+                  <option value="StoneCrusher">StoneCrusher</option>
+                </select>
+                <div id="sim-maid-list" class="wb-peers-list"></div>
+              </div>
+            </div>
+
+            <!-- 10. Chat & /join -->
+            <div id="wpanel-chat" role="tabpanel" aria-labelledby="wtab-chat" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="sim.title">Chat Shortcuts &amp; Animated Emojis</h3>
+                <p class="wb-desc" data-i18n="sim.sub">
+                  Type /join to search AQW maps instantly, or type : to drop animated emojis right into your character speech bubble.
+                </p>
+                <div class="sim-presets">
+                  <button type="button" class="sim-preset-btn" data-preset="/join ultra">/join ultra</button>
+                  <button type="button" class="sim-preset-btn" data-preset="gg :kekw">:kekw:</button>
+                  <button type="button" class="sim-preset-btn" data-preset="nice :clappepe">:clappepe:</button>
+                </div>
+              </div>
+              <div class="wb-sim-box">
+                <div class="sim-stage">
+                  <div id="sim-bubble" class="sim-speech-bubble" hidden>
+                    <span id="sim-bubble-content"></span>
+                  </div>
+
+                  <div id="sim-popup" class="sim-popup" hidden role="listbox" aria-label="Chat suggestions"></div>
+
+                  <div class="sim-input-row">
+                    <label for="sim-chat-input" class="sr-only" data-i18n="sim.inputLabel">Try typing /join or : emoji</label>
+                    <input id="sim-chat-input" type="text" class="sim-input" value="/join ultra" autocomplete="off" spellcheck="false">
+                    <button type="button" id="sim-send-btn" class="sim-send-btn" data-i18n="sim.send">Send</button>
+                  </div>
+                  <p class="sim-hint" id="sim-hint"></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="codexbank" class="section-band codexbank-section" aria-labelledby="bank-heading">
+      <div class="container">
+        <div class="bank-header">
+          <div>
+            <h2 id="bank-heading" class="section-title" data-i18n="bank.title">Ready-to-Use Scripts (CodexBank)</h2>
+            <p class="section-desc" data-i18n="bank.desc">
+              These scripts are already included inside the app under CodexBank. Search by boss, quest, or class to see what is inside.
+            </p>
+          </div>
+          <div class="bank-sync-box">
+            <span id="bank-source-note" class="mono-muted" data-i18n="bank.sourceLocal">Snapshot loaded</span>
+            <button type="button" id="bank-refresh-btn" class="btn-outline">
+              <span data-i18n="bank.refresh">Refresh List</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="bank-controls-single">
+          <label for="bank-search" class="field-label" data-i18n="bank.searchLabel">Find a script by boss, quest, or author</label>
+          <input id="bank-search" type="search" class="bank-search-input" placeholder="e.g. Ultra Dage, Archmage, Darkon" autocomplete="off">
+        </div>
+
+        <div id="bank-categories" class="category-bar" role="group" aria-label="Filter scripts by category"></div>
+
+        <div id="bank-state-banner" class="state-banner" role="status" aria-live="polite" hidden></div>
+
+        <div class="bank-count-row">
+          <p id="bank-count-text" class="mono-muted" data-i18n="bank.loading">Loading script list...</p>
+        </div>
+
+        <div id="bank-grid" class="bank-grid"></div>
+        <div id="bank-more-wrap" class="bank-more-wrap" hidden>
+          <button type="button" id="bank-more-btn" class="btn-outline"></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section-band releases-section" aria-labelledby="rel-heading">
+      <div class="container releases-grid">
+        <div class="release-feed-col">
+          <div class="rel-head">
+            <h2 id="rel-heading" class="section-title" data-i18n="rel.title">Download &amp; Latest Changes</h2>
+            <span id="rel-tag-badge" class="mono-plate-tag" hidden></span>
+          </div>
+
+          <div id="rel-api-status" class="rel-meta-bar">
+            <span id="rel-published" class="mono-muted" data-i18n="rel.checking">Checking latest release...</span>
+            <span id="rel-downloads-total" class="mono-muted"></span>
+          </div>
+
+          <div class="download-box">
+            <p class="download-box-lead" data-i18n="rel.primaryLead">
+              Recommended for first-time players: download the full Windows folder below, extract it, and run GrimCodex Ruffle.exe.
+            </p>
+            <a id="rel-primary-zip" href="https://github.com/zsxbb/grimcodex-ruffle/releases/latest" class="btn-primary download-main-btn">
+              <span data-i18n="rel.downloadZipBtn">Download Full Package</span>
+              <span id="rel-zip-meta" class="cta-suffix">(.zip)</span>
+            </a>
+
+            <div class="download-stats-bar" aria-live="polite">
+              <div class="dl-stat-item">
+                <span class="dl-stat-label" data-i18n="rel.totalUsersLabel">Total Downloads</span>
+                <strong id="dl-stat-total" class="mono-val" data-i18n="facts.loading">Checking...</strong>
+              </div>
+              <div class="dl-stat-item">
+                <span class="dl-stat-label" data-i18n="rel.latestUsersLabel">Latest Version Downloads</span>
+                <strong id="dl-stat-latest" class="mono-val" data-i18n="facts.loading">Checking...</strong>
+              </div>
+            </div>
+
+            <details class="other-files-details">
+              <summary class="other-files-summary" data-i18n="rel.otherFiles">Other release files (for manual updates)</summary>
+              <ul id="rel-assets-list" class="assets-list">
+                <li>
+                  <a href="https://github.com/zsxbb/grimcodex-ruffle/releases/latest" target="_blank" rel="noopener noreferrer" class="asset-link">
+                    <span class="mono-val">GitHub Releases</span>
+                    <span class="asset-role" data-i18n="rel.viewAllAssets">View all downloads</span>
+                  </a>
+                </li>
+              </ul>
+            </details>
+          </div>
+
+          <div class="changelog-panel">
+            <h3 class="changelog-heading" data-i18n="rel.whatsNew">What Changed in This Version</h3>
+            <pre id="rel-changelog-text" class="changelog-pre">Loading changelog...</pre>
+          </div>
+        </div>
+
+        <div class="install-col">
+          <h2 class="section-title" data-i18n="install.title">How to Install &amp; Update</h2>
+
+          <div class="install-block">
+            <h3 data-i18n="install.newUsers">First-Time Setup</h3>
+            <ol class="install-steps">
+              <li data-i18n="install.step1">Download the Full Package (.zip) button on the left.</li>
+              <li data-i18n="install.step2">Right-click the downloaded file and choose Extract All into a normal folder (do not launch it from inside the zip).</li>
+              <li data-i18n="install.step3">Open GrimCodex Ruffle.exe and log in like normal. No Flash Player needed.</li>
+            </ol>
+          </div>
+
+          <div class="install-block">
+            <h3 data-i18n="install.existingUsers">Already Installed?</h3>
+            <p data-i18n="install.existingDesc">
+              You do not need to re-download the zip every update. Open About then Update App inside the client, and your saved accounts, settings, and scripts will stay safe.
+            </p>
+          </div>
+
+          <div class="install-block requirements-block">
+            <h3 data-i18n="install.reqTitle">What Your PC Needs</h3>
+            <ul class="req-list">
+              <li><strong data-i18n="install.reqOsLabel">Windows:</strong> <span data-i18n="install.reqOsVal">Windows (64-bit)</span></li>
+              <li><strong data-i18n="install.reqFlashLabel">Adobe Flash:</strong> <span data-i18n="install.reqFlashVal">Not needed (built right in)</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section-band faq-section" aria-labelledby="faq-heading">
+      <div class="container faq-layout">
+        <div class="faq-intro">
+          <h2 id="faq-heading" class="section-title" data-i18n="faq.title">Common Questions</h2>
+          <p class="section-desc" data-i18n="faq.subtitle">
+            Quick answers for getting started, keeping your settings safe, and fixing common Windows prompts.
+          </p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary class="faq-question" data-i18n="faq.q1">Do I need to install Adobe Flash Player first?</summary>
+            <div class="faq-answer" data-i18n="faq.a1">
+              No. Everything needed to run AQW is already inside the folder you download.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question" data-i18n="faq.q2">What should I do if the game lags or the screen turns black?</summary>
+            <div class="faq-answer" data-i18n="faq.a2">
+              If the graphics driver runs into trouble at startup, the app switches to a backup graphics mode automatically on the next launch. You can also right-click the game screen anytime to lower render scale, free RAM, or turn on Super Lag Killer.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question" data-i18n="faq.q3">Will updating erase my saved accounts or custom scripts?</summary>
+            <div class="faq-answer" data-i18n="faq.a3">
+              No. Using About then Update App inside the client only updates the app files and leaves your saved accounts, settings, and scripts untouched.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question" data-i18n="faq.q4">How can I add my own chat emojis?</summary>
+            <div class="faq-answer" data-i18n="faq.a4">
+              Put any .gif or .png picture inside the data/emoji/ folder. The file name becomes its :emoji: shortcut automatically without restarting the game.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question" data-i18n="faq.q5">Why does Windows SmartScreen show a warning?</summary>
+            <div class="faq-answer" data-i18n="faq.a5">
+              This is a free open-source community app without a paid corporate publisher certificate. Always make sure you download directly from the official zsxbb/grimcodex-ruffle GitHub Releases page before clicking More info and Run anyway.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="credits">
+    <div class="container footer-grid">
+      <div class="footer-brand-col">
+        <div class="footer-brand-head">
+          <img src="./assets/grimcodex-icon.png" alt="" width="36" height="36" aria-hidden="true">
+          <div>
+            <p class="footer-title">GrimCodex Ruffle</p>
+            <p class="footer-license" data-i18n="footer.license">Free &amp; Open-Source (GPL-3.0)</p>
+          </div>
+        </div>
+        <p class="footer-notice" data-i18n="footer.notice">
+          Grimoire Li x CODEX Ruffle AQW. This open-source project is free and not for sale. Anyone redistributing or rebuilding it must keep the GPL-3.0 license and original credits intact.
+        </p>
+        <div class="footer-links-row">
+          <a href="https://github.com/zsxbb/grimcodex-ruffle" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/zsxbb/grimcodex-ruffle/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/zsxbb/grimcodex-ruffle/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0 License</a>
+        </div>
+      </div>
+
+      <div class="footer-credits-col" aria-label="Project credits">
+        <h2 class="footer-credits-heading" data-i18n="footer.creditsTitle">Credits</h2>
+        <dl class="credits-list">
+          <div class="credit-group">
+            <dt>GrimCodex</dt>
+            <dd>
+              <a href="https://github.com/zsxbb/grimcodex-ruffle" target="_blank" rel="noopener noreferrer">zsxbb</a>
+              <a href="https://github.com/zsxbb/grimli-codex" target="_blank" rel="noopener noreferrer">GrimLi CODEX</a>
+            </dd>
+          </div>
+          <div class="credit-group">
+            <dt>Grimoire Li</dt>
+            <dd>
+              <a href="https://github.com/Froztt13/Grimlite-Li" target="_blank" rel="noopener noreferrer">Froztt13</a>
+              <a href="https://github.com/jib-akbr/Grimlite-Li" target="_blank" rel="noopener noreferrer">jib-akbr</a>
+            </dd>
+          </div>
+          <div class="credit-group">
+            <dt>Ruffle</dt>
+            <dd>
+              <a href="https://ruffle.rs/" target="_blank" rel="noopener noreferrer">ruffle.rs</a>
+              <a href="https://github.com/ruffle-rs/ruffle" target="_blank" rel="noopener noreferrer">ruffle-rs/ruffle</a>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
