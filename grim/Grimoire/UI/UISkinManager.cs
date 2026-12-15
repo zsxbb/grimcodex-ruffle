@@ -508,21 +508,25 @@ namespace Grimoire.UI
                 {
                     dl.ForeColor = TextColor;
                 }
-                if (dl.Parent is DarkGroupBox || dl.Parent is GroupBox || (dl.Parent != null && dl.Parent.Name == "pnlColors"))
+                if (CodexThemeEngine.IsVisualCardControl(dl))
+                {
+                    dl.BackColor = CodexStyleEnabled ? CodexThemeEngine.GetCardSurfaceColor() : BaseColor;
+                }
+                else if (dl.Parent is DarkGroupBox || dl.Parent is GroupBox || (dl.Parent != null && dl.Parent.Name == "pnlColors"))
                 {
                     dl.BackColor = Color.Transparent;
                 }
             }
             else if (ctrl is CheckBox cb)
             {
-                if (IsBaseColor(cb.BackColor) || cb.Parent is GroupBox)
+                if (IsBaseColor(cb.BackColor) || cb.Parent is GroupBox || CodexThemeEngine.IsVisualCardControl(cb))
                     cb.BackColor = CodexThemeEngine.GetParentSurfaceColor(cb);
                 cb.ForeColor = TextColor;
                 cb.Invalidate();
             }
             else if (ctrl is RadioButton rb)
             {
-                if (IsBaseColor(rb.BackColor) || rb.Parent is GroupBox)
+                if (IsBaseColor(rb.BackColor) || rb.Parent is GroupBox || CodexThemeEngine.IsVisualCardControl(rb))
                     rb.BackColor = CodexThemeEngine.GetParentSurfaceColor(rb);
                 rb.ForeColor = TextColor;
                 rb.Invalidate();
@@ -530,7 +534,11 @@ namespace Grimoire.UI
             else if (ctrl is Label lbl)
             {
                 lbl.ForeColor = TextColor;
-                if (lbl.Parent is DarkGroupBox || lbl.Parent is GroupBox)
+                if (CodexThemeEngine.IsVisualCardControl(lbl))
+                {
+                    lbl.BackColor = CodexStyleEnabled ? CodexThemeEngine.GetCardSurfaceColor() : BaseColor;
+                }
+                else if (lbl.Parent is DarkGroupBox || lbl.Parent is GroupBox)
                 {
                     lbl.BackColor = Color.Transparent;
                 }

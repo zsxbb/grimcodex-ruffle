@@ -50,11 +50,12 @@ namespace Grimoire.UI
             // 
             // chkEnableSkillMoment
             // 
-            this.chkEnableSkillMoment.AutoSize = true;
-            this.chkEnableSkillMoment.Location = new System.Drawing.Point(10, 10);
+            this.chkEnableSkillMoment.AutoSize = false;
+            this.chkEnableSkillMoment.Location = new System.Drawing.Point(10, 8);
             this.chkEnableSkillMoment.Name = "chkEnableSkillMoment";
-            this.chkEnableSkillMoment.Size = new System.Drawing.Size(200, 17);
+            this.chkEnableSkillMoment.Size = new System.Drawing.Size(200, 20);
             this.chkEnableSkillMoment.TabIndex = 0;
+            this.chkEnableSkillMoment.Tag = "codex-switch";
             this.chkEnableSkillMoment.Text = "Enable Skill Moment";
             this.chkEnableSkillMoment.CheckedChanged += new System.EventHandler(this.chkEnableSkillMoment_CheckedChanged);
 

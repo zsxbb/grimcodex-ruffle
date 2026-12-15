@@ -1668,7 +1668,7 @@ namespace Grimoire.UI
             this.codexStrip.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.codexStrip.Name = "codexStrip";
             this.codexStrip.Size = new System.Drawing.Size(58, 23);
-            this.codexStrip.Text = "CODEX";
+            this.codexStrip.Text = "Codex";
             
             // 
             // voiceChatMenuItem
@@ -1711,7 +1711,7 @@ namespace Grimoire.UI
             this.bypassMapMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.bypassMapMenuItem.Name = "bypassMapMenuItem";
             this.bypassMapMenuItem.Size = new System.Drawing.Size(180, 22);
-            this.bypassMapMenuItem.Text = "Bypass Map";
+            this.bypassMapMenuItem.Text = "Bypass Story";
             this.bypassMapMenuItem.Click += new System.EventHandler(this.bypassMapMenuItem_Click);
 
             // 

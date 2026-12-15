@@ -170,10 +170,200 @@ namespace Grimoire.UI
             InitializeComponent();
             InitializeEditTab();
             RepairHighDpiTabAnchors();
+            AttachVisualGroupBoxes();
             cbSafeType.SelectedIndex = 0;
 
             this.mainTabControl.SelectedIndex = 9; //Select bot tabs
             //botPacketSpammer = new PacketSpammer();
+        }
+
+        private sealed class VisualControlGroup
+        {
+            public readonly Control[] Controls;
+            public readonly int PadX;
+            public readonly int PadY;
+            public readonly bool IsLShapeTop;
+            public readonly Control[] LShapeCutout;
+
+            public VisualControlGroup(Control[] controls, int padX = 2, int padY = 2, bool isLShapeTop = false, Control[] lShapeCutout = null)
+            {
+                Controls = controls;
+                PadX = padX;
+                PadY = padY;
+                IsLShapeTop = isLShapeTop;
+                LShapeCutout = lShapeCutout;
+            }
+        }
+
+        /// <summary>
+        /// Draws clean visual grouping boxes behind logically related inputs & buttons on each tab
+        /// without re-parenting controls (zero layout/anchor/DPI breakage, automatic UI Skin support).
+        /// </summary>
+        private void AttachVisualGroupBoxes()
+        {
+            BindTabVisualGroups(tabCombat, new[]
+            {
+                new VisualControlGroup(new Control[] { txtMonster, btnKill, btnAttack }, 3, 3),
+                new VisualControlGroup(new Control[] { chkSkillCD, chkAllSkillsCD, chkExitRest, chkExistQuest }, 3, 3)
+            });
+
+            BindTabVisualGroups(tabMap, new[]
+            {
+                new VisualControlGroup(new Control[] { txtJoin, txtJoinCell, txtJoinPad, cbJoinMapSwf, tbJoinMapSwf, darkLabel1, numJoinTry, darkLabel10, btnJoin }, 2, 3),
+                new VisualControlGroup(new Control[] { button2, btnCellSwap }, 1, 3),
+                new VisualControlGroup(new Control[] { txtCell, txtPad, btnCurrCell, btnJump, btnSetSpawn }, 3, 3),
+                new VisualControlGroup(new Control[] { numWalkX, numWalkY, btnWalk, btnWalkCur, btnWalkRdm }, 3, 3)
+            });
+
+            BindTabVisualGroups(tabItem, new[]
+            {
+                new VisualControlGroup(new Control[] { cbItemCmds, txtItem, btnItem }, 2, 3),
+                new VisualControlGroup(new Control[] { txtSwapBank, txtSwapInv, btnSwap }, 2, 3),
+                new VisualControlGroup(new Control[] { txtWhitelist, btnWhitelist, btnUnbanklst, btnBoth }, 2, 3),
+                new VisualControlGroup(new Control[] { cbBoosts, btnBoost }, 2, 3)
+            });
+
+            BindTabVisualGroups(tabMisc, new[]
+            {
+                // Packet (txtPacket + numSpamTimes on top row, btnPacket + btnClientPacket on right below) — L-shape avoids cbCategories
+                new VisualControlGroup(
+                    new Control[] { txtPacket, numSpamTimes, btnPacket, btnClientPacket },
+                    2, 2,
+                    isLShapeTop: true,
+                    lShapeCutout: new Control[] { cbCategories }),
+                new VisualControlGroup(new Control[] { cbCategories, cbStatement, txtStatement1, txtStatement2, btnStatementAdd }, 2, 2),
+                new VisualControlGroup(new Control[] { btnDelay, numDelay }, 2, 1),
+                new VisualControlGroup(new Control[] { btnBeep, numBeepTimes }, 2, 1),
+                new VisualControlGroup(new Control[] { txtLabel, btnGotoLabel, btnAddLabel }, 2, 2)
+            });
+
+            BindTabVisualGroups(tabOptions, new[]
+            {
+                new VisualControlGroup(new Control[] { label9, lstSoundItems, txtSoundItem, btnSoundTest, btnSoundAdd, btnSoundDelete }, 2, 3),
+                new VisualControlGroup(new Control[]
+                {
+                    chkInfiniteRange, chkProvoke, chkMagnet, chkLag, chkHidePlayers, chkSkipCutscenes,
+                    chkWalkSpeed, numWalkSpeed, chkFollowOnly, tbFollowPlayer2, chkAntiCounter,
+                    chkRespawnProvoke, chkDisableAnims, chkEnableSettings, numOptionsTimer, label6
+                }, 3, 3)
+            });
+
+            BindTabVisualGroups(tabOptions2, new[]
+            {
+                new VisualControlGroup(new Control[] { btnSetSpawn2, btnReloadMap, btnHideLoading }, 3, 3),
+                new VisualControlGroup(new Control[]
+                {
+                    txtUsername, btnchangeName, btnChangeNameCmd,
+                    txtGuild, btnchangeGuild, btnChangeGuildCmd,
+                    tbLevel, btnSetLevel, btnSetLevelCmd,
+                    numSetFPS, darkLabel11, btnSetFPS, btnSetFPSCmd
+                }, 3, 3),
+                new VisualControlGroup(new Control[] { chkGender, chkCorrection, colorfulCommands }, 3, 3)
+            });
+
+            BindTabVisualGroups(tabHunt, new[]
+            {
+                new VisualControlGroup(new Control[] { tbMapF, btnGetMapF, tbCellF, tbPadF, cbBlankFirstF }, 3, 3),
+                new VisualControlGroup(new Control[] { tbMonNameF, tbItemNameF, chkIsTempF, tbItemQtyF, chkAddToWhitelistF, btnAddCmdHunt }, 3, 3)
+            });
+        }
+
+        private static void BindTabVisualGroups(TabPage tab, VisualControlGroup[] groups)
+        {
+            if (tab == null || groups == null || groups.Length == 0)
+                return;
+
+            // Register every grouped control so CodexThemeEngine paints rounded corners & labels seamlessly onto the card surface
+            for (int i = 0; i < groups.Length; i++)
+            {
+                var controls = groups[i].Controls;
+                if (controls == null) continue;
+                for (int j = 0; j < controls.Length; j++)
+                {
+                    if (controls[j] != null)
+                        CodexThemeEngine.RegisterVisualCardControl(controls[j]);
+                }
+            }
+
+            tab.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                var prevMode = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+                float dpi = CodexThemeEngine.GetDpiScale(tab);
+                float radius = 9f * dpi;
+                Color cardBg = UISkinManager.CodexStyleEnabled
+                    ? CodexThemeEngine.GetCardSurfaceColor()
+                    : CodexThemeEngine.Blend(tab.BackColor, UISkinManager.NormalColor, 0.35f);
+                Color softBorder = CodexThemeEngine.GetSoftBorderColor(0.35f);
+
+                using (var fillBrush = new SolidBrush(cardBg))
+                using (var borderPen = new Pen(softBorder, 1f))
+                {
+                    for (int i = 0; i < groups.Length; i++)
+                    {
+                        var grp = groups[i];
+                        Rectangle bounds = ComputeGroupBounds(tab, grp.Controls, grp.PadX, grp.PadY);
+                        if (bounds.Width <= 4 || bounds.Height <= 4)
+                            continue;
+
+                        if (grp.IsLShapeTop && grp.LShapeCutout != null)
+                        {
+                            Rectangle cut = ComputeGroupBounds(tab, grp.LShapeCutout, 2, 1);
+                            if (cut.Width > 0 && cut.Height > 0 && cut.IntersectsWith(bounds))
+                            {
+                                int splitX = Math.Max(bounds.Left + 8, Math.Min(bounds.Right - 8, cut.Right + 2));
+                                int splitY = Math.Max(bounds.Top + 8, Math.Min(bounds.Bottom - 8, cut.Top - 1));
+                                RectangleF topBar = new RectangleF(bounds.Left + 0.5f, bounds.Top + 0.5f, bounds.Width - 1f, splitY - bounds.Top);
+                                RectangleF rightCol = new RectangleF(splitX + 0.5f, bounds.Top + 0.5f, bounds.Right - splitX - 1f, bounds.Height - 1f);
+                                using (var topPath = CodexThemeEngine.CreateRoundedRectPath(topBar, radius))
+                                using (var rightPath = CodexThemeEngine.CreateRoundedRectPath(rightCol, radius))
+                                {
+                                    g.FillPath(fillBrush, topPath);
+                                    g.FillPath(fillBrush, rightPath);
+                                }
+                                continue;
+                            }
+                        }
+
+                        RectangleF cardRect = new RectangleF(bounds.X + 0.5f, bounds.Y + 0.5f, bounds.Width - 1f, bounds.Height - 1f);
+                        using (var path = CodexThemeEngine.CreateRoundedRectPath(cardRect, radius))
+                        {
+                            g.FillPath(fillBrush, path);
+                            g.DrawPath(borderPen, path);
+                        }
+                    }
+                }
+
+                g.SmoothingMode = prevMode;
+            };
+        }
+
+        private static Rectangle ComputeGroupBounds(TabPage tab, Control[] controls, int padX, int padY)
+        {
+            int left = int.MaxValue;
+            int top = int.MaxValue;
+            int right = int.MinValue;
+            int bottom = int.MinValue;
+            for (int i = 0; i < controls.Length; i++)
+            {
+                Control c = controls[i];
+                if (c == null || c.IsDisposed || c.Parent != tab || !c.Visible)
+                    continue;
+                if (c.Left < left) left = c.Left;
+                if (c.Top < top) top = c.Top;
+                if (c.Right > right) right = c.Right;
+                if (c.Bottom > bottom) bottom = c.Bottom;
+            }
+            if (left == int.MaxValue)
+                return Rectangle.Empty;
+
+            int x = Math.Max(1, left - padX);
+            int y = Math.Max(1, top - padY);
+            int r = Math.Min(tab.ClientSize.Width - 2, right + padX);
+            int b = Math.Min(tab.ClientSize.Height - 2, bottom + padY);
+            return new Rectangle(x, y, Math.Max(0, r - x), Math.Max(0, b - y));
         }
 
         /// <summary>

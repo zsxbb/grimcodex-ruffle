@@ -71,6 +71,30 @@ pub fn edge_aa() -> bool {
     edge_mode() != EdgeMode::Off
 }
 
+thread_local! {
+    /// AQW build: true while tessellating a text glyph (see `with_glyph_tessellation`).
+    static GLYPH_TESSELLATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// AQW build: runs `f` with the current thread marked as tessellating a text glyph, so
+/// `edge_aa::centered_fill` can preserve legibility of ultra-thin fonts without affecting
+/// regular artwork or normal/bold text.
+pub fn with_glyph_tessellation<R>(f: impl FnOnce() -> R) -> R {
+    struct Guard(bool);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            GLYPH_TESSELLATION.with(|flag| flag.set(self.0));
+        }
+    }
+    let prev = GLYPH_TESSELLATION.with(|flag| flag.replace(true));
+    let _guard = Guard(prev);
+    f()
+}
+
+fn is_glyph_tessellation() -> bool {
+    GLYPH_TESSELLATION.with(std::cell::Cell::get)
+}
+
 /// AQW build: shapes with a fill drawn with hard edges, as its outline crosses itself or
 /// another of its loops (see `edge_aa::centered_fill`), for the log: their ids, until taken.
 static TANGLED_SHAPES: std::sync::Mutex<Vec<swf::CharacterId>> = std::sync::Mutex::new(Vec::new());
@@ -1779,6 +1803,93 @@ mod edge_aa {
             left_inside[r] = fill_rule.is_in(fallback_windings[2 * k]);
         }
         drop(outlines);
+        // AQW build: ultra-thin text glyphs (e.g. Helvetica Neue UltraLight/Thin in AQW's
+        // Stats Overview and Battle Analyzer) have strokes <= 1 px wide. Moving edges 0.5 px
+        // inward collapses holes over outer contours (O, 0, a, e, g) and dims `all_thin`
+        // strokes to 40-55% grey. For thin glyphs only, keep the original outline un-shrunk
+        // at full opacity with a 0.5 px outer fade, and smoothly ramp inward offset across
+        // 1.00..1.35 px so normal/bold text (>= 1.35 px) and all non-text artwork are untouched.
+        let mut glyph_inward = width;
+        if super::is_glyph_tessellation() && width > EPSILON {
+            let total_filled: f32 = rings
+                .iter()
+                .zip(&left_inside)
+                .map(|(r, &inside)| if inside { r.area } else { -r.area })
+                .sum();
+            let total_perimeter: f32 = rings.iter().map(|r| r.perimeter).sum();
+            if total_perimeter > EPSILON {
+                let avg_thickness_px = total_filled.max(0.0) / (total_perimeter * 2.0 * width);
+                if avg_thickness_px <= 1.00 {
+                    // Gamma-lifted coverage (`c^0.45`): keeps thin text clearly legible without
+                    // over-thickening at normal size or turning blocky/harsh when the window is shrunk.
+                    let linear_coverage = (avg_thickness_px / (avg_thickness_px + 0.5)).clamp(0.0, 1.0);
+                    let alpha = linear_coverage.powf(0.45);
+                    let mut builder = Path::builder();
+                    let mut thin_builder = (alpha < 1.0 && alpha > 0.0).then(Path::builder);
+                    let mut fade_points = Vec::new();
+                    let mut fade_runs = Vec::new();
+                    for (ring, left_is_inside) in rings.into_iter().zip(left_inside) {
+                        let Outline { points, normals, .. } = ring;
+                        let n = points.len();
+                        if n < 2 {
+                            continue;
+                        }
+                        let sign = if left_is_inside { -1.0 } else { 1.0 };
+                        let outer: Vec<Point> = (0..n)
+                            .map(|i| {
+                                let (a, b) = (normals[(i + n - 1) % n], normals[i]);
+                                let sum = a + b;
+                                let v = if sum.square_length() < EPSILON {
+                                    b
+                                } else {
+                                    let miter = sum.normalize();
+                                    miter / miter.dot(b).max(0.5)
+                                };
+                                points[i] + v * (sign * width)
+                            })
+                            .collect();
+                        if alpha > 0.0 {
+                            let start = fade_points.len();
+                            for i in 0..n {
+                                fade_points.push((
+                                    squash.undo(points[i]),
+                                    squash.undo(outer[i]),
+                                    1.0,
+                                    1.0,
+                                ));
+                            }
+                            fade_runs.push((start, n, alpha, true));
+                        }
+                        let mut ordered = points;
+                        if left_is_inside {
+                            ordered.reverse();
+                        }
+                        let target = match thin_builder.as_mut() {
+                            Some(tb) => tb,
+                            None if alpha >= 1.0 => &mut builder,
+                            None => continue,
+                        };
+                        target.begin(squash.undo(ordered[0]));
+                        for q in &ordered[1..] {
+                            target.line_to(squash.undo(*q));
+                        }
+                        target.end(true);
+                    }
+                    let thin = thin_builder
+                        .map(|tb| vec![(tb.build(), alpha)])
+                        .unwrap_or_default();
+                    return Some(Centered {
+                        outline: builder.build(),
+                        thin,
+                        fade_points,
+                        fade_runs,
+                    });
+                } else if avg_thickness_px < 1.35 {
+                    let t = (avg_thickness_px - 1.00) / 0.35;
+                    glyph_inward = width * (0.5 + 0.5 * t);
+                }
+            }
+        }
         let rings: Vec<Ring> = rings
             .into_iter()
             .zip(left_inside)
@@ -1791,7 +1902,7 @@ mod edge_aa {
                 let normal = |i: usize| normals[i] * sign;
                 let along = |i: usize| Vector::new(normals[i].y, -normals[i].x);
                 let offset = |i: usize| match sides[i] {
-                    Side::Faded | Side::Seam => -width,
+                    Side::Faded | Side::Seam => -glyph_inward,
                     Side::Under => width,
                     Side::Hard => 0.0,
                 };
