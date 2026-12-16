@@ -216,7 +216,7 @@
       "plates.heading": "Kenapa Memakai GrimCodex Ruffle",
       "plates.sub": "Dibuat agar AQW berjalan lancar di Windows modern dengan alat bantu harian dalam satu aplikasi.",
       "plates.c1Tag": "#1 RINGAN & STABIL",
-      "plates.c1Title": "The Grimoire Must Live-On.",
+      "plates.c1Title": "Grimoire Harus Terus Hidup.",
       "plates.c1Desc": "Kami mengambil fondasi ikonik Grimoire dan mengangkatnya menjadi sesuatu yang luar biasa. Semua terlahir kembali dalam antarmuka Codex yang rapi, bebas lag, dan terus berkembang sesuai kebutuhan Anda.",
       "plates.c2Tag": "#2 BANTUAN BOSS & TIM",
       "plates.c2Title": "Siap untuk Ultra Boss",
