@@ -20,8 +20,8 @@
     <link rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   </noscript>
-  <link rel="stylesheet" href="./styles.css?v=2">
-  <script src="./app.js?v=2" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <script src="./app.js?v=3" defer></script>
 </head>
 
 <body>
@@ -176,8 +176,7 @@
               <span class="engraving-num" data-i18n="plates.c1Tag">#1 SMOOTH PERFORMANCE</span>
               <h3 class="engraving-title" data-i18n="plates.c1Title">1:1 Grimoire</h3>
               <p class="engraving-desc" data-i18n="plates.c1Desc">Built with a sleek, modern Codex UI and compatible with
-                Grimoire Li scripts, it offers all the familiar Grimoire-LI Client tools including the Bot Editor, Fast
-                Travels, Loaders, Bank Helper, Drop UI, Packet Tools, and community plugins.</p>
+                Grimoire Li scripts, it offers all the familiar Grimoire-LI Client tools.</p>
             </div>
             <a href="#download" class="engraving-frame-link" aria-label="Go to Download and Setup">
               <img src="./assets/plates/plate-ffi-spark.png" alt="Renaissance human hand and mechanical hand sparking"
@@ -238,6 +237,11 @@
             <p data-i18n="cap.swfDesc">Enhances the game screen with an updated /who room list (HP &amp; active
               potions), Stats Overview, Battle Analyzer, /join search, and animated emojis.</p>
           </div>
+          <div class="cap-item">
+            <h3 data-i18n="cap.ruffleTitle">Ruffle Settings (Built-in)</h3>
+            <p data-i18n="cap.ruffleDesc">Right-click the game screen to open it—switch Graphics (Auto, Vulkan, DX12),
+              Scale, Smooth Motion, Mute Audio, Show FPS, or Clean RAM.</p>
+          </div>
         </div>
 
         <div class="workbench-shell" aria-label="Interactive CODEX Tools simulator">
@@ -262,6 +266,8 @@
               class="wb-tab" tabindex="-1" data-i18n="wb.tabBypass">Bypass Map</button>
             <button type="button" role="tab" id="wtab-pinner" aria-selected="false" aria-controls="wpanel-pinner"
               class="wb-tab" tabindex="-1" data-i18n="wb.tabPinner">Quest Pinner</button>
+            <button type="button" role="tab" id="wtab-ruffle" aria-selected="false" aria-controls="wpanel-ruffle"
+              class="wb-tab" tabindex="-1" data-i18n="wb.tabRuffle">Ruffle Settings</button>
           </div>
 
           <div class="workbench-stage">
@@ -598,6 +604,90 @@
                   </div>
                   <p class="sim-hint" id="sim-hint"></p>
                 </div>
+              </div>
+            </div>
+
+            <!-- 11. Ruffle Settings -->
+            <div id="wpanel-ruffle" role="tabpanel" aria-labelledby="wtab-ruffle" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.ruffleTitle">Ruffle Settings (Built-in)</h3>
+                <p class="wb-desc" data-i18n="wb.ruffleDesc">
+                  Right-click anywhere on the game screen to open the built-in Ruffle Settings panel—no extra windows
+                  or client restarts needed.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.ruffleP1">Adjust render Scale (%), switch Graphics backend (Auto, Vulkan, DX12),
+                    or toggle Smooth Motion and Mute Audio.</li>
+                  <li data-i18n="wb.ruffleP2">Monitor live RAM usage, pick a memory limit, click Clean RAM, or toggle
+                    Show FPS on screen.</li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="ruffle-menu-mock" id="sim-ruffle-menu">
+                  <div class="ruffle-mock-head">
+                    <strong>GrimCodex</strong>
+                    <span id="sim-ruffle-badge" class="mono-muted">DX12 · 1.4.2</span>
+                  </div>
+                  <div class="ruffle-toggle-grid">
+                    <button type="button" id="sim-ruffle-smooth" class="ruffle-toggle-card" aria-pressed="false">
+                      <span class="ruffle-toggle-dot" aria-hidden="true"></span>
+                      <span class="ruffle-toggle-text">
+                        <strong>Smooth Motion</strong>
+                        <span id="sim-ruffle-smooth-state">Off</span>
+                      </span>
+                    </button>
+                    <button type="button" id="sim-ruffle-mute" class="ruffle-toggle-card" aria-pressed="false">
+                      <span class="ruffle-toggle-dot" aria-hidden="true"></span>
+                      <span class="ruffle-toggle-text">
+                        <strong>Mute Audio</strong>
+                        <span id="sim-ruffle-mute-state">Off</span>
+                      </span>
+                    </button>
+                  </div>
+                  <div class="ruffle-group-card">
+                    <div class="ruffle-row">
+                      <span>Scale</span>
+                      <div class="ruffle-stepper" role="group" aria-label="Render scale">
+                        <button type="button" id="sim-ruffle-scale-down" class="ruffle-step-btn"
+                          aria-label="Decrease scale">-</button>
+                        <span id="sim-ruffle-scale-val" class="ruffle-scale-val">100 %</span>
+                        <button type="button" id="sim-ruffle-scale-up" class="ruffle-step-btn"
+                          aria-label="Increase scale">+</button>
+                      </div>
+                    </div>
+                    <div class="ruffle-row ruffle-row-divider">
+                      <span>Graphics</span>
+                      <div class="ruffle-seg" role="group" aria-label="Graphics backend">
+                        <button type="button" class="ruffle-seg-btn" data-gfx="Auto" aria-pressed="false">Auto</button>
+                        <button type="button" class="ruffle-seg-btn" data-gfx="Vulkan"
+                          aria-pressed="false">Vulkan</button>
+                        <button type="button" class="ruffle-seg-btn" data-gfx="DX12" aria-pressed="true">DX12</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ruffle-bottom-grid">
+                    <div class="ruffle-ram-card">
+                      <div class="ruffle-ram-head">
+                        <span id="sim-ruffle-ram-label">RAM 441 MB</span>
+                        <select id="sim-ruffle-limit" class="ruffle-limit-select" aria-label="RAM Limit">
+                          <option value="1024" selected>Limit: 1 GB</option>
+                          <option value="2048">Limit: 2 GB</option>
+                          <option value="4096">Limit: 4 GB</option>
+                          <option value="0">No Limit</option>
+                        </select>
+                      </div>
+                      <div class="ruffle-ram-track" aria-hidden="true">
+                        <div id="sim-ruffle-ram-fill" class="ruffle-ram-fill" style="width: 43%"></div>
+                      </div>
+                    </div>
+                    <div class="ruffle-actions-col">
+                      <button type="button" id="sim-ruffle-fps" class="ruffle-action-btn" aria-pressed="false">Show
+                        FPS</button>
+                      <button type="button" id="sim-ruffle-clean" class="ruffle-action-btn">Clean RAM</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="sim-ruffle-log" class="wb-output" role="status" aria-live="polite"></div>
               </div>
             </div>
           </div>

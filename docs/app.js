@@ -39,7 +39,7 @@
       "plates.sub": "Built to keep AQW smooth on modern Windows PCs while giving you everyday tools in one place.",
       "plates.c1Tag": "#1 SMOOTH PERFORMANCE",
       "plates.c1Title": "1:1 Grimoire",
-      "plates.c1Desc": "Built with a sleek, modern Codex UI and compatible with Grimoire Li scripts, it offers all the familiar Grimoire-LI Client tools including the Bot Editor, Fast Travels, Loaders, Bank Helper, Drop UI, Packet Tools, and community plugins.",
+      "plates.c1Desc": "Built with a sleek, modern Codex UI and compatible with Grimoire Li scripts, it offers all the familiar Grimoire-LI Client tools.",
       "plates.c2Tag": "#2 BOSS & TEAM HELPERS",
       "plates.c2Title": "Built for Ultra Bosses",
       "plates.c2Desc": "Trigger skills on boss warnings, take turns taunting automatically, and bring alt characters along cleanly.",
@@ -57,6 +57,7 @@
       "wb.tabLag": "Super Lag Killer",
       "wb.tabMaid": "Maid Codex",
       "wb.tabChat": "Chat & Emojis",
+      "wb.tabRuffle": "Ruffle Settings",
       "wb.reset": "Reset",
       "wb.skillTitle": "Skill Moment",
       "wb.skillDesc": "Automatically fires your chosen skill right when a boss shows a warning message or reaches an HP percentage you set.",
@@ -123,6 +124,10 @@
       "wb.maidStopAll": "Stop All",
       "wb.maidAdd": "+ Add Alt",
       "wb.maidClassLabel": "Alt Class Preset",
+      "wb.ruffleTitle": "Ruffle Settings (Built-in)",
+      "wb.ruffleDesc": "Right-click anywhere on the game screen to open the built-in Ruffle Settings panel—no extra windows or client restarts needed.",
+      "wb.ruffleP1": "Adjust render Scale (%), switch Graphics backend (Auto, Vulkan, DX12), or toggle Smooth Motion and Mute Audio.",
+      "wb.ruffleP2": "Monitor live RAM usage, pick a memory limit, click Clean RAM, or toggle Show FPS on screen.",
       "sim.title": "Chat Shortcuts & Animated Emojis",
       "sim.sub": "Type /join to search AQW maps instantly, or type : to drop animated emojis right into your character speech bubble.",
       "sim.inputLabel": "Try typing /join or : emoji",
@@ -133,6 +138,8 @@
       "cap.codexDesc": "Adds Room Voice Chat, Maid Codex, Alchemist, Skill Moment, Loop Taunt, Quest Pinner, Bypass Map, UI Skins, and Super Lag Killer.",
       "cap.swfTitle": "CODEX In-Game SWF Interface",
       "cap.swfDesc": "Enhances the game screen with an updated /who room list (HP & active potions), Stats Overview, Battle Analyzer, /join search, and animated emojis.",
+      "cap.ruffleTitle": "Ruffle Settings (Built-in)",
+      "cap.ruffleDesc": "Right-click the game screen to open it—switch Graphics (Auto, Vulkan, DX12), Scale, Smooth Motion, Mute Audio, Show FPS, or Clean RAM.",
       "bank.title": "Ready-to-Use Scripts (CodexBank)",
       "bank.desc": "These scripts are already included inside the app under CodexBank. Search by boss, quest, or class to see what is inside.",
       "bank.sourceLocal": "Saved list loaded",
@@ -210,7 +217,7 @@
       "plates.sub": "Dibuat agar AQW berjalan lancar di Windows modern dengan alat bantu harian dalam satu aplikasi.",
       "plates.c1Tag": "#1 RINGAN & STABIL",
       "plates.c1Title": "1:1 Grimoire",
-      "plates.c1Desc": "Dibangun dengan antarmuka Codex yang rapi dan modern serta kompatibel dengan skrip Grimoire Li, lengkap dengan alat klien Grimoire-LI yang familier seperti Bot Editor, Fast Travels, Loaders, Bank Helper, Drop UI, Packet Tools, dan plugin komunitas.",
+      "plates.c1Desc": "Dibangun dengan antarmuka Codex yang rapi dan modern serta kompatibel dengan skrip Grimoire Li, lengkap dengan semua alat klien Grimoire-LI yang familier.",
       "plates.c2Tag": "#2 BANTUAN BOSS & TIM",
       "plates.c2Title": "Siap untuk Ultra Boss",
       "plates.c2Desc": "Pemicu skill otomatis saat pesan boss muncul, giliran taunt rapi, dan dukungan akun alt dalam satu aplikasi.",
@@ -228,6 +235,7 @@
       "wb.tabLag": "Super Lag Killer",
       "wb.tabMaid": "Maid Codex",
       "wb.tabChat": "Chat & Emoji",
+      "wb.tabRuffle": "Pengaturan Ruffle",
       "wb.reset": "Atur Ulang",
       "wb.skillTitle": "Skill Moment",
       "wb.skillDesc": "Otomatis mengaktifkan skill pilihan tepat saat boss memunculkan teks peringatan atau saat HP boss menyentuh batas yang Anda atur.",
@@ -294,6 +302,10 @@
       "wb.maidStopAll": "Hentikan Semua",
       "wb.maidAdd": "+ Tambah Alt",
       "wb.maidClassLabel": "Preset Class Alt",
+      "wb.ruffleTitle": "Ruffle Settings (Bawaan)",
+      "wb.ruffleDesc": "Klik kanan di mana saja pada layar game untuk membuka menu Ruffle Settings bawaan—tanpa jendela tambahan atau restart klien.",
+      "wb.ruffleP1": "Atur Scale (%) tampilan, pilih backend Graphics (Auto, Vulkan, DX12), serta nyalakan Smooth Motion atau Mute Audio.",
+      "wb.ruffleP2": "Pantau pemakaian RAM secara langsung, atur batas memori, klik Clean RAM, atau tampilkan Show FPS di layar.",
       "sim.title": "Pintasan Chat & Emoji Animasi",
       "sim.sub": "Ketik /join untuk mencari map AQW seketika, atau ketik : untuk mengirim emoji animasi ke balon chat karakter.",
       "sim.inputLabel": "Coba ketik /join atau : emoji",
@@ -304,6 +316,8 @@
       "cap.codexDesc": "Menambah Room Voice Chat, Maid Codex, Alchemist, Skill Moment, Loop Taunt, Quest Pinner, Bypass Map, UI Skins, dan Super Lag Killer.",
       "cap.swfTitle": "Antarmuka SWF CODEX In-Game",
       "cap.swfDesc": "Memperbarui layar game dengan daftar /who (HP & potion aktif), Stats Overview, Battle Analyzer, pencarian /join, serta emoji animasi.",
+      "cap.ruffleTitle": "Ruffle Settings (Bawaan)",
+      "cap.ruffleDesc": "Klik kanan layar game untuk membukanya—atur Graphics (Auto, Vulkan, DX12), Scale, Smooth Motion, Mute Audio, Show FPS, atau Clean RAM.",
       "bank.title": "Koleksi Skrip Siap Pakai (CodexBank)",
       "bank.desc": "Semua skrip ini sudah tersedia di dalam menu CodexBank aplikasi. Cari berdasarkan boss, quest, atau class untuk melihat daftarnya.",
       "bank.sourceLocal": "Daftar tersimpan dimuat",
@@ -412,7 +426,16 @@
       maidAlts: [
         { name: "Alt_Support1", cls: "Lord of Order" },
         { name: "Alt_Support2", cls: "ArchPaladin" }
-      ]
+      ],
+      ruffle: {
+        smooth: false,
+        mute: false,
+        scale: 100,
+        gfx: "DX12",
+        ramMb: 441,
+        limitMb: 1024,
+        showFps: false
+      }
     }
   };
 
@@ -1117,6 +1140,46 @@
         maidList.appendChild(row);
       });
     }
+
+    const r = state.wb.ruffle;
+    const rBadge = document.getElementById("sim-ruffle-badge");
+    const rSmooth = document.getElementById("sim-ruffle-smooth");
+    const rSmoothState = document.getElementById("sim-ruffle-smooth-state");
+    const rMute = document.getElementById("sim-ruffle-mute");
+    const rMuteState = document.getElementById("sim-ruffle-mute-state");
+    const rScaleVal = document.getElementById("sim-ruffle-scale-val");
+    const rRamLabel = document.getElementById("sim-ruffle-ram-label");
+    const rRamFill = document.getElementById("sim-ruffle-ram-fill");
+    const rFps = document.getElementById("sim-ruffle-fps");
+    const rLog = document.getElementById("sim-ruffle-log");
+
+    if (rBadge) {
+      rBadge.textContent = r.showFps ? `${r.gfx} · 60 FPS · 1.4.2` : `${r.gfx} · 1.4.2`;
+    }
+    if (rSmooth && rSmoothState) {
+      rSmooth.setAttribute("aria-pressed", String(r.smooth));
+      rSmoothState.textContent = r.smooth ? (id ? "Aktif" : "On") : (id ? "Mati" : "Off");
+    }
+    if (rMute && rMuteState) {
+      rMute.setAttribute("aria-pressed", String(r.mute));
+      rMuteState.textContent = r.mute ? (id ? "Aktif" : "On") : (id ? "Mati" : "Off");
+    }
+    if (rScaleVal) rScaleVal.textContent = `${r.scale} %`;
+    document.querySelectorAll(".ruffle-seg-btn").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-gfx") === r.gfx));
+    });
+    if (rRamLabel) rRamLabel.textContent = `RAM ${r.ramMb} MB`;
+    if (rRamFill) {
+      const denom = r.limitMb > 0 ? r.limitMb : 4096;
+      const pct = Math.max(8, Math.min(100, Math.round((r.ramMb / denom) * 100)));
+      rRamFill.style.width = `${pct}%`;
+    }
+    if (rFps) rFps.setAttribute("aria-pressed", String(r.showFps));
+    if (rLog && !rLog.dataset.custom) {
+      rLog.textContent = id
+        ? "Di dalam aplikasi, klik kanan layar game kapan saja untuk membuka menu ini."
+        : "Inside the app, right-click anywhere on the game screen to open this menu.";
+    }
   }
 
   function setupWorkbench() {
@@ -1401,6 +1464,120 @@
           state.wb.maidAlts[0].cls = maidClass.value;
           renderWorkbenchContent();
         }
+      });
+    }
+
+    // 10. Ruffle Settings
+    const rLog = document.getElementById("sim-ruffle-log");
+    const rSmooth = document.getElementById("sim-ruffle-smooth");
+    const rMute = document.getElementById("sim-ruffle-mute");
+    const rScaleDown = document.getElementById("sim-ruffle-scale-down");
+    const rScaleUp = document.getElementById("sim-ruffle-scale-up");
+    const rLimit = document.getElementById("sim-ruffle-limit");
+    const rFps = document.getElementById("sim-ruffle-fps");
+    const rClean = document.getElementById("sim-ruffle-clean");
+    const rMenu = document.getElementById("sim-ruffle-menu");
+
+    function setRuffleStatus(enText, idText) {
+      if (!rLog) return;
+      rLog.dataset.custom = "1";
+      rLog.textContent = state.lang === "id" ? idText : enText;
+    }
+
+    if (rSmooth) {
+      rSmooth.addEventListener("click", () => {
+        state.wb.ruffle.smooth = !state.wb.ruffle.smooth;
+        setRuffleStatus(
+          `Smooth Motion turned ${state.wb.ruffle.smooth ? "On" : "Off"}.`,
+          `Smooth Motion ${state.wb.ruffle.smooth ? "diaktifkan" : "dimatikan"}.`
+        );
+        renderWorkbenchContent();
+      });
+    }
+    if (rMute) {
+      rMute.addEventListener("click", () => {
+        state.wb.ruffle.mute = !state.wb.ruffle.mute;
+        setRuffleStatus(
+          `Game audio ${state.wb.ruffle.mute ? "muted" : "unmuted"}.`,
+          `Suara game ${state.wb.ruffle.mute ? "dibisukan" : "dinyalakan kembali"}.`
+        );
+        renderWorkbenchContent();
+      });
+    }
+    if (rScaleDown) {
+      rScaleDown.addEventListener("click", () => {
+        state.wb.ruffle.scale = Math.max(50, state.wb.ruffle.scale - 10);
+        setRuffleStatus(
+          `Render scale set to ${state.wb.ruffle.scale}%.`,
+          `Skala render diatur ke ${state.wb.ruffle.scale}%.`
+        );
+        renderWorkbenchContent();
+      });
+    }
+    if (rScaleUp) {
+      rScaleUp.addEventListener("click", () => {
+        state.wb.ruffle.scale = Math.min(150, state.wb.ruffle.scale + 10);
+        setRuffleStatus(
+          `Render scale set to ${state.wb.ruffle.scale}%.`,
+          `Skala render diatur ke ${state.wb.ruffle.scale}%.`
+        );
+        renderWorkbenchContent();
+      });
+    }
+    document.querySelectorAll(".ruffle-seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const gfx = btn.getAttribute("data-gfx") || "DX12";
+        state.wb.ruffle.gfx = gfx;
+        setRuffleStatus(
+          `Graphics backend switched to ${gfx}.`,
+          `Backend grafis diganti ke ${gfx}.`
+        );
+        renderWorkbenchContent();
+      });
+    });
+    if (rLimit) {
+      rLimit.addEventListener("change", () => {
+        state.wb.ruffle.limitMb = Number(rLimit.value || 0);
+        const label = rLimit.options[rLimit.selectedIndex]?.text || "Limit";
+        setRuffleStatus(
+          `RAM ${label} selected.`,
+          `Batas RAM diatur ke ${label}.`
+        );
+        renderWorkbenchContent();
+      });
+    }
+    if (rFps) {
+      rFps.addEventListener("click", () => {
+        state.wb.ruffle.showFps = !state.wb.ruffle.showFps;
+        setRuffleStatus(
+          `FPS counter ${state.wb.ruffle.showFps ? "shown (60 FPS)" : "hidden"}.`,
+          `Penghitung FPS ${state.wb.ruffle.showFps ? "ditampilkan (60 FPS)" : "disembunyikan"}.`
+        );
+        renderWorkbenchContent();
+      });
+    }
+    if (rClean) {
+      rClean.addEventListener("click", () => {
+        const before = state.wb.ruffle.ramMb;
+        state.wb.ruffle.ramMb = before > 220 ? 184 : 441;
+        setRuffleStatus(
+          before > 220
+            ? `Clean RAM freed ${before - state.wb.ruffle.ramMb} MB (${state.wb.ruffle.ramMb} MB active).`
+            : "Demo RAM usage reset to 441 MB.",
+          before > 220
+            ? `Clean RAM membebaskan ${before - state.wb.ruffle.ramMb} MB (tersisa ${state.wb.ruffle.ramMb} MB).`
+            : "Simulasi pemakaian RAM direset ke 441 MB."
+        );
+        renderWorkbenchContent();
+      });
+    }
+    if (rMenu) {
+      rMenu.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        setRuffleStatus(
+          "Right-click detected—just like opening Ruffle Settings inside GrimCodex.",
+          "Klik kanan terdeteksi—persis seperti membuka Ruffle Settings di dalam GrimCodex."
+        );
       });
     }
 

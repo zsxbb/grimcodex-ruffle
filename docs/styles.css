@@ -981,6 +981,214 @@ img {
   color: #0E0E10;
 }
 
+/* Built-in Ruffle Settings Mockup */
+.ruffle-menu-mock {
+  background-color: #161618;
+  border: 1px solid #303036;
+  border-radius: 10px;
+  padding: 12px;
+  color: #F2F2F5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ruffle-mock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+  padding: 0 2px 2px;
+}
+
+.ruffle-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ruffle-toggle-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 10px;
+  background-color: #232327;
+  border: 1px solid #34343B;
+  border-radius: 8px;
+  color: #F2F2F5;
+  text-align: left;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+
+.ruffle-toggle-card[aria-pressed="true"] {
+  background-color: #2D2A32;
+  border-color: var(--accent);
+}
+
+.ruffle-toggle-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background-color: #F2F2F5;
+  flex: none;
+  opacity: 0.9;
+}
+
+.ruffle-toggle-card[aria-pressed="true"] .ruffle-toggle-dot {
+  background-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(212, 56, 74, 0.25);
+}
+
+.ruffle-toggle-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  font-size: 0.84rem;
+}
+
+.ruffle-toggle-text span {
+  font-size: 0.76rem;
+  color: #A6A6B0;
+}
+
+.ruffle-group-card {
+  background-color: #232327;
+  border: 1px solid #34343B;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ruffle-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.ruffle-row-divider {
+  padding-top: 8px;
+  border-top: 1px solid #323239;
+}
+
+.ruffle-stepper,
+.ruffle-seg {
+  display: inline-flex;
+  align-items: center;
+  background-color: #161618;
+  border: 1px solid #34343B;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.ruffle-step-btn,
+.ruffle-seg-btn {
+  min-width: 34px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: #B4B4BE;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.ruffle-step-btn:hover,
+.ruffle-seg-btn:hover {
+  color: #FFFFFF;
+}
+
+.ruffle-seg-btn[aria-pressed="true"] {
+  background-color: #5C5C66;
+  color: #FFFFFF;
+}
+
+.ruffle-scale-val {
+  min-width: 54px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  border-left: 1px solid #323239;
+  border-right: 1px solid #323239;
+  padding: 4px 8px;
+}
+
+.ruffle-bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.85fr);
+  gap: 8px;
+}
+
+.ruffle-ram-card {
+  background-color: #232327;
+  border: 1px solid #34343B;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ruffle-ram-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+
+.ruffle-limit-select {
+  background-color: #161618;
+  color: #F2F2F5;
+  border: 1px solid #3A3A42;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+}
+
+.ruffle-ram-track {
+  height: 10px;
+  border-radius: 999px;
+  background-color: #161618;
+  overflow: hidden;
+}
+
+.ruffle-ram-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: #F2F2F5;
+  transition: width 200ms var(--ease-out);
+}
+
+.ruffle-actions-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ruffle-action-btn {
+  min-height: 36px;
+  padding: 6px 10px;
+  background-color: #232327;
+  border: 1px solid #34343B;
+  border-radius: 8px;
+  color: #F2F2F5;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.ruffle-action-btn[aria-pressed="true"] {
+  background-color: #5C5C66;
+  border-color: #7A7A86;
+}
+
 .sim-presets {
   display: flex;
   flex-wrap: wrap;
@@ -1130,7 +1338,7 @@ img {
 
 .capability-matrix {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-top: 1px solid var(--hairline);
   border-left: 1px solid var(--hairline);
   background-color: var(--surface);
@@ -1736,6 +1944,8 @@ img {
   .hero-facts,
   .plates-grid,
   .capability-matrix,
+  .ruffle-toggle-grid,
+  .ruffle-bottom-grid,
   .bank-grid,
   .credits-list {
     grid-template-columns: 1fr;
