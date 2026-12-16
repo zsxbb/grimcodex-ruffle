@@ -79,6 +79,12 @@ namespace Grimoire.UI
         }
 
         private static readonly ConditionalWeakTable<Form, DpiCacheEntry> _dpiCache = new ConditionalWeakTable<Form, DpiCacheEntry>();
+        private sealed class ChromeStamp
+        {
+            public IntPtr Hwnd;
+            public int ThemeVersion;
+        }
+        private static readonly ConditionalWeakTable<Form, ChromeStamp> _chromeStamps = new ConditionalWeakTable<Form, ChromeStamp>();
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -583,6 +589,11 @@ namespace Grimoire.UI
             try
             {
                 IntPtr hwnd = form.Handle;
+                int themeVer = UISkinManager.CurrentThemeVersion;
+                ChromeStamp stamp = _chromeStamps.GetOrCreateValue(form);
+                if (stamp.Hwnd == hwnd && stamp.ThemeVersion == themeVer)
+                    return;
+
                 int cornerPref = DWMWCP_ROUND;
                 DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
 
@@ -598,6 +609,9 @@ namespace Grimoire.UI
                 Color subtleBorder = Blend(UISkinManager.BaseColor, UISkinManager.BorderColor, 0.55f);
                 int borderColor = ColorToColorRef(subtleBorder);
                 DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
+
+                stamp.Hwnd = hwnd;
+                stamp.ThemeVersion = themeVer;
             }
             catch { }
         }
@@ -846,14 +860,14 @@ namespace Grimoire.UI
             private void OnMouseEnter(object sender, EventArgs e)
             {
                 _isHovered = true;
-                SafeInvalidate();
+                RefreshBorderOrInvalidate();
             }
 
             private void OnMouseLeave(object sender, EventArgs e)
             {
                 _isHovered = false;
                 _isPressed = false;
-                SafeInvalidate();
+                RefreshBorderOrInvalidate();
             }
 
             private void OnMouseDown(object sender, MouseEventArgs e)
@@ -862,14 +876,16 @@ namespace Grimoire.UI
                 {
                     _isPressed = true;
                     _lastMouse = e.Location;
-                    SafeInvalidate();
+                    if (!(_control is TextBox) && !(_control is GroupBox))
+                        SafeInvalidate();
                 }
             }
 
             private void OnMouseUp(object sender, MouseEventArgs e)
             {
                 _isPressed = false;
-                SafeInvalidate();
+                if (!(_control is TextBox) && !(_control is GroupBox))
+                    SafeInvalidate();
             }
 
             private void OnMouseMove(object sender, MouseEventArgs e)
@@ -883,12 +899,34 @@ namespace Grimoire.UI
 
             private void OnFocusChanged(object sender, EventArgs e)
             {
+                RefreshBorderOrInvalidate();
+            }
+
+            private void RefreshBorderOrInvalidate()
+            {
+                if (!UISkinManager.CodexStyleEnabled || _control == null || _control.IsDisposed || !_control.IsHandleCreated)
+                    return;
+
+                if (_control is TextBox tb)
+                {
+                    PaintTextBoxBorder(tb, tb.Handle);
+                    return;
+                }
+                if (_control is NumericUpDown nud && !_isNumericSpinner)
+                {
+                    PaintNumericBorder(nud, nud.Handle);
+                    return;
+                }
+                if (_control is GroupBox)
+                {
+                    return;
+                }
                 SafeInvalidate();
             }
 
             private void SafeInvalidate()
             {
-                if (_control != null && !_control.IsDisposed && _control.IsHandleCreated)
+                if (_control != null && !_control.IsDisposed && _control.IsHandleCreated && _control.Visible)
                 {
                     _control.Invalidate();
                 }
@@ -907,22 +945,22 @@ namespace Grimoire.UI
                 const int WM_NCPAINT = 0x0085;
                 const int WM_PRINTCLIENT = 0x0318;
 
-                // TextBox: let Win32 handle native text editing/caret/selection, only refine the border cleanly
+                // TextBox: only paint custom border on WM_NCPAINT / focus / hover (skip caret-blink WM_PAINT!)
                 if (_control is TextBox tb)
                 {
                     base.WndProc(ref m);
-                    if (m.Msg == WM_NCPAINT || m.Msg == WM_PAINT)
+                    if (m.Msg == WM_NCPAINT)
                     {
                         PaintTextBoxBorder(tb, m.HWnd);
                     }
                     return;
                 }
 
-                // NumericUpDown outer container: let base handle layout, then draw crisp Codex border
+                // NumericUpDown outer container: let base handle layout, then draw crisp Codex border on WM_NCPAINT
                 if (_control is NumericUpDown nud && !_isNumericSpinner)
                 {
                     base.WndProc(ref m);
-                    if (m.Msg == WM_NCPAINT || m.Msg == WM_PAINT)
+                    if (m.Msg == WM_NCPAINT)
                     {
                         PaintNumericBorder(nud, m.HWnd);
                     }
@@ -958,6 +996,11 @@ namespace Grimoire.UI
 
                 if (m.Msg == WM_PAINT)
                 {
+                    if (!_control.Visible)
+                    {
+                        base.WndProc(ref m);
+                        return;
+                    }
                     Rectangle rect = _control.ClientRectangle;
                     if (rect.Width <= 0 || rect.Height <= 0)
                     {

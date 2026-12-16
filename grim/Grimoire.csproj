@@ -215,6 +215,8 @@
     <Compile Include="Grimoire\Botting\Commands\Misc\Statements\CmdTargetAuraLessThan.cs" />
     <Compile Include="Grimoire\Botting\Commands\Misc\Statements\CmdSpecialAnims.cs" />
     <Compile Include="Grimoire\Botting\Commands\Misc\Statements\CmdVarEqualVar.cs" />
+    <Compile Include="Grimoire\Botting\Commands\Misc\Statements\CmdVarIs.cs" />
+    <Compile Include="Grimoire\Botting\Commands\Misc\Statements\CmdVarIsNot.cs" />
     <Compile Include="Grimoire\Botting\Commands\Misc\Statements\CmdVarNotEqualVar.cs" />
     <Compile Include="Grimoire\Botting\Commands\Quest\CmdAddQuestList.cs" />
     <Compile Include="Grimoire\Botting\Commands\Quest\CmdRemoveQuestList.cs" />
@@ -282,6 +284,9 @@
     </Compile>
     <Compile Include="Grimoire\UI\AlchemistForm.Designer.cs">
       <DependentUpon>AlchemistForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Grimoire\UI\AutoAttackConfigForm.cs">
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="Grimoire\UI\Maid\WhitelistMap\WhitelistMap.cs">
       <SubType>Form</SubType>
@@ -592,12 +597,6 @@
     <Compile Include="Grimoire\UI\CosmeticForm.Designer.cs">
       <DependentUpon>CosmeticForm.cs</DependentUpon>
     </Compile>
-    <Compile Include="Grimoire\UI\DevTest.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="Grimoire\UI\DevTest.Designer.cs">
-      <DependentUpon>DevTest.cs</DependentUpon>
-    </Compile>
     <Compile Include="Grimoire\UI\DPSForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -703,9 +702,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Grimoire\UI\CosmeticForm.resx">
       <DependentUpon>CosmeticForm.cs</DependentUpon>
-    </EmbeddedResource>
-    <EmbeddedResource Include="Grimoire\UI\DevTest.resx">
-      <DependentUpon>DevTest.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Grimoire\UI\DPSForm.resx">
       <DependentUpon>DPSForm.cs</DependentUpon>

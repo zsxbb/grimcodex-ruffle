@@ -1,7 +1,8 @@
-﻿using Grimoire.Game;
+using Grimoire.Game;
 using Grimoire.Game.Data;
 using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace Grimoire.Botting.Commands.Misc.Statements
@@ -52,38 +53,35 @@ namespace Grimoire.Botting.Commands.Misc.Statements
                 default:
                     break;
             }
-            string RealString = Value2;
-			if (RealString.ContainsIgnoreCase(".qty"))
+            string key = NormalizeVarKey(Value1);
+            if (string.IsNullOrEmpty(key))
+                return Task.FromResult<object>(null);
+
+            string RealString = Value2 ?? string.Empty;
+            if (RealString.ContainsIgnoreCase(".qty"))
             {
-				RealString.Replace(".qty","");
-				RealString = Player.Inventory.Items.FirstOrDefault(i => Value2.EqualsIgnoreCase(i.Name))?.Quantity.ToString() ?? "0";
+                string itemName = Regex.Replace(RealString, @"\.qty", "", RegexOptions.IgnoreCase).Trim();
+                if (itemName.IndexOf('[') >= 0 && !skipScan)
+                    itemName = instance.ResolveVars(itemName);
+                int invQty = Player.Inventory.Items.FirstOrDefault(i => itemName.EqualsIgnoreCase(i.Name))?.Quantity ?? 0;
+                int tempQty = Player.TempInventory.Items.FirstOrDefault(i => itemName.EqualsIgnoreCase(i.Name))?.Quantity ?? 0;
+                RealString = (invQty > 0 ? invQty : tempQty).ToString();
             }
-			else if (RealString.Contains("[") && !skipScan)
+            else if ((RealString.Contains("[") || RealString.Contains("{PLAYERNAME}")) && !skipScan)
             {
-                RealVar = instance.ResolveVars(Value2);
+                RealVar = instance.ResolveVars(RealString);
                 RealString = RealVar;
             }
-            /*else if (RealString.Contains(".qty"))
-            {
-                RealString = RealString.Replace(".qty", "");
-                var tempitem = Player.TempInventory.Items.FirstOrDefault(i => i.Name.IndexOf(RealString, System.StringComparison.OrdinalIgnoreCase) >= 0);
-                if (tempitem != null)
-                    RealVar = tempitem.Quantity.ToString();
-                var invitem = Player.Inventory.Items.FirstOrDefault(i => i.Name.IndexOf(RealString,System.StringComparison.OrdinalIgnoreCase) >=0 );
-                if (invitem != null)
-                    RealVar = tempitem.Quantity.ToString();
-            }*/ //experimental changes for  getting certain item's qty according to its name
 
-            if (!Configuration.Tempvariable.ContainsKey(Value1))
-                Configuration.Tempvariable.Add(Value1, RealString);
-            else
-                Configuration.Tempvariable[Value1] = RealString;
+            Configuration.Tempvariable[key] = RealString;
 
             return Task.FromResult<object>(null);
         }
         private string RealVar;
         public override string ToString()
         {
+            if (Value1 == null && Value2 == null)
+                return Text;
             if (!string.IsNullOrEmpty(RealVar))
             {
                 return $"Variable {Value1}:{Value2} => {RealVar}";

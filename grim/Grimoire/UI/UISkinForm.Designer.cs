@@ -24,9 +24,6 @@ namespace Grimoire.UI
             this.lblHeader = new DarkUI.Controls.DarkLabel();
             this.lblPreset = new DarkUI.Controls.DarkLabel();
             this.cbPresets = new DarkUI.Controls.DarkComboBox();
-            this.lblFont = new DarkUI.Controls.DarkLabel();
-            this.cbFont = new DarkUI.Controls.DarkComboBox();
-            this.chkCodexStyle = new DarkUI.Controls.DarkCheckBox();
             this.pnlColors = new System.Windows.Forms.Panel();
             this.lblBase = new DarkUI.Controls.DarkLabel();
             this.pnlBase = new System.Windows.Forms.Panel();
@@ -111,37 +108,6 @@ namespace Grimoire.UI
             this.cbPresets.TabIndex = 2;
             this.cbPresets.SelectedIndexChanged += new System.EventHandler(this.cbPresets_SelectedIndexChanged);
             // 
-            // lblFont
-            // 
-            this.lblFont.AutoSize = true;
-            this.lblFont.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(247)))));
-            this.lblFont.Location = new System.Drawing.Point(12, 58);
-            this.lblFont.Name = "lblFont";
-            this.lblFont.Size = new System.Drawing.Size(46, 13);
-            this.lblFont.TabIndex = 3;
-            this.lblFont.Text = "UI Font:";
-            // 
-            // cbFont
-            // 
-            this.cbFont.FormattingEnabled = true;
-            this.cbFont.Location = new System.Drawing.Point(70, 54);
-            this.cbFont.Name = "cbFont";
-            this.cbFont.Size = new System.Drawing.Size(144, 21);
-            this.cbFont.TabIndex = 4;
-            this.cbFont.SelectedIndexChanged += new System.EventHandler(this.cbFont_SelectedIndexChanged);
-            // 
-            // chkCodexStyle
-            // 
-            this.chkCodexStyle.AutoSize = false;
-            this.chkCodexStyle.Checked = true;
-            this.chkCodexStyle.Location = new System.Drawing.Point(222, 56);
-            this.chkCodexStyle.Name = "chkCodexStyle";
-            this.chkCodexStyle.Size = new System.Drawing.Size(112, 18);
-            this.chkCodexStyle.TabIndex = 5;
-            this.chkCodexStyle.Tag = "codex-switch";
-            this.chkCodexStyle.Text = "Codex Style";
-            this.chkCodexStyle.CheckedChanged += new System.EventHandler(this.chkCodexStyle_CheckedChanged);
-            // 
             // pnlColors
             // 
             this.pnlColors.BorderStyle = System.Windows.Forms.BorderStyle.None;
@@ -177,10 +143,10 @@ namespace Grimoire.UI
             this.pnlColors.Controls.Add(this.pnlAccent);
             this.pnlColors.Controls.Add(this.lblAccentHex);
             this.pnlColors.Controls.Add(this.btnPickAccent);
-            this.pnlColors.Location = new System.Drawing.Point(12, 82);
+            this.pnlColors.Location = new System.Drawing.Point(12, 58);
             this.pnlColors.Name = "pnlColors";
             this.pnlColors.Size = new System.Drawing.Size(322, 202);
-            this.pnlColors.TabIndex = 6;
+            this.pnlColors.TabIndex = 3;
             // 
             // lblBase
             // 
@@ -493,10 +459,10 @@ namespace Grimoire.UI
             this.grpPreview.Controls.Add(this.chkPreviewSwitch);
             this.grpPreview.Controls.Add(this.tbPreviewSlider);
             this.grpPreview.Controls.Add(this.lblPreviewSecondary);
-            this.grpPreview.Location = new System.Drawing.Point(12, 290);
+            this.grpPreview.Location = new System.Drawing.Point(12, 266);
             this.grpPreview.Name = "grpPreview";
             this.grpPreview.Size = new System.Drawing.Size(322, 82);
-            this.grpPreview.TabIndex = 7;
+            this.grpPreview.TabIndex = 4;
             this.grpPreview.TabStop = false;
             this.grpPreview.Text = "Live Codex Preview";
             // 
@@ -554,40 +520,40 @@ namespace Grimoire.UI
             // btnApply
             // 
             this.btnApply.Checked = false;
-            this.btnApply.Location = new System.Drawing.Point(12, 378);
+            this.btnApply.Location = new System.Drawing.Point(12, 354);
             this.btnApply.Name = "btnApply";
             this.btnApply.Size = new System.Drawing.Size(76, 24);
-            this.btnApply.TabIndex = 8;
+            this.btnApply.TabIndex = 5;
             this.btnApply.Text = "Apply";
             this.btnApply.Click += new System.EventHandler(this.btnApply_Click);
             // 
             // btnSave
             // 
             this.btnSave.Checked = true;
-            this.btnSave.Location = new System.Drawing.Point(94, 378);
+            this.btnSave.Location = new System.Drawing.Point(94, 354);
             this.btnSave.Name = "btnSave";
             this.btnSave.Size = new System.Drawing.Size(76, 24);
-            this.btnSave.TabIndex = 9;
+            this.btnSave.TabIndex = 6;
             this.btnSave.Text = "Save";
             this.btnSave.Click += new System.EventHandler(this.btnSave_Click);
             // 
             // btnReset
             // 
             this.btnReset.Checked = false;
-            this.btnReset.Location = new System.Drawing.Point(176, 378);
+            this.btnReset.Location = new System.Drawing.Point(176, 354);
             this.btnReset.Name = "btnReset";
             this.btnReset.Size = new System.Drawing.Size(76, 24);
-            this.btnReset.TabIndex = 10;
+            this.btnReset.TabIndex = 7;
             this.btnReset.Text = "Reset";
             this.btnReset.Click += new System.EventHandler(this.btnReset_Click);
             // 
             // btnClose
             // 
             this.btnClose.Checked = false;
-            this.btnClose.Location = new System.Drawing.Point(258, 378);
+            this.btnClose.Location = new System.Drawing.Point(258, 354);
             this.btnClose.Name = "btnClose";
             this.btnClose.Size = new System.Drawing.Size(76, 24);
-            this.btnClose.TabIndex = 11;
+            this.btnClose.TabIndex = 8;
             this.btnClose.Text = "Close";
             this.btnClose.Click += new System.EventHandler(this.btnClose_Click);
             // 
@@ -595,13 +561,10 @@ namespace Grimoire.UI
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(346, 410);
+            this.ClientSize = new System.Drawing.Size(346, 386);
             this.Controls.Add(this.lblHeader);
             this.Controls.Add(this.lblPreset);
             this.Controls.Add(this.cbPresets);
-            this.Controls.Add(this.lblFont);
-            this.Controls.Add(this.cbFont);
-            this.Controls.Add(this.chkCodexStyle);
             this.Controls.Add(this.pnlColors);
             this.Controls.Add(this.grpPreview);
             this.Controls.Add(this.btnApply);
@@ -629,9 +592,6 @@ namespace Grimoire.UI
         private DarkUI.Controls.DarkLabel lblHeader;
         private DarkUI.Controls.DarkLabel lblPreset;
         private DarkUI.Controls.DarkComboBox cbPresets;
-        private DarkUI.Controls.DarkLabel lblFont;
-        private DarkUI.Controls.DarkComboBox cbFont;
-        private DarkUI.Controls.DarkCheckBox chkCodexStyle;
         private System.Windows.Forms.Panel pnlColors;
         private DarkUI.Controls.DarkLabel lblBase;
         private System.Windows.Forms.Panel pnlBase;

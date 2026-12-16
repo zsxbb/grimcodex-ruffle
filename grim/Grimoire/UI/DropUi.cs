@@ -16,9 +16,10 @@ namespace Grimoire.UI
     {
         public static DropUi instance { get; } = new DropUi();
 
-        private readonly List<string> blacklisted = new List<string>();
+        private readonly HashSet<string> blacklisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private bool _layoutInitialized;
+        private bool _isTakingDrops;
 
         public DropUi()
         {
@@ -109,6 +110,7 @@ namespace Grimoire.UI
                 ClientSize = new Size(Math.Max(ClientSize.Width, minClientW), Math.Max(ClientSize.Height, minClientH));
             }
 
+            _lastAdjustedWidth = -1;
             AdjustColumnWidth();
         }
 
@@ -244,20 +246,56 @@ namespace Grimoire.UI
         private bool descending = false;
 
         private bool _adjustingColumns;
+        private int _lastAdjustedWidth = -1;
+        private float _lastAdjustedDpi;
+
+        private bool EnsureUiThread(Action uiAction)
+        {
+            if (IsDisposed || Disposing)
+                return false;
+
+            if (IsHandleCreated)
+            {
+                if (InvokeRequired)
+                {
+                    try { BeginInvoke(uiAction); } catch { }
+                    return false;
+                }
+                return true;
+            }
+
+            Root root = Root.Instance;
+            if (root != null && !root.IsDisposed && root.IsHandleCreated)
+            {
+                if (root.InvokeRequired)
+                {
+                    try { root.BeginInvoke(uiAction); } catch { }
+                    return false;
+                }
+                return true;
+            }
+
+            return false;
+        }
 
         private void AdjustColumnWidth()
         {
-            if (_adjustingColumns || listView == null || listView.IsDisposed || listView.Columns.Count < 4)
+            if (_adjustingColumns || listView == null || listView.IsDisposed || !IsHandleCreated || !listView.IsHandleCreated || listView.Columns.Count < 4)
                 return;
 
             int availableWidth = listView.ClientRectangle.Width;
             if (availableWidth <= 0)
                 return;
 
+            float dpi = CodexThemeEngine.GetDpiScale(listView);
+            if (availableWidth == _lastAdjustedWidth && Math.Abs(dpi - _lastAdjustedDpi) < 0.001f)
+                return;
+
             _adjustingColumns = true;
             try
             {
-                float dpi = CodexThemeEngine.GetDpiScale(listView);
+                _lastAdjustedWidth = availableWidth;
+                _lastAdjustedDpi = dpi;
                 Font f = listView.Font ?? Font;
                 int colPad = ScalePx(18, dpi);
 
@@ -309,11 +347,8 @@ namespace Grimoire.UI
         {
             if (string.IsNullOrEmpty(itemName)) return;
 
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(() => RemoveItem(itemName)));
+            if (!EnsureUiThread(() => RemoveItem(itemName)))
                 return;
-            }
 
             var item = listView.Items.Cast<ListViewItem>().FirstOrDefault(i => i.Text.EqualsIgnoreCase(itemName));
             if (item == null)
@@ -327,11 +362,8 @@ namespace Grimoire.UI
             if (item == null || string.IsNullOrWhiteSpace(item.Name))
                 return;
 
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(() => AddItem(item)));
+            if (!EnsureUiThread(() => AddItem(item)))
                 return;
-            }
 
             if (blacklisted.Contains(item.Name))
                 return;
@@ -345,7 +377,8 @@ namespace Grimoire.UI
                     {
                         i.SubItems[1].Text = (qty + item.Quantity).ToString();
                     }
-                    i.ListView.Invalidate(i.Bounds);
+                    if (IsHandleCreated && Visible && i.ListView != null)
+                        i.ListView.Invalidate(i.Bounds);
                     UpdateDropCount();
                     return;
                 }
@@ -365,6 +398,9 @@ namespace Grimoire.UI
 
         private async void btnTakeDrop_Click(object sender, EventArgs e)
         {
+            if (_isTakingDrops)
+                return;
+
             var selectedItems = GetSelected();
             if (selectedItems.Count == 0)
             {
@@ -372,23 +408,36 @@ namespace Grimoire.UI
                 return;
             }
 
-            foreach (var item in selectedItems)
+            _isTakingDrops = true;
+            try
             {
-                if (item.Tag is InventoryItem ii && ii.Id > 0)
+                foreach (var item in selectedItems)
                 {
-                    await World.DropStack.GetDrop(ii.Id);
+                    if (IsDisposed) return;
+                    if (item.Tag is InventoryItem ii && ii.Id > 0)
+                    {
+                        await World.DropStack.GetDrop(ii.Id);
+                    }
+                    else
+                    {
+                        await World.DropStack.GetDrop(item.Text);
+                    }
+                    await Task.Delay(250);
                 }
-                else
-                {
-                    await World.DropStack.GetDrop(item.Text);
-                }
-                await Task.Delay(250);
+                if (!IsDisposed)
+                    UpdateDropCount();
             }
-            UpdateDropCount();
+            finally
+            {
+                _isTakingDrops = false;
+            }
         }
 
         private async void btnTakeAcDrop_Click(object sender, EventArgs e)
         {
+            if (_isTakingDrops)
+                return;
+
             var toTakeIds = new HashSet<int>();
             var toTakeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -417,19 +466,30 @@ namespace Grimoire.UI
                 return;
             }
 
-            foreach (int id in toTakeIds)
+            _isTakingDrops = true;
+            try
             {
-                await World.DropStack.GetDrop(id);
-                await Task.Delay(250);
-            }
+                foreach (int id in toTakeIds)
+                {
+                    if (IsDisposed) return;
+                    await World.DropStack.GetDrop(id);
+                    await Task.Delay(250);
+                }
 
-            foreach (string name in toTakeNames)
+                foreach (string name in toTakeNames)
+                {
+                    if (IsDisposed) return;
+                    await World.DropStack.GetDrop(name);
+                    await Task.Delay(250);
+                }
+
+                if (!IsDisposed)
+                    UpdateDropCount();
+            }
+            finally
             {
-                await World.DropStack.GetDrop(name);
-                await Task.Delay(250);
+                _isTakingDrops = false;
             }
-
-            UpdateDropCount();
         }
 
         private void btnRejectBlacklist_Click(object sender, EventArgs e)
@@ -440,8 +500,7 @@ namespace Grimoire.UI
             foreach (var item in selected)
             {
                 string name = item.Text;
-                if (!blacklisted.Contains(name))
-                    blacklisted.Add(name);
+                blacklisted.Add(name);
 
                 var drop = World.DropStack.FirstOrDefault(d => d.Name.EqualsIgnoreCase(name));
                 if (drop != null)
@@ -450,7 +509,8 @@ namespace Grimoire.UI
                         Flash.Call("RejectDrop", new string[2] { drop.Name.ToLower(), drop.Id.ToString() });
                     World.DropStack.Remove(name);
                 }
-                listView.Items.Remove(item);
+                if (item.ListView != null)
+                    listView.Items.Remove(item);
             }
 
             UpdateDropCount();
@@ -482,11 +542,8 @@ namespace Grimoire.UI
 
         public void clearDrop()
         {
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(clearDrop));
+            if (!EnsureUiThread(clearDrop))
                 return;
-            }
 
             World.DropStack?.Clear();
             listView.Items.Clear();
@@ -509,13 +566,12 @@ namespace Grimoire.UI
 
         private void UpdateDropCount()
         {
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(UpdateDropCount));
+            if (!EnsureUiThread(UpdateDropCount))
                 return;
-            }
+
             lblCount.Text = $"Drop count : {listView.Items.Count}";
-            AdjustColumnWidth();
+            if (IsHandleCreated && Visible)
+                AdjustColumnWidth();
         }
 
         private void DropUi_FormClosing(object sender, FormClosingEventArgs e)

@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.4.2\nNew:\n1. Enhanced /who (or press \"U\") Area User List: live player HP, active Tonic/Elixir/Potion icons with hover details & cooldown timer, adaptive Class/Level updates, and live player roster sync on map change\nPatch:\n1. Improved Ruffle thin-font rendering legibility (Stats Overview, Battle Analyzer, and ultra-thin embedded fonts)\n2. 0-frame seamless /who open/close animation with zero idle overhead\n3. Performance & UI theme polish",
+  "changelog": "GrimCodex Ruffle v1.4.3\nNew:\n1. Redesigned Bank Manager (moved to Codex -> Bank below Alchemist): dual-pane Bank & Inventory view, single debounced search bar, Category/Type filters, Item ID column, live Bank/Bag slot counters, and Arrow/Swap transfers\n2. Added \"Set Config..\" in the Auto Attack dropdown with Class & Skill detection (POV Keyboard Key 2-6 -> Grim Skill 1-5), manual Class editor, and Edit Preset management\n3. Added \"Var is\" and \"Var is not\" statement commands in Bot Manager\n4. UI Skins refresh: added Neobrutalism, Chococake, and Deep Ocean Teal presets, renamed Cute Sakura, and unified Codex Style & UI font\nPatch:\n1. Renamed DropList to Drop UI, fixed 3x drop count multiplier bug, and fixed cross-thread UI freeze\n2. Fixed Bot Manager variable comparison statements (Var is equal to Var, Var is not equal to Var)\n3. Optimized menu bar and tool window responsiveness across Grimoire\n4. Removed legacy Dev Test and Walkspeed options",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

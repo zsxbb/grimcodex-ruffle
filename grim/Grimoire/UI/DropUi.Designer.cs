@@ -154,7 +154,7 @@ namespace Grimoire.UI
             this.Controls.Add(this.pnlBottom);
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.Name = "DropUi";
-            this.Text = "DropList";
+            this.Text = "Drop UI";
             this.TopMost = true;
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.DropUi_FormClosing);
             this.pnlBottom.ResumeLayout(false);

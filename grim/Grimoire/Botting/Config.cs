@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.IO;
@@ -27,6 +27,11 @@ namespace Grimoire.Botting
         public void Set(string key, string value)
         {
             Contents[key] = value;
+        }
+
+        public bool Remove(string key)
+        {
+            return Contents.Remove(key);
         }
 
         public void Save()

@@ -680,16 +680,6 @@ namespace Grimoire.Tools
                     JObject bigObject = ptext["b"]?["o"] as JObject;
                     if (bigObject != null)
                     {
-                        string rootCmd = (string)bigObject["cmd"];
-                        if (rootCmd == "dropItem")
-                        {
-                            HandleDropItemData(bigObject);
-                        }
-                        else if (rootCmd == "getDrop")
-                        {
-                            HandleGetDropData(bigObject);
-                        }
-
                         JArray actions = bigObject["a"] as JArray;
                         if (actions != null)
                         {
@@ -782,8 +772,6 @@ namespace Grimoire.Tools
             "\"loadInventoryBig\"",
             "\"moveToArea\"",
             "\"clearAuras\"",
-            "\"getDrop\"",
-            "\"dropItem\"",
             "\"mtls\"",
             "\"sAct\""
         };
@@ -839,14 +827,6 @@ namespace Grimoire.Tools
 
                     case "clearAuras":
                         AuraManager.SelfAura.ClearAllAura();
-                        break;
-
-                    case "getDrop":
-                        HandleGetDropData(data);
-                        break;
-
-                    case "dropItem":
-                        HandleDropItemData(data);
                         break;
 
                     case "mtls":

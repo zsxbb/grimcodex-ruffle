@@ -88,7 +88,7 @@ namespace Grimoire.UI
             },
             new ThemePreset
             {
-                Name = "Cute Sakura (Classic)",
+                Name = "Cute Sakura",
                 Base = Color.FromArgb(243, 222, 240),
                 Normal = Color.FromArgb(247, 168, 247),
                 Hover = Color.FromArgb(245, 37, 125),
@@ -133,6 +133,42 @@ namespace Grimoire.UI
                 Text = Color.FromArgb(245, 245, 245),
                 SecondaryText = Color.FromArgb(150, 150, 155),
                 Accent = Color.FromArgb(10, 132, 255)
+            },
+            new ThemePreset
+            {
+                Name = "Neobrutalism",
+                Base = Color.FromArgb(247, 247, 244),
+                Normal = Color.FromArgb(255, 255, 255),
+                Hover = Color.FromArgb(255, 240, 102),
+                Pressed = Color.FromArgb(255, 212, 59),
+                Border = Color.FromArgb(30, 30, 36),
+                Text = Color.FromArgb(24, 24, 27),
+                SecondaryText = Color.FromArgb(82, 82, 91),
+                Accent = Color.FromArgb(56, 189, 248)
+            },
+            new ThemePreset
+            {
+                Name = "Chococake",
+                Base = Color.FromArgb(242, 220, 161),
+                Normal = Color.FromArgb(255, 255, 245),
+                Hover = Color.FromArgb(236, 206, 145),
+                Pressed = Color.FromArgb(223, 184, 134),
+                Border = Color.FromArgb(105, 65, 50),
+                Text = Color.FromArgb(59, 32, 22),
+                SecondaryText = Color.FromArgb(105, 65, 50),
+                Accent = Color.FromArgb(204, 160, 118)
+            },
+            new ThemePreset
+            {
+                Name = "Deep Ocean Teal",
+                Base = Color.FromArgb(19, 32, 40),
+                Normal = Color.FromArgb(27, 45, 56),
+                Hover = Color.FromArgb(38, 64, 79),
+                Pressed = Color.FromArgb(22, 37, 46),
+                Border = Color.FromArgb(52, 87, 107),
+                Text = Color.FromArgb(226, 241, 245),
+                SecondaryText = Color.FromArgb(143, 170, 184),
+                Accent = Color.FromArgb(42, 157, 143)
             }
         };
 
@@ -140,7 +176,6 @@ namespace Grimoire.UI
         {
             InitializeComponent();
             PopulatePresets();
-            PopulateFonts();
 
             this.pnlColors.BorderStyle = BorderStyle.None;
             this.pnlColors.Paint += (s, e) =>
@@ -200,29 +235,15 @@ namespace Grimoire.UI
             _suppressEvents = false;
         }
 
-        private void PopulateFonts()
-        {
-            if (cbFont.Items.Count > 0) return;
-            _suppressEvents = true;
-            cbFont.Items.Clear();
-            foreach (string f in CodexThemeEngine.GetAvailableFontChoices())
-            {
-                cbFont.Items.Add(f);
-            }
-            _suppressEvents = false;
-        }
-
         private void UISkinForm_Load(object sender, EventArgs e)
         {
             PopulatePresets();
-            PopulateFonts();
             SyncFromActiveColors();
         }
 
         public void SyncFromActiveColors()
         {
             PopulatePresets();
-            PopulateFonts();
             _curBase = UISkinManager.BaseColor;
             _curNormal = UISkinManager.NormalColor;
             _curHover = UISkinManager.HoverColor;
@@ -231,12 +252,6 @@ namespace Grimoire.UI
             _curText = UISkinManager.TextColor;
             _curSecondaryText = UISkinManager.SecondaryTextColor;
             _curAccent = UISkinManager.AccentColor;
-
-            _suppressEvents = true;
-            chkCodexStyle.Checked = UISkinManager.CodexStyleEnabled;
-            int fontIdx = cbFont.FindStringExact(UISkinManager.UiFontPreference);
-            cbFont.SelectedIndex = fontIdx >= 0 ? fontIdx : 0;
-            _suppressEvents = false;
 
             DetectPreset();
             UpdateUiElements();
@@ -313,9 +328,6 @@ namespace Grimoire.UI
             cbPresets.BorderColor = _curBorder;
             cbPresets.ButtonColor = _curNormal;
             cbPresets.Invalidate();
-            cbFont.BorderColor = _curBorder;
-            cbFont.ButtonColor = _curNormal;
-            cbFont.Invalidate();
             grpPreview.BorderColor = _curBorder;
             grpPreview.Invalidate();
             pnlColors.Invalidate();
@@ -344,25 +356,6 @@ namespace Grimoire.UI
 
                 ApplyLive();
             }
-        }
-
-        private void cbFont_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            if (_suppressEvents) return;
-            string selected = cbFont.SelectedItem as string;
-            if (!string.IsNullOrWhiteSpace(selected))
-            {
-                UISkinManager.UiFontPreference = selected;
-                CodexThemeEngine.FontPreference = selected;
-                UISkinManager.RefreshAllForms();
-            }
-        }
-
-        private void chkCodexStyle_CheckedChanged(object sender, EventArgs e)
-        {
-            if (_suppressEvents) return;
-            UISkinManager.CodexStyleEnabled = chkCodexStyle.Checked;
-            UISkinManager.RefreshAllForms();
         }
 
         private void PickColor(ref Color target)
@@ -394,9 +387,7 @@ namespace Grimoire.UI
 
         private void btnSave_Click(object sender, EventArgs e)
         {
-            string fontPref = cbFont.SelectedItem as string ?? UISkinManager.UiFontPreference;
-            UISkinManager.CodexStyleEnabled = chkCodexStyle.Checked;
-            UISkinManager.Save(_curBase, _curNormal, _curHover, _curPressed, _curBorder, _curText, _curSecondaryText, _curAccent, fontPref);
+            UISkinManager.Save(_curBase, _curNormal, _curHover, _curPressed, _curBorder, _curText, _curSecondaryText, _curAccent);
             DarkMessageBox.Show(this, "Skin settings successfully saved to config!", "UI Skins", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -404,7 +395,7 @@ namespace Grimoire.UI
         {
             var result = DarkMessageBox.Show(
                 this,
-                "Reset UI style, font, and colors to the default Codex Dark theme?",
+                "Reset UI style and colors to the default Codex Dark theme?",
                 "Reset UI Skin",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning);

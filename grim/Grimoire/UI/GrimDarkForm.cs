@@ -44,9 +44,11 @@ namespace Grimoire.UI
         {
             try
             {
-                this.ShowIcon = true;
-                if (AppLogoIcon != null)
-                    this.Icon = AppLogoIcon;
+                if (!this.ShowIcon)
+                    this.ShowIcon = true;
+                Icon logo = AppLogoIcon;
+                if (logo != null && !ReferenceEquals(this.Icon, logo))
+                    this.Icon = logo;
             }
             catch { }
         }
@@ -65,7 +67,8 @@ namespace Grimoire.UI
 
         protected override void OnHandleCreated(EventArgs e)
         {
-            ApplyAppLogoIcon();
+            if (this.Icon == null)
+                ApplyAppLogoIcon();
             base.OnHandleCreated(e);
             CodexThemeEngine.InvalidateDpiCache(this);
             CodexThemeEngine.ApplyWindowChrome(this);
@@ -79,7 +82,6 @@ namespace Grimoire.UI
 
         protected override void OnLoad(EventArgs e)
         {
-            ApplyAppLogoIcon();
             base.OnLoad(e);
             UISkinManager.ApplyThemeIfNeeded(this);
         }

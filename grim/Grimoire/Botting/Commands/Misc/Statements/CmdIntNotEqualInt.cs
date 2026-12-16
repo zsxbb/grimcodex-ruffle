@@ -13,7 +13,9 @@ namespace Grimoire.Botting.Commands.Misc.Statements
 
         public Task Execute(IBotEngine instance)
         {
-            if (!(Configuration.Tempvalues[(instance.IsVar(Value1)  ? Configuration.Tempvariable[instance.GetVar(Value1)] : Value1)] != Configuration.Tempvalues[(instance.IsVar(Value2)  ? Configuration.Tempvariable[instance.GetVar(Value2)] : Value2)]))
+            if (TryResolveIntValue(instance, Value1, out int v1) &&
+                TryResolveIntValue(instance, Value2, out int v2) &&
+                v1 == v2)
             {
                 instance.Index++;
             }
@@ -22,6 +24,8 @@ namespace Grimoire.Botting.Commands.Misc.Statements
 
         public override string ToString()
         {
+            if (Value1 == null && Value2 == null)
+                return Text;
             return $"{Value1} != {Value2} (Int)";
         }
     }

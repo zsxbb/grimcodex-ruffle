@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Forms;
 using Grimoire.Botting;
 using Grimoire.UI;
-using System.Windows.Forms;
 
 namespace Grimoire.Tools
 {
@@ -64,6 +67,34 @@ namespace Grimoire.Tools
 		{
 			Config.Set(key, value);
 			Config.Save();
+		}
+
+		public static bool RemoveValue(string key)
+		{
+			bool removed = Config.Remove(key);
+			if (removed)
+				Config.Save();
+			return removed;
+		}
+
+		public static List<string> GetSkillPresetClasses()
+		{
+			var list = new List<string>();
+			try
+			{
+				foreach (string key in Config.Contents.Keys)
+				{
+					if (key != null && key.StartsWith(C_SKILL_PRESET_PREFIX, StringComparison.OrdinalIgnoreCase))
+					{
+						string cls = key.Substring(C_SKILL_PRESET_PREFIX.Length).Trim();
+						if (!string.IsNullOrEmpty(cls))
+							list.Add(cls);
+					}
+				}
+				list.Sort(StringComparer.OrdinalIgnoreCase);
+			}
+			catch { }
+			return list;
 		}
 	}
 }

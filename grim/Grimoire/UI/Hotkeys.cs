@@ -110,10 +110,6 @@ namespace Grimoire.UI
 			{
 				Root.Instance.ShowForm(DropUi.instance);
 			},
-			delegate
-			{
-				Root.Instance.ShowForm(DevTest.Instance);
-			},
             delegate
             {
 				Root.Instance.chkAutoAttack.Checked = !Root.Instance.chkAutoAttack.Checked;
@@ -425,8 +421,7 @@ namespace Grimoire.UI
             "Load Hair shop",
             "Load Armor Customizer",
             "Toggle Options",
-            "Show DropUi",
-            "Show Swf Dev test",
+            "Show Drop UI",
             "Start/Stop AutoAttack",
             "Reset Battle"});
             this.cbActions.Location = new System.Drawing.Point(124, 12);

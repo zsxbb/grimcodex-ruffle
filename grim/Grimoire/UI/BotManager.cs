@@ -2163,7 +2163,6 @@ namespace Grimoire.UI
         {
             numWalkSpeed.Enabled = !chkWalkSpeed.Checked;
             OptionsManager.WalkSpeed = (int)numWalkSpeed.Value;
-            Root.Instance.walkspeedToolStripMenuItem.Checked = chkWalkSpeed.Checked;
             while (chkWalkSpeed.Checked)
             {
                 OptionsManager.SetWalkSpeed();

@@ -40,9 +40,9 @@ namespace Grimoire.UI
         public static Color SecondaryTextColor { get; set; } = DefaultSecondaryText;
         public static Color AccentColor { get; set; } = DefaultAccent;
 
-        // Style & Typography Settings
-        public static bool CodexStyleEnabled { get; set; } = true;
-        public static string UiFontPreference { get; set; } = "Auto (Codex)";
+        // Style & Typography Settings (locked for consistent Codex appearance)
+        public static bool CodexStyleEnabled => true;
+        public static string UiFontPreference => "Auto (Codex)";
 
         private static readonly CustomDarkMenuRenderer SharedMenuRenderer = new CustomDarkMenuRenderer();
 
@@ -84,11 +84,6 @@ namespace Grimoire.UI
                     AccentColor = DeriveSmartAccent(BaseColor, HoverColor, BorderColor);
                 }
 
-                string codexStyleFlag = c.Get("CodexStyleEnabled");
-                CodexStyleEnabled = string.IsNullOrWhiteSpace(codexStyleFlag) || !codexStyleFlag.Equals("false", StringComparison.OrdinalIgnoreCase);
-
-                string fontPref = c.Get("UiFontName");
-                UiFontPreference = string.IsNullOrWhiteSpace(fontPref) ? "Auto (Codex)" : fontPref;
                 CodexThemeEngine.FontPreference = UiFontPreference;
 
                 KnownBaseArgb.Add(BaseColor.ToArgb());
@@ -147,11 +142,7 @@ namespace Grimoire.UI
         {
             try
             {
-                if (!string.IsNullOrWhiteSpace(fontPreference))
-                {
-                    UiFontPreference = fontPreference;
-                    CodexThemeEngine.FontPreference = fontPreference;
-                }
+                CodexThemeEngine.FontPreference = UiFontPreference;
 
                 Apply(baseColor, normal, hover, pressed, border, text, secondaryText, accent, true);
 
@@ -183,8 +174,6 @@ namespace Grimoire.UI
 
         public static void ResetToDefault()
         {
-            CodexStyleEnabled = true;
-            UiFontPreference = "Auto (Codex)";
             CodexThemeEngine.FontPreference = UiFontPreference;
             Save(DefaultBase, DefaultNormal, DefaultHover, DefaultPressed, DefaultBorder, DefaultText, DefaultSecondaryText, DefaultAccent, UiFontPreference);
         }
@@ -233,6 +222,7 @@ namespace Grimoire.UI
         }
 
         private static int _themeVersion = 1;
+        public static int CurrentThemeVersion => Volatile.Read(ref _themeVersion);
         private static readonly ConditionalWeakTable<Form, ThemeStamp> _appliedFormVersions = new ConditionalWeakTable<Form, ThemeStamp>();
 
         public static void RefreshAllForms()
@@ -356,9 +346,11 @@ namespace Grimoire.UI
                 {
                     try
                     {
-                        f.ShowIcon = true;
-                        if (GrimDarkForm.AppLogoIcon != null)
-                            f.Icon = GrimDarkForm.AppLogoIcon;
+                        if (!f.ShowIcon)
+                            f.ShowIcon = true;
+                        Icon logo = GrimDarkForm.AppLogoIcon;
+                        if (logo != null && !ReferenceEquals(f.Icon, logo))
+                            f.Icon = logo;
                     }
                     catch { }
                 }

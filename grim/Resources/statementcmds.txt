@@ -404,6 +404,20 @@
       "Description2": "Int2"
     },
     {
+      "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdVarIs, Grimoire",
+      "Tag": "Misc",
+      "Text": "Var is",
+      "Description1": "Var name",
+      "Description2": "Value"
+    },
+    {
+      "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdVarIsNot, Grimoire",
+      "Tag": "Misc",
+      "Text": "Var is not",
+      "Description1": "Var name",
+      "Description2": "Value"
+    },
+    {
       "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdVarEqualVar, Grimoire",
       "Tag": "Misc",
       "Text": "Var is equal to Var",

@@ -1,4 +1,4 @@
-﻿using Grimoire.Game;
+using Grimoire.Game;
 using System.Threading.Tasks;
 
 namespace Grimoire.Botting.Commands.Misc.Statements
@@ -13,8 +13,9 @@ namespace Grimoire.Botting.Commands.Misc.Statements
 
         public Task Execute(IBotEngine instance)
         {
-            if (Configuration.Tempvariable.ContainsKey(Value1))
-                Configuration.Tempvariable[Value1] = Value2;
+            string key = NormalizeVarKey(Value1);
+            if (!string.IsNullOrEmpty(key) && Configuration.Tempvariable.ContainsKey(key))
+                Configuration.Tempvariable[key] = ResolveLiteralOrVar(instance, Value2);
             else
                 instance.Index++;
 
@@ -23,6 +24,8 @@ namespace Grimoire.Botting.Commands.Misc.Statements
 
         public override string ToString()
         {
+            if (Value1 == null && Value2 == null)
+                return Text;
             return $"Update Variable {Value1}: {Value2}";
         }
     }

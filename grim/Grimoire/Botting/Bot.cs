@@ -29,6 +29,9 @@ namespace Grimoire.Botting
 
         public string ResolveVars(string value)
         {
+            if (string.IsNullOrEmpty(value))
+                return string.Empty;
+
             string result = value.Replace("{PLAYERNAME}", Player.Username);
             int safe = 0;
             // Match and replace all Tempvariable ex : "[var1]*[var2]"

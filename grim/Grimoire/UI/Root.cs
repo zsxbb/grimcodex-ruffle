@@ -84,6 +84,9 @@ namespace Grimoire.UI
         private volatile bool _isWindowMinimized;
         private volatile bool _isLowResourceActive;
         private System.Windows.Forms.Timer _menuAutoCloseTimer;
+        private System.Windows.Forms.Timer _prewarmTimer;
+        private int _prewarmStep;
+        private bool _fetchingCells;
         private ToolStripMenuItem _activeMenuDropDownItem;
         private int _menuOutsideStartTick;
 
@@ -95,9 +98,6 @@ namespace Grimoire.UI
 
         public IFlashBridge FlashBridge { get; private set; }
         private ToolStripMenuItem toolStripMenuItem1;
-        private ToolStripMenuItem devTestToolStripMenuItem;
-        public ToolStripMenuItem walkspeedToolStripMenuItem;
-        private ToolStripTextBox toolStripTextBox1;
         public ToolStripMenuItem enableOptionsToolStripMenuItem;
         private ToolStripMenuItem menuCharSelect;
         public ToolStripMenuItem maidStrip;
@@ -131,6 +131,7 @@ namespace Grimoire.UI
             InitializeComponent();
             Instance = this;
             _ = LogForm.Instance;
+            _ = DropUi.instance;
             InitializeMenuHoverAutoClose();
             this.Text = title;
             if (GrimDarkForm.AppLogoIcon != null)
@@ -278,8 +279,11 @@ namespace Grimoire.UI
                 chkAutoAttack.SetBounds(x, ctrlY, aaSwitchW, comboH);
                 x = chkAutoAttack.Right + tightGap;
 
-                int aaTextW = TextRenderer.MeasureText("Auto and Pot", cbAutoAttackMode.Font, new Size(int.MaxValue, comboH),
-                    TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+                int aaTextW = Math.Max(
+                    TextRenderer.MeasureText("Auto and Pot", cbAutoAttackMode.Font, new Size(int.MaxValue, comboH),
+                        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width,
+                    TextRenderer.MeasureText("Set Config..", cbAutoAttackMode.Font, new Size(int.MaxValue, comboH),
+                        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width);
                 int aaW = Math.Max((int)Math.Round(78f * dpi), aaTextW + (int)Math.Round(18f * dpi));
                 cbAutoAttackMode.SetBounds(x, ctrlY, aaW, comboH);
                 x = cbAutoAttackMode.Right + tightGap;
@@ -353,6 +357,7 @@ namespace Grimoire.UI
                             Hotkeys.Instance.LoadHotkeys();
                             LoadPlugins();
                             try { Grimoire.Tools.CodexInterface.CodexInterfacePayload.EnsureDriverSwfAndOverride(); } catch { }
+                            StartStaggeredPrewarm();
                         }));
                     }
                     catch { }
@@ -785,8 +790,77 @@ namespace Grimoire.UI
             ShowForm(PacketTamperer.Instance);
         }
 
+        private void StartStaggeredPrewarm()
+        {
+            if (IsDisposed || _prewarmTimer != null)
+                return;
+
+            Func<Form>[] targets = new Func<Form>[]
+            {
+                () => BankForm.Instance,
+                () => AutoAttackConfigForm.Instance,
+                () => Travel.Instance,
+                () => Loaders.Instance,
+                () => AlchemistForm.Instance,
+                () => CodexSkillForm.Instance,
+                () => CodexEnrageForm.Instance,
+                () => CodexForm.Instance,
+                () => CosmeticForm.Instance,
+                () => Set.Instance,
+                () => BotManager.Instance
+            };
+
+            _prewarmStep = 0;
+            _prewarmTimer = new System.Windows.Forms.Timer { Interval = 180 };
+            _prewarmTimer.Tick += (s, e) =>
+            {
+                if (IsDisposed || _prewarmStep >= targets.Length)
+                {
+                    if (_prewarmTimer != null)
+                    {
+                        _prewarmTimer.Stop();
+                        _prewarmTimer.Dispose();
+                        _prewarmTimer = null;
+                    }
+                    return;
+                }
+
+                try
+                {
+                    Form f = targets[_prewarmStep++]();
+                    if (f != null && !f.IsDisposed)
+                    {
+                        UISkinManager.ApplyThemeIfNeeded(f);
+                    }
+                }
+                catch { }
+            };
+            _prewarmTimer.Start();
+        }
+
+        private void CloseActiveMenuBeforeShow()
+        {
+            ToolStripMenuItem active = _activeMenuDropDownItem;
+            if (active != null)
+            {
+                _activeMenuDropDownItem = null;
+                _menuOutsideStartTick = 0;
+                _menuAutoCloseTimer?.Stop();
+                if (active.DropDown != null && active.DropDown.Visible)
+                {
+                    active.DropDown.Close(ToolStripDropDownCloseReason.ItemClicked);
+                }
+                darkMenuStrip1?.Update();
+            }
+        }
+
         public void ShowForm(Form form)
         {
+            if (form == null || form.IsDisposed)
+                return;
+
+            CloseActiveMenuBeforeShow();
+
             if (form == this)
             {
                 if (this.Visible)
@@ -811,8 +885,7 @@ namespace Grimoire.UI
                 {
                     this.Show();
                     this.WindowState = FormWindowState.Normal;
-                    this.BringToFront();
-                    this.Focus();
+                    this.Activate();
                     foreach (Form f in _visibleFormsBeforeHide)
                     {
                         if (f != null && !f.IsDisposed)
@@ -831,8 +904,7 @@ namespace Grimoire.UI
                 form.WindowState = FormWindowState.Normal;
                 UISkinManager.ApplyThemeIfNeeded(form);
                 form.Show();
-                form.BringToFront();
-                form.Focus();
+                form.Activate();
                 return;
             }
             else if (form.Visible)
@@ -840,26 +912,56 @@ namespace Grimoire.UI
                 form.Hide();
                 return;
             }
+
             UISkinManager.ApplyThemeIfNeeded(form);
             form.Show();
-            form.BringToFront();
-            form.Focus();
+            if (!form.Focused)
+                form.Activate();
         }
 
-        private void cbCells_Click(object sender, EventArgs e)
+        private async void cbCells_Click(object sender, EventArgs e)
         {
-            if (!Player.IsLoggedIn) return;
-            cbCells.Items.Clear();
-            ComboBox.ObjectCollection items = cbCells.Items;
-            object[] cells = World.Cells;
-            object[] items2 = cells;
-            items.AddRange(items2);
+            if (_fetchingCells || !Player.IsLoggedIn) return;
+            _fetchingCells = true;
+            try
+            {
+                string[] cells = await Task.Run(() =>
+                {
+                    try { return World.Cells; }
+                    catch { return null; }
+                });
+                if (IsDisposed || cells == null) return;
+
+                string prev = cbCells.SelectedItem as string;
+                cbCells.BeginUpdate();
+                try
+                {
+                    cbCells.Items.Clear();
+                    cbCells.Items.AddRange(cells);
+                    if (!string.IsNullOrEmpty(prev))
+                        cbCells.SelectedItem = prev;
+                }
+                finally
+                {
+                    cbCells.EndUpdate();
+                }
+            }
+            finally
+            {
+                _fetchingCells = false;
+            }
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                if (_prewarmTimer != null)
+                {
+                    _prewarmTimer.Stop();
+                    _prewarmTimer.Dispose();
+                    _prewarmTimer = null;
+                }
                 if (_menuAutoCloseTimer != null)
                 {
                     _menuAutoCloseTimer.Stop();
@@ -915,7 +1017,6 @@ namespace Grimoire.UI
             this.changeServerList = new System.Windows.Forms.ToolStripComboBox();
             this.DPSMeterToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.pvptoolStripMenuItem1 = new System.Windows.Forms.ToolStripMenuItem();
-            this.devTestToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.dropUiToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.packetsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.snifferToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -931,8 +1032,6 @@ namespace Grimoire.UI
             this.hidePlayersToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.skipCutscenesToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.disableAnimationsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.walkspeedToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.toolStripTextBox1 = new System.Windows.Forms.ToolStripTextBox();
             this.enableOptionsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.uiSkinsMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.maidStrip = new System.Windows.Forms.ToolStripMenuItem();
@@ -1140,12 +1239,14 @@ namespace Grimoire.UI
             this.cbAutoAttackMode.FormattingEnabled = true;
             this.cbAutoAttackMode.Items.AddRange(new object[] {
             "Auto Attack",
-            "Auto and Pot"});
+            "Auto and Pot",
+            "Set Config.."});
             this.cbAutoAttackMode.Location = new System.Drawing.Point(108, 5);
             this.cbAutoAttackMode.Name = "cbAutoAttackMode";
             this.cbAutoAttackMode.Size = new System.Drawing.Size(94, 22);
             this.cbAutoAttackMode.TabIndex = 40;
             this.cbAutoAttackMode.SelectedIndex = 0;
+            this.cbAutoAttackMode.SelectedIndexChanged += new System.EventHandler(this.cbAutoAttackMode_SelectedIndexChanged);
             // 
             // btnBank
             // 
@@ -1247,7 +1348,6 @@ namespace Grimoire.UI
             this.hotkeysToolStripMenuItem,
             this.pluginManagerToolStripMenuItem,
             this.cosmeticsToolStripMenuItem,
-            this.bankToolStripMenuItem,
             this.setsToolStripMenuItem,
             this.eyeDropperToolStripMenuItem,
             this.logsToolStripMenuItem1,
@@ -1255,7 +1355,6 @@ namespace Grimoire.UI
             this.changeServerMenuItem,
             this.DPSMeterToolStripMenuItem,
             this.pvptoolStripMenuItem1,
-            this.devTestToolStripMenuItem,
             this.dropUiToolStripMenuItem});
             this.toolsToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.toolsToolStripMenuItem.Name = "toolsToolStripMenuItem";
@@ -1313,7 +1412,7 @@ namespace Grimoire.UI
             this.bankToolStripMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
             this.bankToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.bankToolStripMenuItem.Name = "bankToolStripMenuItem";
-            this.bankToolStripMenuItem.Size = new System.Drawing.Size(187, 22);
+            this.bankToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
             this.bankToolStripMenuItem.Text = "Bank";
             this.bankToolStripMenuItem.Click += new System.EventHandler(this.bankToolStripMenuItem_Click);
             // 
@@ -1396,22 +1495,13 @@ namespace Grimoire.UI
             this.pvptoolStripMenuItem1.Visible = false;
             this.pvptoolStripMenuItem1.Click += new System.EventHandler(this.pvptoolStripMenuItem1_Click);
             // 
-            // devTestToolStripMenuItem
-            // 
-            this.devTestToolStripMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
-            this.devTestToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-            this.devTestToolStripMenuItem.Name = "devTestToolStripMenuItem";
-            this.devTestToolStripMenuItem.Size = new System.Drawing.Size(187, 22);
-            this.devTestToolStripMenuItem.Text = "Swf Dev Test";
-            this.devTestToolStripMenuItem.Click += new System.EventHandler(this.devTestToolStripMenuItem_Click);
-            // 
             // dropUiToolStripMenuItem
             // 
             this.dropUiToolStripMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
             this.dropUiToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.dropUiToolStripMenuItem.Name = "dropUiToolStripMenuItem";
             this.dropUiToolStripMenuItem.Size = new System.Drawing.Size(187, 22);
-            this.dropUiToolStripMenuItem.Text = "Drop Ui";
+            this.dropUiToolStripMenuItem.Text = "Drop UI";
             this.dropUiToolStripMenuItem.Click += new System.EventHandler(this.dropUiToolStripMenuItem_Click);
             // 
             // packetsToolStripMenuItem
@@ -1476,7 +1566,6 @@ namespace Grimoire.UI
             this.hidePlayersToolStripMenuItem,
             this.skipCutscenesToolStripMenuItem,
             this.disableAnimationsToolStripMenuItem,
-            this.walkspeedToolStripMenuItem,
             this.enableOptionsToolStripMenuItem});
             this.optionsToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
             this.optionsToolStripMenuItem.Name = "optionsToolStripMenuItem";
@@ -1579,29 +1668,6 @@ namespace Grimoire.UI
             this.disableAnimationsToolStripMenuItem.Text = "Disable Animations";
             this.disableAnimationsToolStripMenuItem.Visible = false;
             this.disableAnimationsToolStripMenuItem.Click += new System.EventHandler(this.disableAnimationsToolStripMenuItem_Click);
-            // 
-            // walkspeedToolStripMenuItem
-            // 
-            this.walkspeedToolStripMenuItem.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(36)))), ((int)(((byte)(36)))), ((int)(((byte)(46)))));
-            this.walkspeedToolStripMenuItem.CheckOnClick = true;
-            this.walkspeedToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.toolStripTextBox1});
-            this.walkspeedToolStripMenuItem.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-            this.walkspeedToolStripMenuItem.ImageScaling = System.Windows.Forms.ToolStripItemImageScaling.None;
-            this.walkspeedToolStripMenuItem.Margin = new System.Windows.Forms.Padding(0, 1, 0, 0);
-            this.walkspeedToolStripMenuItem.Name = "walkspeedToolStripMenuItem";
-            this.walkspeedToolStripMenuItem.Size = new System.Drawing.Size(176, 22);
-            this.walkspeedToolStripMenuItem.Text = "Walkspeed";
-            this.walkspeedToolStripMenuItem.Click += new System.EventHandler(this.walkspeedToolStripMenuItem_Click);
-            // 
-            // toolStripTextBox1
-            // 
-            this.toolStripTextBox1.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(60)))), ((int)(((byte)(63)))), ((int)(((byte)(65)))));
-            this.toolStripTextBox1.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.toolStripTextBox1.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-            this.toolStripTextBox1.Name = "toolStripTextBox1";
-            this.toolStripTextBox1.Size = new System.Drawing.Size(100, 23);
-            this.toolStripTextBox1.Text = "20";
             // 
             // enableOptionsToolStripMenuItem
             // 
@@ -1744,6 +1810,7 @@ namespace Grimoire.UI
                 this.bypassMapMenuItem,
                 this.questPinnerMenuItem,
                 this.alchemistMenuItem,
+                this.bankToolStripMenuItem,
                 this.uiSkinsMenuItem
             });
             // 
@@ -2033,19 +2100,6 @@ namespace Grimoire.UI
                 OptionsManager.Stop();
         }
 
-        private void walkspeedToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            if (walkspeedToolStripMenuItem.Checked)
-            {
-                BotManager.Instance.numWalkSpeed.Value = int.Parse(walkspeedToolStripMenuItem.DropDownItems[0].Text);
-                BotManager.Instance.chkWalkSpeed.Checked = true;
-            }
-            else
-            {
-                BotManager.Instance.chkWalkSpeed.Checked = false;
-            }
-        }
-
         private void uiSkinsMenuItem_Click(object sender, EventArgs e)
         {
             ShowForm(UISkinForm.Instance);
@@ -2267,56 +2321,17 @@ namespace Grimoire.UI
             List<Skill> listSkill = new List<Skill>();
             try
             {
-                bool wait = false;
                 string playerClass = Player.EquippedClass;
+                if (string.IsNullOrWhiteSpace(playerClass))
+                    return listSkill;
+
                 string skillPreset = ClientConfig.GetValue($"{ClientConfig.C_SKILL_PRESET_PREFIX}{playerClass.ToUpper()}");
-                if (skillPreset != null)
+                if (!string.IsNullOrWhiteSpace(skillPreset))
                 {
-                    if (skillPreset.Contains("wait"))
+                    AutoAttackConfigForm.ParsePreset(skillPreset, out List<AutoAttackConfigForm.PresetSkillItem> parsed, out bool wait);
+                    foreach (var entry in parsed)
                     {
-                        skillPreset = skillPreset.Replace("wait", "");
-                        wait = true;
-                    }
-                    string[] skills = skillPreset.Split(';');
-                    foreach (string skill in skills)
-                    {
-                        if (skill.Contains(':'))
-                        {
-                            string skillIndex = skill.Split(':')[0];
-                            string safer = skill.Split(':')[1];
-                            string sType = safer.Remove(0, 2)[0].ToString();
-                            int sValue = int.Parse(safer.Remove(0, 3));
-                            switch (safer.Substring(0, 2))
-                            {
-                                case "SH":
-                                    listSkill.Add(new Skill
-                                    {
-                                        Type = Skill.SkillType.Safe,
-                                        SType = sType == ">" ? Skill.SafeType.GreaterThan : Skill.SafeType.LowerThan,
-                                        SafeValue = sValue,
-                                        IsSafeMp = false,
-                                        Index = skillIndex,
-                                    });
-                                    break;
-                                case "SM":
-                                    listSkill.Add(
-                                        new Skill
-                                        {
-                                            Type = Skill.SkillType.Safe,
-                                            SType = sType == ">" ? Skill.SafeType.GreaterThan : Skill.SafeType.LowerThan,
-                                            SafeValue = sValue,
-                                            IsSafeMp = true,
-                                            Index = skillIndex
-                                        });
-                                    break;
-                            }
-                        }
-                        else
-                        {
-                            listSkill.Add(
-                                new Skill { Type = Skill.SkillType.Normal, Index = skill, waitCd = wait}
-                            );
-                        }
+                        listSkill.Add(entry.ToRuntimeSkill(wait));
                     }
                 }
             }
@@ -2327,8 +2342,69 @@ namespace Grimoire.UI
             return listSkill;
         }
 
+        private List<Skill> BuildAutoAttackSkills(bool usePotion)
+        {
+            List<Skill> listSkill = getSkillPreset();
+            if (listSkill.Count <= 0)
+            {
+                listSkill = new List<Skill>
+                {
+                    new Skill { Type = Skill.SkillType.Normal, Index = "1" },
+                    new Skill { Type = Skill.SkillType.Normal, Index = "2" },
+                    new Skill { Type = Skill.SkillType.Normal, Index = "3" },
+                    new Skill { Type = Skill.SkillType.Normal, Index = "4" }
+                };
+                if (usePotion)
+                {
+                    listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
+                }
+            }
+            else if (usePotion && !listSkill.Any(s => s.Index == "5"))
+            {
+                listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
+            }
+            return listSkill;
+        }
+
         private CancellationTokenSource _autoAttackCts;
         private int _manualCellJumpSeq;
+        private int _skillPresetSeq;
+        private int _lastAutoAttackModeIndex = 0;
+        private bool _suppressAutoAttackModeChanged;
+
+        public void NotifySkillPresetChanged()
+        {
+            Interlocked.Increment(ref _skillPresetSeq);
+        }
+
+        private void cbAutoAttackMode_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_suppressAutoAttackModeChanged || cbAutoAttackMode == null)
+                return;
+
+            int idx = cbAutoAttackMode.SelectedIndex;
+            if (idx == 2)
+            {
+                _suppressAutoAttackModeChanged = true;
+                try
+                {
+                    cbAutoAttackMode.SelectedIndex = (_lastAutoAttackModeIndex == 1) ? 1 : 0;
+                }
+                finally
+                {
+                    _suppressAutoAttackModeChanged = false;
+                }
+
+                ShowForm(AutoAttackConfigForm.Instance);
+                AutoAttackConfigForm.Instance.RefreshOnOpen();
+                return;
+            }
+
+            if (idx == 0 || idx == 1)
+            {
+                _lastAutoAttackModeIndex = idx;
+            }
+        }
 
         private async void chkAutoAttack_CheckedChanged(object sender, EventArgs e)
         {
@@ -2359,24 +2435,8 @@ namespace Grimoire.UI
             {
                 await Task.Run(async () =>
                 {
-                    List<Skill> listSkill = getSkillPreset();
-                    if (listSkill.Count <= 0)
-                    {
-                        listSkill = new List<Skill> {
-                            new Skill {Type = Skill.SkillType.Normal, Index = "1"},
-                            new Skill {Type = Skill.SkillType.Normal, Index = "2"},
-                            new Skill {Type = Skill.SkillType.Normal, Index = "3"},
-                            new Skill {Type = Skill.SkillType.Normal, Index = "4"}
-                        };
-                        if (usePotion)
-                        {
-                            listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
-                        }
-                    }
-                    else if (usePotion && !listSkill.Any(s => s.Index == "5"))
-                    {
-                        listSkill.Add(new Skill { Type = Skill.SkillType.Normal, Index = "5" });
-                    }
+                    int lastPresetSeq = Volatile.Read(ref _skillPresetSeq);
+                    List<Skill> listSkill = BuildAutoAttackSkills(usePotion);
                     int i = 0;
                     BotData.BotState = BotData.State.Combat;
 
@@ -2394,6 +2454,14 @@ namespace Grimoire.UI
 
                     while (!ct.IsCancellationRequested && Player.IsLoggedIn && BotManager.Instance?.ActiveBotEngine?.IsRunning != true)
                     {
+                        int curPresetSeq = Volatile.Read(ref _skillPresetSeq);
+                        if (curPresetSeq != lastPresetSeq)
+                        {
+                            lastPresetSeq = curPresetSeq;
+                            listSkill = BuildAutoAttackSkills(usePotion);
+                            i = 0;
+                        }
+
                         int curAreaSeq = Flash.AreaChangeSeq;
                         if (curAreaSeq != lastAreaSeq)
                         {
@@ -2702,25 +2770,61 @@ namespace Grimoire.UI
             btnGetCell_Click(btnGetCell, EventArgs.Empty);
         }
 
-        private void btnGetCell_Click(object sender, EventArgs e)
+        private async void btnGetCell_Click(object sender, EventArgs e)
         {
-            if (!Player.IsLoggedIn || World.IsMapLoading) return;
-            cbPads.SelectedIndexChanged -= cbPads_SelectedIndexChanged;
-            cbCells.SelectedIndexChanged -= cbCells_SelectedIndexChanged;
+            if (_fetchingCells || !Player.IsLoggedIn || World.IsMapLoading) return;
+            _fetchingCells = true;
+            try
+            {
+                var snap = await Task.Run(() =>
+                {
+                    string[] c = null;
+                    string p = null;
+                    string cur = null;
+                    try { c = World.Cells; } catch { }
+                    try { p = Player.Pad; } catch { }
+                    try { cur = Player.Cell; } catch { }
+                    return new { Cells = c, Pad = p, Cell = cur };
+                });
 
-            cbCells.Items.Clear();
-            ComboBox.ObjectCollection items = cbCells.Items;
-            object[] cells = World.Cells;
-            object[] items2 = cells;
-            items.AddRange(items2);
+                if (IsDisposed) return;
 
-            cbPads.SelectedItem = Player.Pad;
-            cbCells.SelectedItem = Player.Cell;
+                cbPads.SelectedIndexChanged -= cbPads_SelectedIndexChanged;
+                cbCells.SelectedIndexChanged -= cbCells_SelectedIndexChanged;
+                try
+                {
+                    if (snap.Cells != null)
+                    {
+                        cbCells.BeginUpdate();
+                        try
+                        {
+                            cbCells.Items.Clear();
+                            cbCells.Items.AddRange(snap.Cells);
+                        }
+                        finally
+                        {
+                            cbCells.EndUpdate();
+                        }
+                    }
 
-            Player.MoveToCell(Player.Cell, Player.Pad);
+                    if (snap.Pad != null)
+                        cbPads.SelectedItem = snap.Pad;
+                    if (snap.Cell != null)
+                        cbCells.SelectedItem = snap.Cell;
 
-            cbPads.SelectedIndexChanged += cbPads_SelectedIndexChanged;
-            cbCells.SelectedIndexChanged += cbCells_SelectedIndexChanged;
+                    if (!string.IsNullOrEmpty(snap.Cell) && !string.IsNullOrEmpty(snap.Pad))
+                        Player.MoveToCell(snap.Cell, snap.Pad);
+                }
+                finally
+                {
+                    cbPads.SelectedIndexChanged += cbPads_SelectedIndexChanged;
+                    cbCells.SelectedIndexChanged += cbCells_SelectedIndexChanged;
+                }
+            }
+            finally
+            {
+                _fetchingCells = false;
+            }
         }
 
         private void btnReloadBank_Click(object sender, EventArgs e)
@@ -2736,11 +2840,6 @@ namespace Grimoire.UI
         private void toolStripMenuItem1_Click(object sender, EventArgs e)
         {
             ShowForm(PacketInterceptor.Instance);
-        }
-
-        private void devTestToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            ShowForm(DevTest.Instance);
         }
 
         public void ToggleLauncherSkin()
@@ -2848,9 +2947,8 @@ namespace Grimoire.UI
                 return;
             }
 
-            // Keep open while user is typing in Walkspeed textbox or interacting with Change Server combobox
-            if ((toolStripTextBox1 != null && toolStripTextBox1.Focused) ||
-                (changeServerList != null && (changeServerList.Focused || changeServerList.DroppedDown)))
+            // Keep open while user is interacting with Change Server combobox
+            if (changeServerList != null && (changeServerList.Focused || changeServerList.DroppedDown))
             {
                 _menuOutsideStartTick = 0;
                 return;
