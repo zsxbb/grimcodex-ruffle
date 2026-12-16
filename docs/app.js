@@ -1142,7 +1142,6 @@
     }
 
     const r = state.wb.ruffle;
-    const rBadge = document.getElementById("sim-ruffle-badge");
     const rSmooth = document.getElementById("sim-ruffle-smooth");
     const rSmoothState = document.getElementById("sim-ruffle-smooth-state");
     const rMute = document.getElementById("sim-ruffle-mute");
@@ -1153,9 +1152,6 @@
     const rFps = document.getElementById("sim-ruffle-fps");
     const rLog = document.getElementById("sim-ruffle-log");
 
-    if (rBadge) {
-      rBadge.textContent = r.showFps ? `${r.gfx} · 60 FPS · 1.4.2` : `${r.gfx} · 1.4.2`;
-    }
     if (rSmooth && rSmoothState) {
       rSmooth.setAttribute("aria-pressed", String(r.smooth));
       rSmoothState.textContent = r.smooth ? (id ? "Aktif" : "On") : (id ? "Mati" : "Off");
