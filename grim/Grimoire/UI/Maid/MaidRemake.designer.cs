@@ -539,7 +539,7 @@ namespace Grimoire.UI.Maid
             this.cmbGotoUsername.Size = new System.Drawing.Size(122, 21);
             this.cmbGotoUsername.TabIndex = 20;
             this.cmbGotoUsername.Text = "username";
-            this.cmbGotoUsername.Click += new System.EventHandler(this.cmbGotoUsername_Clicked);
+            this.cmbGotoUsername.DropDown += new System.EventHandler(this.cmbGotoUsername_Clicked);
             // 
             // cbWaitSkill
             // 

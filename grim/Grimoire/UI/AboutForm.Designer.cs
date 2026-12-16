@@ -65,6 +65,9 @@ namespace Grimoire.UI
 			this.lblDiscordCodex = new DarkUI.Controls.DarkLabel();
 			this.pbCodexGithub = new System.Windows.Forms.PictureBox();
 			this.lblCodexGithub = new DarkUI.Controls.DarkLabel();
+			this.darkLabelGrimoire = new DarkUI.Controls.DarkLabel();
+			this.pbGrimoireGithub = new System.Windows.Forms.PictureBox();
+			this.lblGrimoireGithub = new DarkUI.Controls.DarkLabel();
 			this.darkLabelRuffle = new DarkUI.Controls.DarkLabel();
 			this.pbRuffleGithub = new System.Windows.Forms.PictureBox();
 			this.lblRuffleGithub = new DarkUI.Controls.DarkLabel();
@@ -73,6 +76,7 @@ namespace Grimoire.UI
 			((System.ComponentModel.ISupportInitialize)(this.pbDiscordCodex)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbBuyCoffee)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbCodexGithub)).BeginInit();
+			((System.ComponentModel.ISupportInitialize)(this.pbGrimoireGithub)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbRuffleGithub)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbFrozttGithub)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbZee)).BeginInit();
@@ -89,6 +93,9 @@ namespace Grimoire.UI
 			this.panel1.Controls.Add(this.lblDiscordCodex);
 			this.panel1.Controls.Add(this.pbCodexGithub);
 			this.panel1.Controls.Add(this.lblCodexGithub);
+			this.panel1.Controls.Add(this.darkLabelGrimoire);
+			this.panel1.Controls.Add(this.pbGrimoireGithub);
+			this.panel1.Controls.Add(this.lblGrimoireGithub);
 			this.panel1.Controls.Add(this.darkLabelRuffle);
 			this.panel1.Controls.Add(this.pbRuffleGithub);
 			this.panel1.Controls.Add(this.lblRuffleGithub);
@@ -118,7 +125,7 @@ namespace Grimoire.UI
 			this.panel1.Location = new System.Drawing.Point(0, 0);
 			this.panel1.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
 			this.panel1.Name = "panel1";
-			this.panel1.Size = new System.Drawing.Size(600, 604);
+			this.panel1.Size = new System.Drawing.Size(600, 658);
 			this.panel1.TabIndex = 3;
 			// 
 			// darkLabelCodexTeam
@@ -307,7 +314,7 @@ namespace Grimoire.UI
 			// 
 			this.lblSwfInfo.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.lblSwfInfo.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-			this.lblSwfInfo.Location = new System.Drawing.Point(406, 502);
+			this.lblSwfInfo.Location = new System.Drawing.Point(406, 556);
 			this.lblSwfInfo.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
 			this.lblSwfInfo.Name = "lblSwfInfo";
 			this.lblSwfInfo.Size = new System.Drawing.Size(176, 20);
@@ -318,7 +325,7 @@ namespace Grimoire.UI
 			// 
 			this.btnLoadSWF.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.btnLoadSWF.Checked = false;
-			this.btnLoadSWF.Location = new System.Drawing.Point(406, 560);
+			this.btnLoadSWF.Location = new System.Drawing.Point(406, 614);
 			this.btnLoadSWF.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
 			this.btnLoadSWF.Name = "btnLoadSWF";
 			this.btnLoadSWF.Size = new System.Drawing.Size(176, 30);
@@ -329,7 +336,7 @@ namespace Grimoire.UI
 			// tbGameSWF
 			// 
 			this.tbGameSWF.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-			this.tbGameSWF.Location = new System.Drawing.Point(406, 526);
+			this.tbGameSWF.Location = new System.Drawing.Point(406, 580);
 			this.tbGameSWF.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
 			this.tbGameSWF.Name = "tbGameSWF";
 			this.tbGameSWF.Size = new System.Drawing.Size(176, 26);
@@ -355,7 +362,7 @@ namespace Grimoire.UI
 			this.rtbCredits.BorderStyle = System.Windows.Forms.BorderStyle.None;
 			this.rtbCredits.Cursor = System.Windows.Forms.Cursors.Default;
 			this.rtbCredits.ForeColor = System.Drawing.Color.Gainsboro;
-			this.rtbCredits.Location = new System.Drawing.Point(18, 426);
+			this.rtbCredits.Location = new System.Drawing.Point(18, 480);
 			this.rtbCredits.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
 			this.rtbCredits.Name = "rtbCredits";
 			this.rtbCredits.ReadOnly = true;
@@ -458,15 +465,54 @@ namespace Grimoire.UI
 			this.lblCat.TabIndex = 6;
 			this.lblCat.Text = "cat";
 			// 
+			// darkLabelGrimoire
+			// 
+			this.darkLabelGrimoire.AutoSize = true;
+			this.darkLabelGrimoire.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
+			this.darkLabelGrimoire.Location = new System.Drawing.Point(18, 370);
+			this.darkLabelGrimoire.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
+			this.darkLabelGrimoire.Name = "darkLabelGrimoire";
+			this.darkLabelGrimoire.Size = new System.Drawing.Size(68, 20);
+			this.darkLabelGrimoire.TabIndex = 36;
+			this.darkLabelGrimoire.Text = "Grimoire";
+			// 
+			// pbGrimoireGithub
+			// 
+			this.pbGrimoireGithub.BackgroundImageLayout = System.Windows.Forms.ImageLayout.None;
+			this.pbGrimoireGithub.Cursor = System.Windows.Forms.Cursors.Hand;
+			this.pbGrimoireGithub.Image = global::Properties.Resources.GitHub;
+			this.pbGrimoireGithub.InitialImage = null;
+			this.pbGrimoireGithub.Location = new System.Drawing.Point(26, 394);
+			this.pbGrimoireGithub.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
+			this.pbGrimoireGithub.Name = "pbGrimoireGithub";
+			this.pbGrimoireGithub.Size = new System.Drawing.Size(22, 22);
+			this.pbGrimoireGithub.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+			this.pbGrimoireGithub.TabIndex = 37;
+			this.pbGrimoireGithub.TabStop = false;
+			this.pbGrimoireGithub.Click += new System.EventHandler(this.pbGrimoireGithub_Click);
+			// 
+			// lblGrimoireGithub
+			// 
+			this.lblGrimoireGithub.AutoSize = true;
+			this.lblGrimoireGithub.Cursor = System.Windows.Forms.Cursors.Hand;
+			this.lblGrimoireGithub.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
+			this.lblGrimoireGithub.Location = new System.Drawing.Point(54, 395);
+			this.lblGrimoireGithub.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
+			this.lblGrimoireGithub.Name = "lblGrimoireGithub";
+			this.lblGrimoireGithub.Size = new System.Drawing.Size(134, 20);
+			this.lblGrimoireGithub.TabIndex = 38;
+			this.lblGrimoireGithub.Text = "gitgudneo/Grimoire";
+			this.lblGrimoireGithub.Click += new System.EventHandler(this.lblGrimoireGithub_Click);
+			// 
 			// darkLabelRuffle
 			// 
 			this.darkLabelRuffle.AutoSize = true;
 			this.darkLabelRuffle.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-			this.darkLabelRuffle.Location = new System.Drawing.Point(18, 370);
+			this.darkLabelRuffle.Location = new System.Drawing.Point(18, 424);
 			this.darkLabelRuffle.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
 			this.darkLabelRuffle.Name = "darkLabelRuffle";
 			this.darkLabelRuffle.Size = new System.Drawing.Size(52, 20);
-			this.darkLabelRuffle.TabIndex = 36;
+			this.darkLabelRuffle.TabIndex = 39;
 			this.darkLabelRuffle.Text = "Ruffle";
 			// 
 			// pbRuffleGithub
@@ -475,12 +521,12 @@ namespace Grimoire.UI
 			this.pbRuffleGithub.Cursor = System.Windows.Forms.Cursors.Hand;
 			this.pbRuffleGithub.Image = global::Properties.Resources.GitHub;
 			this.pbRuffleGithub.InitialImage = null;
-			this.pbRuffleGithub.Location = new System.Drawing.Point(26, 394);
+			this.pbRuffleGithub.Location = new System.Drawing.Point(26, 448);
 			this.pbRuffleGithub.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
 			this.pbRuffleGithub.Name = "pbRuffleGithub";
 			this.pbRuffleGithub.Size = new System.Drawing.Size(22, 22);
 			this.pbRuffleGithub.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
-			this.pbRuffleGithub.TabIndex = 37;
+			this.pbRuffleGithub.TabIndex = 40;
 			this.pbRuffleGithub.TabStop = false;
 			this.pbRuffleGithub.Click += new System.EventHandler(this.pbRuffleGithub_Click);
 			// 
@@ -489,11 +535,11 @@ namespace Grimoire.UI
 			this.lblRuffleGithub.AutoSize = true;
 			this.lblRuffleGithub.Cursor = System.Windows.Forms.Cursors.Hand;
 			this.lblRuffleGithub.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-			this.lblRuffleGithub.Location = new System.Drawing.Point(54, 395);
+			this.lblRuffleGithub.Location = new System.Drawing.Point(54, 449);
 			this.lblRuffleGithub.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
 			this.lblRuffleGithub.Name = "lblRuffleGithub";
 			this.lblRuffleGithub.Size = new System.Drawing.Size(110, 20);
-			this.lblRuffleGithub.TabIndex = 38;
+			this.lblRuffleGithub.TabIndex = 41;
 			this.lblRuffleGithub.Text = "ruffle-rs/ruffle";
 			this.lblRuffleGithub.Click += new System.EventHandler(this.lblRuffleGithub_Click);
 			// 
@@ -513,7 +559,7 @@ namespace Grimoire.UI
 			// 
 			this.AutoScaleDimensions = new System.Drawing.SizeF(9F, 20F);
 			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-			this.ClientSize = new System.Drawing.Size(600, 604);
+			this.ClientSize = new System.Drawing.Size(600, 658);
 			this.Controls.Add(this.panel1);
 			this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
 			this.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
@@ -530,6 +576,7 @@ namespace Grimoire.UI
 			((System.ComponentModel.ISupportInitialize)(this.pbDiscordCodex)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbBuyCoffee)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbCodexGithub)).EndInit();
+			((System.ComponentModel.ISupportInitialize)(this.pbGrimoireGithub)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbRuffleGithub)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbFrozttGithub)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.pbZee)).EndInit();
@@ -573,6 +620,9 @@ namespace Grimoire.UI
         private DarkUI.Controls.DarkLabel lblDiscordCodex;
         private System.Windows.Forms.PictureBox pbCodexGithub;
         private DarkUI.Controls.DarkLabel lblCodexGithub;
+        private DarkUI.Controls.DarkLabel darkLabelGrimoire;
+        private System.Windows.Forms.PictureBox pbGrimoireGithub;
+        private DarkUI.Controls.DarkLabel lblGrimoireGithub;
         private DarkUI.Controls.DarkLabel darkLabelRuffle;
         private System.Windows.Forms.PictureBox pbRuffleGithub;
         private DarkUI.Controls.DarkLabel lblRuffleGithub;

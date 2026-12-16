@@ -212,6 +212,14 @@ package {
         private var _voiceBadgeList:Array = [];
         private var _voiceAnimPhase:int = 0;
 
+        // --- Enhanced Overhead Player HP Bar (thicker bar + HP numbers when AQW Player HP Bar [V] is on) ---
+        private static const OVERHEAD_HP_NAME:String = "__grimCodexOverheadHp";
+        private static const OVERHEAD_HP_OUTLINE:GlowFilter = new GlowFilter(0x000000, 0.96, 2.4, 2.4, 4, 1, false, false);
+        private static const OVERHEAD_HP_W:Number = 76;
+        private static const OVERHEAD_HP_H:Number = 7;
+        private var _hpOverlays:Dictionary = new Dictionary(true);
+        private var _hpOverlayList:Array = [];
+
         // --- Dynamic Random-Map + Last-Outfit Login Screen Scene (Zero-Leak, Seamless) ---
         private static const LOGIN_SCENE_SO:String = "grimcodex_login_scene";
         private static const LOGIN_SCENE_NAME:String = "__grimCodexLoginScene";
@@ -433,6 +441,7 @@ package {
                             cleanupFocusHooks();
                             cleanupAllVoiceOptions();
                             cleanupAllVoiceBadges();
+                            cleanupAllHpOverlays();
                             cleanupWhoUserList();
                             disposeLoginScene();
                             removeEventListener(Event.ENTER_FRAME, onEnterFrame);
@@ -470,6 +479,9 @@ package {
                     updateOverheadVoiceBadges();
                 }
             }
+
+            // Enhanced overhead Player HP bars (thicker bar + HP number when native hpBar is visible)
+            updateOverheadHpOverlays();
 
             // Dynamic Login Scene (active ONLY on Login screen; lazy snapshot every 90 frames in-game)
             tickLoginScene(true);
@@ -1739,6 +1751,41 @@ package {
             } catch (e:*) {}
         }
 
+        private function resolveNativePetScale():Number {
+            try {
+                if (_gameRoot != null && _gameRoot.world != null) {
+                    var world:Object = _gameRoot.world;
+                    var myAv:Object = world.myAvatar;
+                    if (myAv != null && myAv.petMC != null && myAv.pMC != null) {
+                        var avSy:Number = Math.abs(Number(myAv.pMC.scaleY));
+                        var petSy:Number = Math.abs(Number(myAv.petMC.scaleY));
+                        if (avSy > 0.01 && petSy > 0.01) {
+                            var rel:Number = petSy / avSy;
+                            var petChar:Object = ("mcChar" in myAv.petMC) ? myAv.petMC.mcChar : null;
+                            if (petChar != null && Math.abs(Number(petChar.scaleY)) > 0.01) {
+                                rel *= Math.abs(Number(petChar.scaleY));
+                            }
+                            if (rel > 0.05 && rel < 4.0) return rel;
+                        }
+                    }
+                    var petMcCls:Class = null;
+                    try { petMcCls = world.getClass("PetMC") as Class; } catch (eC:*) {}
+                    if (petMcCls != null) {
+                        var tmpPet:MovieClip = new petMcCls() as MovieClip;
+                        if (tmpPet != null) {
+                            var sc:Number = Math.abs(Number(tmpPet.scaleY));
+                            if (sc <= 0.01) sc = 1.0;
+                            if ("mcChar" in tmpPet && tmpPet["mcChar"] != null && Math.abs(Number(tmpPet["mcChar"].scaleY)) > 0.01) {
+                                sc *= Math.abs(Number(tmpPet["mcChar"].scaleY));
+                            }
+                            if (sc > 0.05 && sc < 4.0) return sc;
+                        }
+                    }
+                }
+            } catch (e:*) {}
+            return 1.0;
+        }
+
         private function attachPetDisplay(st:Object, disp:DisplayObject, gen:int):void {
             if (st.buildGen != gen || st.petHolder == null) return;
             try {
@@ -1748,22 +1795,12 @@ package {
                 disp.filters = [PREVIEW_GLOW];
                 st.petHolder.addChild(disp);
 
-                // Normalize pet size once and face RIGHT, positioned neatly behind right-facing character
-                var b:Rectangle = disp.getBounds(st.petHolder);
-                var targetH:Number = st.isPreviewingPet ? 62 : 42;
-                var sc:Number = 1.0;
-                if (b.height > 1) {
-                    sc = targetH / b.height;
-                    if (sc > 1.35) sc = 1.35;
-                    if (sc < 0.25) sc = 0.25;
-                }
+                // Exact native PetMC:AvatarMC scale ratio & native ground/hover pivot (0, 0)
+                var sc:Number = resolveNativePetScale();
                 disp.scaleX = sc;
                 disp.scaleY = sc;
-
-                var b2:Rectangle = disp.getBounds(st.petHolder);
-                // Place pet to the left (behind) of character's feet in character-local units
-                disp.x -= (b2.right + (st.isPreviewingPet ? 24 : 28));
-                disp.y -= (b2.bottom + 2);
+                disp.x = -20;
+                disp.y = 0;
 
                 layoutPreviewAvatar(st);
             } catch (e:*) {}
@@ -1879,9 +1916,9 @@ package {
 
             if (st.isBank) {
                 if (st.isPreviewingPet) {
-                    scale = 1.36;
-                    anchorX = bw * 0.56;
-                    anchorY = bh - 20;
+                    scale = 1.24;
+                    anchorX = bw * 0.62;
+                    anchorY = bh - 18;
                 } else if (st.wantGround) {
                     scale = 1.48;
                     anchorX = bw * 0.45;
@@ -1893,9 +1930,9 @@ package {
                 }
             } else {
                 if (st.isPreviewingPet) {
-                    scale = 1.28;
-                    anchorX = bw * 0.56;
-                    anchorY = bh - 16;
+                    scale = 1.16;
+                    anchorX = bw * 0.62;
+                    anchorY = bh - 14;
                 } else if (st.wantGround) {
                     scale = 1.38;
                     anchorX = bw * 0.44;
@@ -1905,6 +1942,39 @@ package {
                     anchorX = bw * 0.44;
                     anchorY = bh - 14;
                 }
+            }
+
+            // When previewing a large pet (e.g. giant battle pets), zoom out the entire holder
+            // proportionally so both avatar and pet keep their exact 1:1 native ratio and fit in frame.
+            if (st.isPreviewingPet && st.petHolder != null && st.petHolder.numChildren > 0) {
+                try {
+                    var pb:Rectangle = st.petHolder.getBounds(holder);
+                    if (pb != null && pb.width > 1 && pb.height > 1) {
+                        var topPad:Number = st.isBank ? 10 : 8;
+                        var availH:Number = anchorY - topPad;
+                        var maxTop:Number = Math.max(120, -pb.top);
+                        if (maxTop * scale > availH && availH > 40) {
+                            scale = availH / maxTop;
+                        }
+                        var leftEdge:Number = Math.min(-24, pb.left);
+                        var rightEdge:Number = Math.max(40, pb.right);
+                        var spanW:Number = rightEdge - leftEdge;
+                        var availW:Number = bw - (st.isBank ? 20 : 34);
+                        if (spanW * scale > availW && availW > 80) {
+                            scale = Math.min(scale, availW / spanW);
+                        }
+                        if (scale < 0.68) scale = 0.68;
+                        // Keep pet's left edge inside the box while centering the pair nicely
+                        var desiredAnchorX:Number = (bw - (st.isBank ? 0 : 18)) * 0.5 - ((leftEdge + rightEdge) * 0.5) * scale;
+                        var minAnchorX:Number = -leftEdge * scale + 8;
+                        var maxAnchorX:Number = bw - rightEdge * scale - (st.isBank ? 8 : 26);
+                        if (minAnchorX <= maxAnchorX) {
+                            anchorX = Math.max(minAnchorX, Math.min(maxAnchorX, desiredAnchorX));
+                        } else {
+                            anchorX = bw * 0.64;
+                        }
+                    }
+                } catch (eFit:*) {}
             }
 
             holder.scaleX = scale;
@@ -5593,7 +5663,7 @@ package {
             disposeBankSide(bSt.bankSide);
             disposeBankSide(bSt.invSide);
 
-            var centerBtns:Array = [bSt.multiBtn, bSt.btnDeposit, bSt.btnWithdraw, bSt.btnSwap];
+            var centerBtns:Array = [bSt.multiBtn, bSt.bothSearchClearBtn, bSt.btnDeposit, bSt.btnWithdraw, bSt.btnSwap];
             for (var i:int = 0; i < centerBtns.length; i++) {
                 var cb:Sprite = centerBtns[i] as Sprite;
                 if (cb != null) {
@@ -5604,6 +5674,14 @@ package {
                     } catch (eCb:*) {}
                     delete _bankUiMap[cb];
                 }
+            }
+            if (bSt.bothSearchTf != null) {
+                try {
+                    (bSt.bothSearchTf as TextField).removeEventListener(Event.CHANGE, onBankSearchChange);
+                    (bSt.bothSearchTf as TextField).removeEventListener(FocusEvent.FOCUS_IN, onBankSearchFocus);
+                    (bSt.bothSearchTf as TextField).removeEventListener(FocusEvent.FOCUS_OUT, onBankSearchFocus);
+                } catch (eBs:*) {}
+                delete _bankUiMap[bSt.bothSearchTf];
             }
             if (bSt.uiRoot != null) {
                 var rootSpr:Sprite = bSt.uiRoot as Sprite;
@@ -6296,6 +6374,72 @@ package {
             bSt.multiBtn = mBtn;
             bSt.multiBtnTf = mTf;
 
+            // --- CENTER SEARCH: Combined Bank + Inventory search right below Multi-select ---
+            var bsW:int = cw - 16;
+            var bsH:int = 20;
+            var bsBox:Sprite = new Sprite();
+            bsBox.x = cx + 8;
+            bsBox.y = 66;
+            var bsg:Graphics = bsBox.graphics;
+            bsg.lineStyle(1, 0x3A3A3A, 1, true);
+            bsg.beginFill(0x0D0D0D, 1);
+            bsg.drawRoundRect(0.5, 0.5, bsW - 1, bsH - 1, 6, 6);
+            bsg.endFill();
+
+            var bmx:Number = bsW - 13;
+            var bmy:Number = bsH * 0.5;
+            bsg.lineStyle(1.8, 0x999999, 1, true);
+            bsg.drawCircle(bmx, bmy - 1, 4.0);
+            bsg.moveTo(bmx + 2.8, bmy + 1.8);
+            bsg.lineTo(bmx + 5.5, bmy + 4.5);
+
+            var bsPh:TextField = makeNativeTF(11, 0x777777, false);
+            bsPh.text = "Search Bank and Inventory";
+            bsPh.x = 7;
+            bsPh.y = 2;
+            bsPh.mouseEnabled = false;
+            bsBox.addChild(bsPh);
+
+            var bsInp:TextField = new TextField();
+            bsInp.type = TextFieldType.INPUT;
+            bsInp.defaultTextFormat = new TextFormat("Arial", 11, 0xFFFFFF, false);
+            bsInp.x = 6;
+            bsInp.y = 1;
+            bsInp.width = bsW - 40;
+            bsInp.height = bsH - 2;
+            bsInp.maxChars = 60;
+            bsInp.text = "";
+            _bankUiMap[bsInp] = { kind: "searchBothInput", bSt: bSt };
+            bsInp.addEventListener(Event.CHANGE, onBankSearchChange, false, 0, false);
+            bsInp.addEventListener(FocusEvent.FOCUS_IN, onBankSearchFocus, false, 0, false);
+            bsInp.addEventListener(FocusEvent.FOCUS_OUT, onBankSearchFocus, false, 0, false);
+            bsBox.addChild(bsInp);
+
+            var bsClr:Sprite = new Sprite();
+            bsClr.x = bsW - 35;
+            bsClr.y = 2;
+            bsClr.buttonMode = true;
+            bsClr.mouseChildren = false;
+            bsClr.visible = false;
+            var bcg:Graphics = bsClr.graphics;
+            bcg.beginFill(0x2D2D2D, 1);
+            bcg.drawCircle(8, 8, 6.5);
+            bcg.endFill();
+            bcg.lineStyle(1.5, 0xDDDDDD, 1, true);
+            bcg.moveTo(5.2, 5.2);
+            bcg.lineTo(10.8, 10.8);
+            bcg.moveTo(10.8, 5.2);
+            bcg.lineTo(5.2, 10.8);
+            _bankUiMap[bsClr] = { kind: "searchBothClear", bSt: bSt };
+            bsClr.addEventListener(MouseEvent.CLICK, onBankUiClick, false, 0, false);
+            bsBox.addChild(bsClr);
+
+            uiRoot.addChild(bsBox);
+            bSt.bothSearchBox = bsBox;
+            bSt.bothSearchTf = bsInp;
+            bSt.bothSearchPh = bsPh;
+            bSt.bothSearchClearBtn = bsClr;
+
             // --- CENTER ACTIONS right below native BankPreview (y = 98..332) ---
             var actY:int = 338;
             var halfGap:int = 6;
@@ -6965,20 +7109,45 @@ package {
 
         private function onBankSearchChange(ev:Event):void {
             var info:Object = _bankUiMap[ev.currentTarget];
-            if (info == null || info.side == null) return;
-            var side:Object = info.side;
+            if (info == null) return;
             var txt:String = TextField(ev.currentTarget).text;
+            var now:int = getTimer();
+            if (info.kind == "searchBothInput" && info.bSt != null) {
+                var bSt:Object = info.bSt;
+                if (bSt.bothSearchPh != null) (bSt.bothSearchPh as TextField).visible = (txt.length == 0);
+                if (bSt.bothSearchClearBtn != null) (bSt.bothSearchClearBtn as Sprite).visible = (txt.length > 0);
+                var sides:Array = [bSt.bankSide, bSt.invSide];
+                for (var i:int = 0; i < sides.length; i++) {
+                    var sd:Object = sides[i];
+                    if (sd == null) continue;
+                    if (sd.searchTf != null) TextField(sd.searchTf).text = txt;
+                    if (sd.searchPh != null) (sd.searchPh as TextField).visible = (txt.length == 0);
+                    if (sd.searchClearBtn != null) (sd.searchClearBtn as Sprite).visible = (txt.length > 0);
+                    sd.pendingSearchText = txt;
+                    sd.searchDebounceAt = now + BANK_SEARCH_DEBOUNCE_MS;
+                }
+                return;
+            }
+            if (info.side == null) return;
+            var side:Object = info.side;
             side.pendingSearchText = txt;
-            side.searchDebounceAt = getTimer() + BANK_SEARCH_DEBOUNCE_MS;
+            side.searchDebounceAt = now + BANK_SEARCH_DEBOUNCE_MS;
             if (side.searchPh != null) (side.searchPh as TextField).visible = (txt.length == 0);
             if (side.searchClearBtn != null) (side.searchClearBtn as Sprite).visible = (txt.length > 0);
         }
 
         private function onBankSearchFocus(ev:FocusEvent):void {
             var info:Object = _bankUiMap[ev.currentTarget];
-            if (info == null || info.side == null) return;
-            var side:Object = info.side;
+            if (info == null) return;
             var txt:String = TextField(ev.currentTarget).text;
+            if (info.kind == "searchBothInput" && info.bSt != null) {
+                if (info.bSt.bothSearchPh != null) {
+                    (info.bSt.bothSearchPh as TextField).visible = (txt.length == 0 && ev.type != FocusEvent.FOCUS_IN);
+                }
+                return;
+            }
+            if (info.side == null) return;
+            var side:Object = info.side;
             if (side.searchPh != null) {
                 (side.searchPh as TextField).visible = (txt.length == 0 && ev.type != FocusEvent.FOCUS_IN);
             }
@@ -7174,6 +7343,25 @@ package {
                 side.scrollY = 0;
                 side.dirty = true;
                 updateBankSide(bSt, side, getTimer(), false);
+            } else if (kind == "searchBothClear") {
+                if (bSt.bothSearchTf != null) TextField(bSt.bothSearchTf).text = "";
+                if (bSt.bothSearchPh != null) (bSt.bothSearchPh as TextField).visible = true;
+                if (bSt.bothSearchClearBtn != null) (bSt.bothSearchClearBtn as Sprite).visible = false;
+                var bothSides:Array = [bSt.bankSide, bSt.invSide];
+                var nowClr:int = getTimer();
+                for (var bi:int = 0; bi < bothSides.length; bi++) {
+                    var bsd:Object = bothSides[bi];
+                    if (bsd == null) continue;
+                    if (bsd.searchTf != null) TextField(bsd.searchTf).text = "";
+                    if (bsd.searchPh != null) (bsd.searchPh as TextField).visible = true;
+                    if (bsd.searchClearBtn != null) (bsd.searchClearBtn as Sprite).visible = false;
+                    bsd.searchText = "";
+                    bsd.pendingSearchText = "";
+                    bsd.searchDebounceAt = 0;
+                    bsd.scrollY = 0;
+                    bsd.dirty = true;
+                    updateBankSide(bSt, bsd, nowClr, false);
+                }
             } else if (kind == "searchClear") {
                 if (side.searchTf != null) TextField(side.searchTf).text = "";
                 if (side.searchPh != null) (side.searchPh as TextField).visible = true;
@@ -9332,6 +9520,309 @@ package {
                 if (host != null) delete _voiceBadges[host];
             }
             _voiceBadgeList.length = 0;
+        }
+
+        // =========================================================================
+        // ENHANCED OVERHEAD PLAYER HP BAR (THICKER BAR + HP NUMBERS WHEN [V] IS ON)
+        // =========================================================================
+
+        private function updateOverheadHpOverlays():void {
+            if (_gameRoot == null || _gameRoot.world == null) {
+                if (_hpOverlayList.length > 0) cleanupAllHpOverlays();
+                return;
+            }
+            var world:Object = _gameRoot.world;
+            var myAv:Object = null;
+            try { myAv = world.myAvatar; } catch (e0:*) {}
+
+            var uoTree:Object = null;
+            try { uoTree = world.uoTree; } catch (eU:*) {}
+
+            var seenHosts:Dictionary = new Dictionary(true);
+            var avatarsObj:Object = null;
+            try { avatarsObj = world.avatars; } catch (e1:*) {}
+
+            if (avatarsObj != null) {
+                for (var key:String in avatarsObj) {
+                    var av:Object = avatarsObj[key];
+                    if (av != null) {
+                        syncAvatarHpOverlay(av, uoTree, seenHosts);
+                    }
+                }
+            }
+            if (myAv != null) {
+                syncAvatarHpOverlay(myAv, uoTree, seenHosts);
+            }
+
+            for (var hi:int = _hpOverlayList.length - 1; hi >= 0; hi--) {
+                var entry:Object = _hpOverlayList[hi];
+                var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
+                var box:Sprite = entry.box as Sprite;
+                var nativeHp:DisplayObject = entry.nativeHp as DisplayObject;
+                if (host == null || host.stage == null || !seenHosts[host]) {
+                    try { if (nativeHp != null) nativeHp.alpha = 1.0; } catch (eA:*) {}
+                    try { if (box != null && box.parent != null) box.parent.removeChild(box); } catch (eR:*) {}
+                    if (host != null) delete _hpOverlays[host];
+                    _hpOverlayList.splice(hi, 1);
+                }
+            }
+        }
+
+        private function syncAvatarHpOverlay(av:Object, uoTree:Object, seenHosts:Dictionary):void {
+            var pMC:DisplayObjectContainer = null;
+            try { pMC = av.pMC as DisplayObjectContainer; } catch (e0:*) {}
+            if (pMC == null || pMC.stage == null || !pMC.visible) return;
+
+            var pName:String = pMC.name;
+            if (pName == "grimOutfitPreviewMC" || pName == "__grimLoginAvatar") return;
+
+            var nativeHp:DisplayObject = null;
+            try {
+                if ("hpBar" in pMC) nativeHp = pMC["hpBar"] as DisplayObject;
+            } catch (eN:*) {}
+            if (nativeHp == null || !nativeHp.visible) return;
+
+            // Keep nativeHp.visible under AQW control so [V] toggle still flips it, while hiding thin stock graphic
+            try { if (nativeHp.alpha != 0) nativeHp.alpha = 0; } catch (eAl:*) {}
+
+            var host:DisplayObjectContainer = pMC;
+            seenHosts[host] = true;
+
+            var entry:Object = _hpOverlays[host];
+            var box:Sprite;
+            var barShape:Shape;
+            var tf:TextField;
+            if (entry == null) {
+                box = new Sprite();
+                box.name = OVERHEAD_HP_NAME;
+                box.mouseEnabled = false;
+                box.mouseChildren = false;
+
+                barShape = new Shape();
+                box.addChild(barShape);
+
+                tf = new TextField();
+                tf.mouseEnabled = false;
+                tf.selectable = false;
+                tf.width = 120;
+                tf.height = 18;
+                tf.x = -60;
+                tf.y = -(OVERHEAD_HP_H * 0.5) - 15;
+                var fmt:TextFormat = new TextFormat("Arial", 10, 0xFFFFFF, true, false, false, null, null, "center");
+                tf.defaultTextFormat = fmt;
+                tf.filters = [OVERHEAD_HP_OUTLINE];
+                box.addChild(tf);
+
+                host.addChild(box);
+                entry = {
+                    host: host,
+                    nativeHp: nativeHp,
+                    box: box,
+                    barShape: barShape,
+                    tf: tf,
+                    lastBarSig: "",
+                    lastText: null
+                };
+                _hpOverlays[host] = entry;
+                _hpOverlayList.push(entry);
+            } else {
+                box = entry.box as Sprite;
+                barShape = entry.barShape as Shape;
+                tf = entry.tf as TextField;
+                entry.nativeHp = nativeHp;
+                if (box.parent != host) host.addChild(box);
+            }
+
+            // Keep above mcChar / capes, while staying underneath voice badge if present
+            try {
+                var targetIdx:int = host.numChildren - 1;
+                var voiceBadge:DisplayObject = host.getChildByName(VOICE_BADGE_NAME);
+                if (voiceBadge != null) {
+                    var vIdx:int = host.getChildIndex(voiceBadge);
+                    if (vIdx > 0) targetIdx = vIdx - 1;
+                }
+                if (host.getChildIndex(box) != targetIdx) {
+                    host.setChildIndex(box, targetIdx);
+                }
+            } catch (eZ:*) {}
+
+            var sxAbs:Number = Math.max(0.35, Math.abs(host.scaleX));
+            var syAbs:Number = Math.max(0.35, Math.abs(host.scaleY));
+            var charScale:Number = 1.0;
+            var charX:Number = 0;
+            var charY:Number = 0;
+            var headAnchorLocal:Number = -126;
+            try {
+                if ("mcChar" in host && host["mcChar"] is DisplayObject) {
+                    var mcCharObj:DisplayObject = host["mcChar"] as DisplayObject;
+                    var mcSy:Number = Math.abs(mcCharObj.scaleY);
+                    if (mcSy >= 0.25 && mcSy <= 3.0) charScale = mcSy;
+                    charX = mcCharObj.x;
+                    charY = mcCharObj.y;
+                    if ("head" in mcCharObj && mcCharObj["head"] is DisplayObject) {
+                        var headYLocal:Number = DisplayObject(mcCharObj["head"]).y;
+                        if (headYLocal < -30 && headYLocal > -160) {
+                            headAnchorLocal = headYLocal - 44;
+                        }
+                    }
+                }
+            } catch (eCh:*) {}
+
+            var barScale:Number = Math.max(0.84, Math.min(1.12, 0.58 + charScale * 0.42));
+            box.scaleX = (((host.scaleX < 0) ? -1 : 1) * barScale) / sxAbs;
+            box.scaleY = barScale / syAbs;
+
+            var barY:Number = NaN;
+            try {
+                var nb:Rectangle = nativeHp.getBounds(host);
+                if (nb != null && nb.height > 0 && nb.height < 60 && nb.top < -20 && nb.top > -280) {
+                    barY = (nb.top + nb.bottom) * 0.5;
+                }
+            } catch (eNb:*) {}
+            if (isNaN(barY)) {
+                barY = nativeHp.y;
+            }
+            if (isNaN(barY) || barY > -20 || barY < -280) {
+                barY = charY + headAnchorLocal * charScale;
+            }
+            box.x = Math.round(charX);
+            box.y = Math.round(barY);
+
+            // Resolve live HP and MaxHP from av.dataLeaf / world.uoTree / av.objData
+            var hpVal:int = -1;
+            var hpMax:int = 0;
+            var isDead:Boolean = false;
+            var hasHp:Boolean = false;
+            var dl:Object = null;
+            try { dl = av.dataLeaf; } catch (eDl:*) {}
+            var uoLeaf:Object = null;
+            if (uoTree != null) {
+                var uname:String = "";
+                try {
+                    if (dl != null && dl.strUsername != null) uname = String(dl.strUsername);
+                    else if (av.objData != null && av.objData.strUsername != null) uname = String(av.objData.strUsername);
+                    else if (("pnm" in av) && av.pnm != null) uname = String(av.pnm);
+                } catch (eNm:*) {}
+                if (uname.length > 0) {
+                    uname = uname.replace(/^\s+|\s+$/g, "").toLowerCase();
+                    if (uname.length > 0) uoLeaf = uoTree[uname];
+                }
+            }
+
+            if (dl != null) {
+                if (("intHP" in dl) && dl.intHP != null) {
+                    hpVal = int(dl.intHP);
+                    hasHp = true;
+                }
+                if (("intHPMax" in dl) && dl.intHPMax != null) {
+                    hpMax = int(dl.intHPMax);
+                }
+                if (("intState" in dl) && dl.intState != null && int(dl.intState) == 0) {
+                    isDead = true;
+                }
+            }
+            if (uoLeaf != null) {
+                if (!hasHp && ("intHP" in uoLeaf) && uoLeaf.intHP != null) {
+                    hpVal = int(uoLeaf.intHP);
+                    hasHp = true;
+                }
+                if (hpMax <= 0 && ("intHPMax" in uoLeaf) && uoLeaf.intHPMax != null) {
+                    hpMax = int(uoLeaf.intHPMax);
+                }
+                if (!isDead && ("intState" in uoLeaf) && uoLeaf.intState != null && int(uoLeaf.intState) == 0) {
+                    isDead = true;
+                }
+            }
+            if (!hasHp && av.objData != null) {
+                if (("intHP" in av.objData) && av.objData.intHP != null) {
+                    hpVal = int(av.objData.intHP);
+                    hasHp = true;
+                }
+                if (hpMax <= 0 && ("intHPMax" in av.objData) && av.objData.intHPMax != null) {
+                    hpMax = int(av.objData.intHPMax);
+                }
+            }
+
+            if (isDead || hpVal < 0) hpVal = 0;
+            if (hpMax > 0 && hpVal > hpMax) hpVal = hpMax;
+
+            var ratio:Number = 1.0;
+            if (hasHp) {
+                if (hpMax > 0) ratio = hpVal / hpMax;
+                else ratio = (hpVal > 0) ? 1.0 : 0.0;
+            }
+            if (ratio < 0) ratio = 0;
+            else if (ratio > 1) ratio = 1;
+
+            var fillW:int = Math.round(OVERHEAD_HP_W * ratio);
+            if (ratio > 0 && fillW < 2) fillW = 2;
+
+            var fillColor:uint = 0x22C55E;
+            var shineColor:uint = 0x86EFAC;
+            if (ratio < 0.15) {
+                fillColor = 0xEF4444;
+                shineColor = 0xFCA5A5;
+            } else if (ratio < 0.40) {
+                fillColor = 0xFB923C;
+                shineColor = 0xFED7AA;
+            } else if (ratio < 0.75) {
+                fillColor = 0xFACC15;
+                shineColor = 0xFEF08A;
+            }
+
+            var barSig:String = fillW + "|" + fillColor;
+            if (entry.lastBarSig != barSig) {
+                entry.lastBarSig = barSig;
+                drawOverheadHpBar(barShape.graphics, fillW, fillColor, shineColor);
+            }
+
+            var hpLabel:String = "";
+            if (hasHp) {
+                hpLabel = (hpMax > 0) ? (hpVal + " / " + hpMax) : String(hpVal);
+            }
+            if (entry.lastText != hpLabel) {
+                entry.lastText = hpLabel;
+                tf.text = hpLabel;
+            }
+        }
+
+        private function drawOverheadHpBar(g:Graphics, fillW:int, fillColor:uint, shineColor:uint):void {
+            g.clear();
+            var w:Number = OVERHEAD_HP_W;
+            var h:Number = OVERHEAD_HP_H;
+            var x0:Number = -w * 0.5;
+            var y0:Number = -h * 0.5;
+
+            // Crisp dark border & empty track
+            g.lineStyle(1.2, 0x090C12, 0.95, true);
+            g.beginFill(0x181C24, 0.90);
+            g.drawRoundRect(x0 - 1, y0 - 1, w + 2, h + 2, 4, 4);
+            g.endFill();
+
+            if (fillW > 0) {
+                g.lineStyle(0, 0, 0);
+                g.beginFill(fillColor, 1.0);
+                g.drawRoundRect(x0, y0, fillW, h, 3, 3);
+                g.endFill();
+
+                // Top specular highlight for clean readability
+                g.beginFill(shineColor, 0.42);
+                g.drawRoundRect(x0 + 0.5, y0 + 0.5, Math.max(1, fillW - 1), 2.2, 2, 2);
+                g.endFill();
+            }
+        }
+
+        private function cleanupAllHpOverlays():void {
+            for (var i:int = _hpOverlayList.length - 1; i >= 0; i--) {
+                var entry:Object = _hpOverlayList[i];
+                var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
+                var box:Sprite = entry.box as Sprite;
+                var nativeHp:DisplayObject = entry.nativeHp as DisplayObject;
+                try { if (nativeHp != null) nativeHp.alpha = 1.0; } catch (eA:*) {}
+                try { if (box != null && box.parent != null) box.parent.removeChild(box); } catch (e:*) {}
+                if (host != null) delete _hpOverlays[host];
+            }
+            _hpOverlayList.length = 0;
         }
 
         // =========================================================================

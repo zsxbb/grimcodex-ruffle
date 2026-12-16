@@ -86,6 +86,7 @@ namespace Grimoire.UI
         private System.Windows.Forms.Timer _menuAutoCloseTimer;
         private System.Windows.Forms.Timer _prewarmTimer;
         private int _prewarmStep;
+        private int _deferredStartupTriggered;
         private bool _fetchingCells;
         private ToolStripMenuItem _activeMenuDropDownItem;
         private int _menuOutsideStartTick;
@@ -346,22 +347,22 @@ namespace Grimoire.UI
                 OptionsManager.Start();
                 Grimoire.Tools.CodexInterface.CodexInterfaceManager.Start();
 
-                Task.Delay(350).ContinueWith(_ =>
+                // Prepare Codex driver SWF on a background thread so disk I/O never stalls the startup splash.
+                Task.Run(() =>
                 {
-                    if (this.IsDisposed || !this.IsHandleCreated) return;
-                    try
+                    try { Grimoire.Tools.CodexInterface.CodexInterfacePayload.EnsureDriverSwfAndOverride(); } catch { }
+                });
+
+                // Defer plugin loading, hotkeys, and WinForms prewarming until after the startup splash
+                // hands off to Ruffle so the GDI+ splash animation stays smooth on the UI thread.
+                if (FlashBridge is RuffleFlashBridge ruffleBridge)
+                {
+                    ruffleBridge.EngineReady += () =>
                     {
-                        this.BeginInvoke(new Action(() =>
-                        {
-                            if (this.IsDisposed) return;
-                            Hotkeys.Instance.LoadHotkeys();
-                            LoadPlugins();
-                            try { Grimoire.Tools.CodexInterface.CodexInterfacePayload.EnsureDriverSwfAndOverride(); } catch { }
-                            StartStaggeredPrewarm();
-                        }));
-                    }
-                    catch { }
-                }, TaskScheduler.Default);
+                        Task.Delay(350).ContinueWith(_ => TriggerDeferredStartup(), TaskScheduler.Default);
+                    };
+                }
+                Task.Delay(5500).ContinueWith(_ => TriggerDeferredStartup(), TaskScheduler.Default);
             }));
             //auraClearer();
 
@@ -790,6 +791,25 @@ namespace Grimoire.UI
             ShowForm(PacketTamperer.Instance);
         }
 
+        private void TriggerDeferredStartup()
+        {
+            if (Interlocked.Exchange(ref _deferredStartupTriggered, 1) != 0)
+                return;
+            if (this.IsDisposed || !this.IsHandleCreated)
+                return;
+            try
+            {
+                this.BeginInvoke(new Action(() =>
+                {
+                    if (this.IsDisposed) return;
+                    try { Hotkeys.Instance.LoadHotkeys(); } catch { }
+                    try { LoadPlugins(); } catch { }
+                    StartStaggeredPrewarm();
+                }));
+            }
+            catch { }
+        }
+
         private void StartStaggeredPrewarm()
         {
             if (IsDisposed || _prewarmTimer != null)
@@ -919,7 +939,7 @@ namespace Grimoire.UI
                 form.Activate();
         }
 
-        private async void cbCells_Click(object sender, EventArgs e)
+        private async void cbCells_DropDown(object sender, EventArgs e)
         {
             if (_fetchingCells || !Player.IsLoggedIn) return;
             _fetchingCells = true;
@@ -932,7 +952,22 @@ namespace Grimoire.UI
                 });
                 if (IsDisposed || cells == null) return;
 
+                bool same = cbCells.Items.Count == cells.Length;
+                if (same)
+                {
+                    for (int i = 0; i < cells.Length; i++)
+                    {
+                        if (!string.Equals(cbCells.Items[i] as string, cells[i], StringComparison.Ordinal))
+                        {
+                            same = false;
+                            break;
+                        }
+                    }
+                }
+                if (same) return;
+
                 string prev = cbCells.SelectedItem as string;
+                cbCells.SelectedIndexChanged -= cbCells_SelectedIndexChanged;
                 cbCells.BeginUpdate();
                 try
                 {
@@ -944,6 +979,7 @@ namespace Grimoire.UI
                 finally
                 {
                     cbCells.EndUpdate();
+                    cbCells.SelectedIndexChanged += cbCells_SelectedIndexChanged;
                 }
             }
             finally
@@ -1272,7 +1308,7 @@ namespace Grimoire.UI
             this.cbCells.TabIndex = 18;
             this.cbCells.TabStop = false;
             this.cbCells.SelectedIndexChanged += new System.EventHandler(this.cbCells_SelectedIndexChanged);
-            this.cbCells.Click += new System.EventHandler(this.cbCells_Click);
+            this.cbCells.DropDown += new System.EventHandler(this.cbCells_DropDown);
             this.cbCells.KeyDown += new System.Windows.Forms.KeyEventHandler(this.ToolbarCombo_BlockKeyboard);
             this.cbCells.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.ToolbarCombo_BlockKeyPress);
             this.cbCells.DropDownClosed += new System.EventHandler(this.ToolbarCombo_DropDownClosed);

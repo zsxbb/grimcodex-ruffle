@@ -1584,11 +1584,20 @@ namespace Grimoire.UI
         private void cbBoosts_Click(object sender, EventArgs e)
         {
             if (!Player.IsLoggedIn) return;
-            cbBoosts.Items.Clear();
-            DarkComboBox.ObjectCollection items = cbBoosts.Items;
+            object prev = cbBoosts.SelectedItem;
             object[] array = Player.Inventory.Items.Where((InventoryItem i) => i.Category == "ServerUse").ToArray();
-            object[] items2 = array;
-            items.AddRange(items2);
+            cbBoosts.BeginUpdate();
+            try
+            {
+                cbBoosts.Items.Clear();
+                cbBoosts.Items.AddRange(array);
+                if (prev != null)
+                    cbBoosts.SelectedItem = prev;
+            }
+            finally
+            {
+                cbBoosts.EndUpdate();
+            }
         }
 
         private void btnBuy_Click(object sender, EventArgs e)

@@ -33,35 +33,56 @@ namespace MaidRemake.LockedMapHandle
 
         private List<string> getMaps()
         {
-            Regex rgx = new Regex("[^a-zA-Z0-9\\-\\;\\r\\n]");
-            string clearText = rgx.Replace(tbLockedMapAlternative.Text, String.Empty);
-            string[] lines = clearText.Split(new string[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
+            string raw = tbLockedMapAlternative.Text ?? string.Empty;
+            string[] rawLines = raw.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries);
+            Regex rgx = new Regex("[^a-zA-Z0-9\\-\\;]");
+            Random rng = new Random();
 
             List<string> maps = new List<string>();
-            foreach(string line in lines)
+            foreach (string rawLine in rawLines)
             {
+                string trimmed = rawLine.Trim();
+                if (trimmed.StartsWith("/join ", StringComparison.OrdinalIgnoreCase))
+                    trimmed = trimmed.Substring(6).Trim();
+                else if (trimmed.StartsWith("join ", StringComparison.OrdinalIgnoreCase))
+                    trimmed = trimmed.Substring(5).Trim();
+
+                string line = rgx.Replace(trimmed, string.Empty);
+                if (string.IsNullOrEmpty(line))
+                    continue;
+
                 string mapName;
                 string cellName = "Enter";
                 string padName = "Spawn";
 
                 string[] mapInfo = line.Split(';');
+                if (string.IsNullOrEmpty(mapInfo[0]))
+                    continue;
+
                 if (mapInfo[0].Contains('-'))
                 {
                     string[] tempMap = mapInfo[0].Split('-');
-                    if (tempMap[1].Contains('e'))
-                        tempMap[1] = new Random().Next(9999, 99999).ToString();
-                    else if (tempMap[1] == "0" || tempMap[1] == String.Empty)
-                        tempMap[1] = "1";
-                    mapName = $"{tempMap[0]}-{tempMap[1]}";
+                    if (tempMap.Length > 1)
+                    {
+                        if (tempMap[1].IndexOf("e", StringComparison.OrdinalIgnoreCase) >= 0)
+                            tempMap[1] = rng.Next(9999, 99999).ToString();
+                        else if (tempMap[1] == "0" || tempMap[1] == string.Empty)
+                            tempMap[1] = "1";
+                        mapName = $"{tempMap[0]}-{tempMap[1]}";
+                    }
+                    else
+                    {
+                        mapName = tempMap[0];
+                    }
                 }
                 else
                 {
                     mapName = mapInfo[0];
                 }
-                try { cellName = mapInfo[1] == String.Empty ? "Enter" : mapInfo[1]; }
-                catch { }
-                try { padName = mapInfo[2] == String.Empty ? "Spawn" : mapInfo[2]; }
-                catch { }
+                if (mapInfo.Length > 1 && !string.IsNullOrEmpty(mapInfo[1]))
+                    cellName = mapInfo[1];
+                if (mapInfo.Length > 2 && !string.IsNullOrEmpty(mapInfo[2]))
+                    padName = mapInfo[2];
                 maps.Add($"{mapName};{cellName};{padName}");
             }
             return maps;

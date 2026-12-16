@@ -265,9 +265,12 @@ namespace Grimoire.UI
 
         private void comboBox1_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (comboBox1.SelectedItem.ToString() == "" || comboBox1.SelectedItem.ToString().Contains("["))
+            if (comboBox1.SelectedItem == null) return;
+            string selected = comboBox1.SelectedItem.ToString();
+            if (selected == "" || selected.Contains("["))
             {
-                comboBox1.SelectedItem = comboBox1.SelectedIndex++;
+                if (comboBox1.SelectedIndex + 1 < comboBox1.Items.Count)
+                    comboBox1.SelectedIndex += 1;
             }
         }
 

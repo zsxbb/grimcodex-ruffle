@@ -1481,6 +1481,17 @@ namespace Grimoire.Tools.FlashBridge
             private float _outerAngle = -35f;
             private float _innerAngle = 25f;
 
+            // Cached per-size geometry & pre-rendered static foreground (logo + gold line + "Loading...")
+            // so OnPaint avoids per-frame HighQualityBicubic resampling and GDI+ handle churn.
+            private Size _cachedSize;
+            private Bitmap _fgCache;
+            private Point _fgPos;
+            private Pen _outerPen;
+            private Pen _innerPen;
+            private RectangleF _outerRect;
+            private RectangleF _innerRect;
+            private Rectangle _dirtyRect;
+
             public StartupSplashPanel(Func<bool> shouldAutoDismiss = null)
             {
                 Name = "ruffleStartupSplash";
@@ -1511,7 +1522,10 @@ namespace Grimoire.Tools.FlashBridge
                     // Match grimoire.swf's 14-frame @ 24fps (~620 deg/s) dual-ring spin speed
                     _outerAngle = (-35f + elapsed * 620f) % 360f;
                     _innerAngle = (25f - (elapsed * 780f) % 360f + 360f) % 360f;
-                    Invalidate();
+                    if (_dirtyRect.Width > 0 && _dirtyRect.Height > 0 && _cachedSize == ClientSize)
+                        Invalidate(_dirtyRect);
+                    else
+                        Invalidate();
                 };
                 _animTimer.Start();
             }
@@ -1541,6 +1555,92 @@ namespace Grimoire.Tools.FlashBridge
                 return null;
             }
 
+            private void EnsureCache(int w, int h)
+            {
+                if (_cachedSize.Width == w && _cachedSize.Height == h && _outerPen != null && _innerPen != null)
+                    return;
+
+                DisposeRenderCache();
+                _cachedSize = new Size(w, h);
+
+                // Match grimoire.swf's exact 960x550 stage geometry (pixel-verified 1:1 against live Ruffle output)
+                float scale = Math.Min(w / 960f, h / 550f);
+                float cx = w * 0.5f - (30.3f * scale);
+                float cy = h * 0.5f - (0.4f * scale);
+
+                float outerStroke = Math.Max(6f, 49.8f * scale);
+                float outerR = 163.5f * scale;
+                _outerPen = new Pen(Color.FromArgb(153, 0, 0), outerStroke);
+                _outerRect = new RectangleF(cx - outerR, cy - outerR, outerR * 2f, outerR * 2f);
+
+                float innerStroke = Math.Max(4f, 16.5f * scale);
+                float innerR = 68.5f * scale;
+                _innerPen = new Pen(Color.FromArgb(153, 0, 0), innerStroke);
+                _innerRect = new RectangleF(cx - innerR, cy - innerR, innerR * 2f, innerR * 2f);
+
+                float pad = outerR + (outerStroke * 0.5f) + 6f;
+                int dx = Math.Max(0, (int)Math.Floor(cx - pad));
+                int dy = Math.Max(0, (int)Math.Floor(cy - pad));
+                int dr = Math.Min(w, (int)Math.Ceiling(cx + pad));
+                int db = Math.Min(h, (int)Math.Ceiling(cy + pad));
+                _dirtyRect = Rectangle.FromLTRB(dx, dy, Math.Max(dx, dr), Math.Max(dy, db));
+
+                // Pre-render static logo + gold underline + "Loading..." into a premultiplied ARGB bitmap
+                float logoW = 258f * scale;
+                float logoH = 84f * scale;
+                float logoX = cx - (logoW * 0.5f) - (1.0f * scale);
+                float logoY = cy - (73.5f * scale);
+                float lineY = cy + (10.5f * scale);
+                float lineHalfW = 127f * scale;
+
+                int fgLeft = Math.Max(0, (int)Math.Floor(Math.Min(logoX, cx - lineHalfW) - 4f));
+                int fgTop = Math.Max(0, (int)Math.Floor(logoY - 2f));
+                int fgRight = Math.Min(w, (int)Math.Ceiling(Math.Max(logoX + logoW, cx + lineHalfW) + 4f));
+                int fgBottom = Math.Min(h, (int)Math.Ceiling(lineY + 34f * scale));
+                int fgW = Math.Max(1, fgRight - fgLeft);
+                int fgH = Math.Max(1, fgBottom - fgTop);
+                _fgPos = new Point(fgLeft, fgTop);
+
+                _fgCache = new Bitmap(fgW, fgH, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (var fg = Graphics.FromImage(_fgCache))
+                {
+                    fg.Clear(Color.Transparent);
+                    fg.SmoothingMode = SmoothingMode.AntiAlias;
+                    fg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    fg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    fg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+                    if (_logoImage != null)
+                    {
+                        fg.DrawImage(_logoImage, new RectangleF(logoX - fgLeft, logoY - fgTop, logoW, logoH));
+                    }
+
+                    using (var linePen = new Pen(Color.FromArgb(182, 176, 36), Math.Max(1f, 1.3f * scale)))
+                    {
+                        fg.DrawLine(linePen, cx - lineHalfW - fgLeft, lineY - fgTop, cx + lineHalfW - fgLeft, lineY - fgTop);
+                    }
+
+                    float fontSize = Math.Max(9f, 13.5f * scale);
+                    using (var font = new Font("Arial", fontSize, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var brush = new SolidBrush(Color.White))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+                    {
+                        fg.DrawString("Codex Loading...", font, brush,
+                            new RectangleF(cx - 125f * scale - fgLeft, lineY + 9.0f * scale - fgTop, 250f * scale, 26f * scale), sf);
+                    }
+                }
+            }
+
+            private void DisposeRenderCache()
+            {
+                try { _fgCache?.Dispose(); } catch { }
+                try { _outerPen?.Dispose(); } catch { }
+                try { _innerPen?.Dispose(); } catch { }
+                _fgCache = null;
+                _outerPen = null;
+                _innerPen = null;
+            }
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -1551,57 +1651,16 @@ namespace Grimoire.Tools.FlashBridge
                 if (w <= 10 || h <= 10)
                     return;
 
+                EnsureCache(w, h);
+
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawArc(_outerPen, _outerRect, _outerAngle, 135.5f);
+                g.DrawArc(_outerPen, _outerRect, _outerAngle + 180f, 135.5f);
+                g.DrawArc(_innerPen, _innerRect, _innerAngle, 235f);
 
-                // Match grimoire.swf's exact 960x550 stage geometry (pixel-verified against Ruffle output)
-                float scale = Math.Min(w / 960f, h / 550f);
-                float cx = w * 0.5f - (25.5f * scale);
-                float cy = h * 0.5f + (4f * scale);
-
-                // Official thick red 2-ring spinning loader (#990000) behind logo
-                float outerStroke = Math.Max(6f, 44f * scale);
-                float outerR = 170f * scale;
-                using (var outerPen = new Pen(Color.FromArgb(153, 0, 0), outerStroke))
+                if (_fgCache != null)
                 {
-                    var outerRect = new RectangleF(cx - outerR, cy - outerR, outerR * 2f, outerR * 2f);
-                    g.DrawArc(outerPen, outerRect, _outerAngle, 134f);
-                    g.DrawArc(outerPen, outerRect, _outerAngle + 180f, 134f);
-                }
-
-                float innerStroke = Math.Max(4f, 22f * scale);
-                float innerR = 67f * scale;
-                using (var innerPen = new Pen(Color.FromArgb(153, 0, 0), innerStroke))
-                {
-                    var innerRect = new RectangleF(cx - innerR, cy - innerR, innerR * 2f, innerR * 2f);
-                    g.DrawArc(innerPen, innerRect, _innerAngle, 235f);
-                }
-
-                // Authentic AQW gold logo extracted from grimoire.swf (exact 258x84 @ 960x550)
-                float logoW = 258f * scale;
-                float logoH = 84f * scale;
-                float logoX = cx - (logoW * 0.5f);
-                float logoY = cy - (73.5f * scale);
-                if (_logoImage != null)
-                {
-                    g.DrawImage(_logoImage, new RectangleF(logoX, logoY, logoW, logoH));
-                }
-
-                // Thin gold underline + crisp "Loading..." text matching grimoire.swf
-                float lineY = logoY + logoH + (3f * scale);
-                float lineHalfW = 128f * scale;
-                using (var linePen = new Pen(Color.FromArgb(182, 176, 36), Math.Max(1f, 1.4f * scale)))
-                {
-                    g.DrawLine(linePen, cx - lineHalfW, lineY, cx + lineHalfW, lineY);
-                }
-
-                float fontSize = Math.Max(9f, 13.5f * scale);
-                using (var font = new Font("Arial", fontSize, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (var brush = new SolidBrush(Color.White))
-                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
-                {
-                    g.DrawString("Loading...", font, brush, new RectangleF(cx - 125f * scale, lineY + 7f * scale, 250f * scale, 26f * scale), sf);
+                    g.DrawImageUnscaled(_fgCache, _fgPos);
                 }
             }
 
@@ -1610,6 +1669,7 @@ namespace Grimoire.Tools.FlashBridge
                 if (disposing)
                 {
                     try { _animTimer?.Stop(); _animTimer?.Dispose(); } catch { }
+                    DisposeRenderCache();
                     try { _logoImage?.Dispose(); } catch { }
                 }
                 base.Dispose(disposing);

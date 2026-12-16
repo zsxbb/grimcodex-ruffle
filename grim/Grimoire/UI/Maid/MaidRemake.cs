@@ -149,10 +149,10 @@ namespace Grimoire.UI.Maid
 
                 if (!cbUnfollow.Checked && Player.IsLoggedIn && !World.IsMapLoading && shouldFollow)//isPlayerInMyRoom && !isPlayerInMyCell)
                 {
-					if (!isPlayerInMyRoom)
-						await gotoTarget(targetUsername);
-					// await BotUtilities.WaitUntil(() => !shouldFollow,interval:400);
-                    Player.GoToPlayer(targetUsername);
+                    if (!isPlayerInMyRoom)
+                        await gotoTarget(targetUsername);
+                    else if (!isPlayerInMyCell)
+                        Player.GoToPlayer(targetUsername);
                 }
 
                 if (cbAttackPriority.Checked)
@@ -1337,9 +1337,20 @@ namespace Grimoire.UI.Maid
         {
             if (World.IsMapLoading)
                 return;
-            cmbGotoUsername.Items.Clear();
-            foreach (string player in World.PlayersInMap)
-                cmbGotoUsername.Items.Add(player);
+            string prevText = cmbGotoUsername.Text;
+            cmbGotoUsername.BeginUpdate();
+            try
+            {
+                cmbGotoUsername.Items.Clear();
+                foreach (string player in World.PlayersInMap)
+                    cmbGotoUsername.Items.Add(player);
+                if (!string.IsNullOrEmpty(prevText))
+                    cmbGotoUsername.Text = prevText;
+            }
+            finally
+            {
+                cmbGotoUsername.EndUpdate();
+            }
         }
 
         private void lblLockedMapSetting_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)

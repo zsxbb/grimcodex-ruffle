@@ -8,32 +8,62 @@ namespace MaidRemake.LockedMapHandle
 {
 	public static class AlternativeMap
 	{
+		private static readonly object _lock = new object();
 		private static List<string> mapList = new List<string>();
 
 		private static int currIndex = 0;
 
+		private static List<string> ReadMapsFromForm()
+		{
+			var form = LockedMapForm.Instance;
+			if (form == null || form.IsDisposed)
+				return new List<string>();
+			if (form.InvokeRequired && form.IsHandleCreated)
+			{
+				try { return (List<string>)form.Invoke(new Func<List<string>>(() => form.getAlternativeMap)); }
+				catch { return new List<string>(); }
+			}
+			return form.getAlternativeMap;
+		}
+
 		public static void Init()
 		{
-			mapList = LockedMapForm.Instance.getAlternativeMap;
-			currIndex = 0;
+			var fresh = ReadMapsFromForm();
+			lock (_lock)
+			{
+				mapList = fresh;
+				currIndex = 0;
+			}
 		}
 
 		public static int Count()
 		{
-			mapList = LockedMapForm.Instance.getAlternativeMap;
-			return mapList.Count;
+			var fresh = ReadMapsFromForm();
+			lock (_lock)
+			{
+				mapList = fresh;
+				return mapList.Count;
+			}
 		}
 
 		public static string GetNext()
 		{
-			if (mapList.Count > 0)
+			lock (_lock)
 			{
-				if (currIndex >= mapList.Count)
+				if (mapList.Count == 0)
+				{
+					mapList = ReadMapsFromForm();
 					currIndex = 0;
-				currIndex++;
-				return mapList[currIndex - 1];
+				}
+				if (mapList.Count > 0)
+				{
+					if (currIndex >= mapList.Count)
+						currIndex = 0;
+					currIndex++;
+					return mapList[currIndex - 1];
+				}
+				return null;
 			}
-			return null;
 		}
 	}
 }

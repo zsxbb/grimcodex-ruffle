@@ -20,6 +20,8 @@ namespace Grimoire.Tools.Maid
         [JsonIgnore]
         public string JoinMap { get; set; } = "";
         public bool WaitSkill { get; set; } = false;
+        public bool AntiCounter { get; set; } = true;
+        public bool CopyWalk { get; set; } = false;
         public bool StartHidden { get; set; } = true;
 
         public const string AutoServerOption = "With Master";

@@ -2217,7 +2217,7 @@ namespace Grimoire.UI
             this.cbBoosts.Name = "cbBoosts";
             this.cbBoosts.Size = new System.Drawing.Size(130, 21);
             this.cbBoosts.TabIndex = 36;
-            this.cbBoosts.Click += new System.EventHandler(this.cbBoosts_Click);
+            this.cbBoosts.DropDown += new System.EventHandler(this.cbBoosts_Click);
             // 
             // btnSwap
             // 

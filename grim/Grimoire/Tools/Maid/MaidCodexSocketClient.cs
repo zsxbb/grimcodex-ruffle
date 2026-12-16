@@ -63,6 +63,8 @@ namespace Grimoire.Tools.Maid
             public int State = 1;
             public int Hp = 100;
             public int HpMax = 100;
+            public int Tx;
+            public int Ty;
         }
 
         private sealed class MonsterEntry
@@ -122,6 +124,10 @@ namespace Grimoire.Tools.Maid
         private string _skillComboText;
         private List<string> _skillComboRefs;
         private bool _waitSkill;
+        private bool _antiCounter;
+        private bool _copyWalk;
+        private volatile bool _counterAttackActive;
+        private int _counterAttackSeq;
         private string _pendingJoinMap;
 
         private CancellationTokenSource _cts;
@@ -153,6 +159,8 @@ namespace Grimoire.Tools.Maid
         private string _mapName = "";
         private string _myCell = "Enter";
         private string _myPad = "Spawn";
+        private int _myX;
+        private int _myY;
         private int _myHp = 100;
         private int _myHpMax = 100;
         private int _myMp = 100;
@@ -190,7 +198,9 @@ namespace Grimoire.Tools.Maid
             Action<MaidCodexIpcStatus> onStatus,
             Action<string> onLog,
             bool autoGoto = true,
-            bool autoAttack = true)
+            bool autoAttack = true,
+            bool antiCounter = true,
+            bool copyWalk = false)
         {
             _username = (username ?? "").Trim();
             _password = password ?? "";
@@ -202,6 +212,8 @@ namespace Grimoire.Tools.Maid
                 : skillCombo.Trim();
             _skillComboRefs = ParseSkillCombo(_skillComboText);
             _waitSkill = waitSkill;
+            _antiCounter = antiCounter;
+            _copyWalk = copyWalk;
             _autoGoto = autoGoto;
             _autoAttack = autoAttack;
             _onStatus = onStatus;
@@ -295,13 +307,73 @@ namespace Grimoire.Tools.Maid
             return result;
         }
 
+        public void SetCombatAndFollowOptions(bool antiCounter, bool copyWalk)
+        {
+            bool changed;
+            lock (_configLock)
+            {
+                changed = (_antiCounter != antiCounter) || (_copyWalk != copyWalk);
+                _antiCounter = antiCounter;
+                _copyWalk = copyWalk;
+            }
+            if (!antiCounter)
+            {
+                _counterAttackActive = false;
+            }
+            if (changed)
+            {
+                Log($"Options -> Anti Counter: {(antiCounter ? "ON" : "OFF")}, Copy Walk: {(copyWalk ? "ON" : "OFF")}");
+            }
+            if (copyWalk && _isConnected && _isAlive)
+            {
+                SyncExactPositionToMaster();
+            }
+        }
+
+        private void SyncExactPositionToMaster()
+        {
+            string master;
+            bool copyWalk;
+            lock (_configLock)
+            {
+                master = _masterIgn;
+                copyWalk = _copyWalk;
+            }
+            if (!copyWalk || string.IsNullOrWhiteSpace(master) || !_isAlive)
+                return;
+
+            int targetX = 0;
+            int targetY = 0;
+            bool sameCell = false;
+            lock (_stateLock)
+            {
+                if (_players.TryGetValue(master, out var mp) &&
+                    mp.Cell.Equals(_myCell, StringComparison.OrdinalIgnoreCase) &&
+                    (mp.Tx != 0 || mp.Ty != 0))
+                {
+                    sameCell = true;
+                    targetX = mp.Tx;
+                    targetY = mp.Ty;
+                }
+            }
+
+            if (sameCell && (_myX != targetX || _myY != targetY))
+            {
+                _myX = targetX;
+                _myY = targetY;
+                SendRaw($"%xt%zm%mv%{_roomId}%{targetX}%{targetY}%8%");
+            }
+        }
+
         public void UpdateLiveConfig(
             string className,
             string masterIgn,
             string serverName,
             string skillCombo,
             bool waitSkill,
-            string joinMap)
+            string joinMap,
+            bool antiCounter = true,
+            bool copyWalk = false)
         {
             string newClass = (className ?? "").Trim();
             string newMaster = (masterIgn ?? "").Trim();
@@ -321,7 +393,12 @@ namespace Grimoire.Tools.Maid
                 _skillComboText = newCombo;
                 _skillComboRefs = ParseSkillCombo(newCombo);
                 _waitSkill = waitSkill;
+                _antiCounter = antiCounter;
+                _copyWalk = copyWalk;
             }
+
+            if (!antiCounter)
+                _counterAttackActive = false;
 
             if (classChanged && !string.IsNullOrWhiteSpace(newClass))
                 _classNeedsEquip = true;
@@ -1058,6 +1135,8 @@ namespace Grimoire.Tools.Maid
                     int? newMpMax = null;
                     double? tx = null;
                     double? ty = null;
+                    double? px = null;
+                    double? py = null;
                     bool? afk = null;
 
                     foreach (string kv in kvStr.Split(','))
@@ -1074,8 +1153,13 @@ namespace Grimoire.Tools.Maid
                         else if (k == "intMPMax" && int.TryParse(v, out int mpMax)) newMpMax = mpMax;
                         else if (k == "tx" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double xVal)) tx = xVal;
                         else if (k == "ty" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double yVal)) ty = yVal;
+                        else if (k == "px" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double pxVal)) px = pxVal;
+                        else if (k == "py" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double pyVal)) py = pyVal;
                         else if (k == "afk") afk = v.Equals("true", StringComparison.OrdinalIgnoreCase);
                     }
+
+                    int? resolvedX = tx.HasValue ? (int)Math.Round(tx.Value) : (px.HasValue ? (int)Math.Round(px.Value) : (int?)null);
+                    int? resolvedY = ty.HasValue ? (int)Math.Round(ty.Value) : (py.HasValue ? (int)Math.Round(py.Value) : (int?)null);
 
                     lock (_stateLock)
                     {
@@ -1088,6 +1172,11 @@ namespace Grimoire.Tools.Maid
                         if (!string.IsNullOrEmpty(newPad)) p.Pad = newPad;
                         if (newState.HasValue) p.State = newState.Value;
                         if (newHp.HasValue) p.Hp = newHp.Value;
+                        if (resolvedX.HasValue && resolvedY.HasValue && (resolvedX.Value != 0 || resolvedY.Value != 0))
+                        {
+                            p.Tx = resolvedX.Value;
+                            p.Ty = resolvedY.Value;
+                        }
                     }
 
                     if (uname.Equals(_canonicalUsername, StringComparison.OrdinalIgnoreCase))
@@ -1114,13 +1203,17 @@ namespace Grimoire.Tools.Maid
                     }
 
                     string master;
-                    lock (_configLock) master = _masterIgn;
-                    if (_autoGoto &&
-                        !string.IsNullOrWhiteSpace(master) &&
+                    bool copyWalk;
+                    lock (_configLock)
+                    {
+                        master = _masterIgn;
+                        copyWalk = _copyWalk;
+                    }
+                    if (!string.IsNullOrWhiteSpace(master) &&
                         uname.Equals(master, StringComparison.OrdinalIgnoreCase) &&
                         _isAlive)
                     {
-                        if (!string.IsNullOrEmpty(newCell))
+                        if (_autoGoto && !string.IsNullOrEmpty(newCell))
                         {
                             string pad = string.IsNullOrEmpty(newPad) ? "Left" : newPad;
                             if (!newCell.Equals(_myCell, StringComparison.OrdinalIgnoreCase))
@@ -1128,10 +1221,15 @@ namespace Grimoire.Tools.Maid
                                 MoveToCell(newCell, pad);
                             }
                         }
-                        else if (tx.HasValue && ty.HasValue && (tx.Value != 0 || ty.Value != 0))
+
+                        if (copyWalk &&
+                            resolvedX.HasValue && resolvedY.HasValue &&
+                            (resolvedX.Value != 0 || resolvedY.Value != 0) &&
+                            (string.IsNullOrEmpty(newCell) || newCell.Equals(_myCell, StringComparison.OrdinalIgnoreCase)))
                         {
-                            // Copy Walk (exact aqw-python bot_slave.py behavior)
-                            SendRaw($"%xt%zm%mv%{_roomId}%{(int)tx.Value}%{(int)ty.Value}%8%");
+                            _myX = resolvedX.Value;
+                            _myY = resolvedY.Value;
+                            SendRaw($"%xt%zm%mv%{_roomId}%{resolvedX.Value}%{resolvedY.Value}%8%");
                         }
                     }
                     break;
@@ -1349,7 +1447,9 @@ namespace Grimoire.Tools.Maid
                             Pad = u["strPad"]?.ToString() ?? "Spawn",
                             State = SafeInt(u["intState"], 1),
                             Hp = SafeInt(u["intHP"], 100),
-                            HpMax = SafeInt(u["intHPMax"], 100)
+                            HpMax = SafeInt(u["intHPMax"], 100),
+                            Tx = SafeInt(u["tx"], SafeInt(u["px"], 0)),
+                            Ty = SafeInt(u["ty"], SafeInt(u["py"], 0))
                         };
                         _players[uname] = pe;
 
@@ -1737,6 +1837,66 @@ namespace Grimoire.Tools.Maid
 
         private void HandleCombatTick(JObject o)
         {
+            bool antiCounterEnabled;
+            lock (_configLock) antiCounterEnabled = _antiCounter;
+
+            if (antiCounterEnabled)
+            {
+                if (o["anims"] is JArray anims)
+                {
+                    foreach (var anim in anims.OfType<JObject>())
+                    {
+                        string msg = anim["msg"]?.ToString();
+                        if (!string.IsNullOrEmpty(msg) &&
+                            msg.IndexOf("prepares a counter attack", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            int seq = Interlocked.Increment(ref _counterAttackSeq);
+                            var token = _cts?.Token ?? CancellationToken.None;
+                            Task.Run(async () =>
+                            {
+                                await SafeDelay(1500, token).ConfigureAwait(false);
+                                if (token.IsCancellationRequested || Volatile.Read(ref _counterAttackSeq) != seq)
+                                    return;
+                                bool stillEnabled;
+                                lock (_configLock) stillEnabled = _antiCounter;
+                                if (!stillEnabled) return;
+
+                                _counterAttackActive = true;
+                                Log("Anti Counter: pausing attack...");
+                                await SafeDelay(6000, token).ConfigureAwait(false);
+                                if (!token.IsCancellationRequested && Volatile.Read(ref _counterAttackSeq) == seq && _counterAttackActive)
+                                {
+                                    _counterAttackActive = false;
+                                    Log("Anti Counter: resuming attack.");
+                                }
+                            });
+                            break;
+                        }
+                    }
+                }
+
+                if (o["a"] is JArray actions)
+                {
+                    foreach (var action in actions.OfType<JObject>())
+                    {
+                        var aura = action["aura"] as JObject;
+                        string auraName = aura?["nam"]?.ToString();
+                        string cmd = action["cmd"]?.ToString();
+                        if (string.Equals(auraName, "Counter Attack", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(cmd, "aura--", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Interlocked.Increment(ref _counterAttackSeq);
+                            if (_counterAttackActive)
+                            {
+                                _counterAttackActive = false;
+                                Log("Anti Counter: counter faded, resuming.");
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+
             if (o["m"] is JObject mObj)
             {
                 lock (_stateLock)
@@ -1994,8 +2154,13 @@ namespace Grimoire.Tools.Maid
                                     lastGotoTick = now;
                                     MoveToCell(masterEntry.Cell, string.IsNullOrEmpty(masterEntry.Pad) ? "Left" : masterEntry.Pad);
                                     await SafeDelay(300, ct).ConfigureAwait(false);
+                                    SyncExactPositionToMaster();
                                     continue;
                                 }
+                            }
+                            else
+                            {
+                                SyncExactPositionToMaster();
                             }
                         }
                     }
@@ -2102,6 +2267,8 @@ namespace Grimoire.Tools.Maid
         {
             _myCell = cell;
             _myPad = pad;
+            _myX = 0;
+            _myY = 0;
             SendRaw($"%xt%zm%moveToCell%{_roomId}%{cell}%{pad}%");
         }
 
@@ -2112,6 +2279,7 @@ namespace Grimoire.Tools.Maid
             List<SkillEntry> skills;
             List<string> comboRefs;
             bool waitSkill;
+            bool antiCounter;
             string masterIgn;
 
             lock (_configLock)
@@ -2119,7 +2287,11 @@ namespace Grimoire.Tools.Maid
                 masterIgn = _masterIgn;
                 comboRefs = _skillComboRefs != null ? _skillComboRefs.ToList() : new List<string> { "a1", "a2", "a3", "a4" };
                 waitSkill = _waitSkill;
+                antiCounter = _antiCounter;
             }
+
+            if (antiCounter && _counterAttackActive)
+                return false;
 
             lock (_stateLock)
             {

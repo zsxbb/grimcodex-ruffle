@@ -15,6 +15,7 @@ namespace Grimoire.UI
 	public partial class AboutForm : GrimDarkForm
 	{
 		private const string CodexReleasesUrl = "https://github.com/zsxbb/grimcodex-ruffle/releases";
+		private const string GrimoireGithubUrl = "https://github.com/gitgudneo/Grimoire";
 		private const string RuffleGithubUrl = "https://github.com/ruffle-rs/ruffle";
 		private Image _tintedGithubIcon;
 
@@ -43,6 +44,7 @@ namespace Grimoire.UI
 				if (_tintedGithubIcon != null)
 				{
 					pbCodexGithub.Image = _tintedGithubIcon;
+					pbGrimoireGithub.Image = _tintedGithubIcon;
 					pbRuffleGithub.Image = _tintedGithubIcon;
 					pbsatanGithub.Image = _tintedGithubIcon;
 					pbCatGithub.Image = _tintedGithubIcon;
@@ -117,6 +119,16 @@ namespace Grimoire.UI
 		private void lblCodexGithub_Click(object sender, EventArgs e)
 		{
 			Process.Start(CodexReleasesUrl);
+		}
+
+		private void pbGrimoireGithub_Click(object sender, EventArgs e)
+		{
+			Process.Start(GrimoireGithubUrl);
+		}
+
+		private void lblGrimoireGithub_Click(object sender, EventArgs e)
+		{
+			Process.Start(GrimoireGithubUrl);
 		}
 
 		private void pbRuffleGithub_Click(object sender, EventArgs e)

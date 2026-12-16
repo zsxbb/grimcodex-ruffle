@@ -57,8 +57,8 @@ namespace Grimoire.UI.Maid
             this.AutoScaleDimensions = new SizeF(96F, 96F);
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.Text = "Maid Codex";
-            this.ClientSize = new Size(460, 470);
-            this.MinimumSize = new Size(430, 440);
+            this.ClientSize = new Size(445, 425);
+            this.MinimumSize = new Size(415, 390);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.Sizable;
             this.MaximizeBox = false;
@@ -378,15 +378,19 @@ namespace Grimoire.UI.Maid
             private readonly Func<string> _resolveMainServer;
 
             private TableLayoutPanel _rootLayout;
+            private TableLayoutPanel _formColumns;
             private TableLayoutPanel _fieldsGrid;
+            private DarkGroupBox _grpOptions;
             private TableLayoutPanel _actionBar;
 
             private DarkTextBox _txtUsername;
             private DarkTextBox _txtPassword;
             private DarkButton _btnTogglePassword;
             private DarkTextBox _txtClass;
+            private DarkCheckBox _chkAntiCounter;
             private DarkTextBox _txtMasterIgn;
             private DarkButton _btnUseMainIgn;
+            private DarkCheckBox _chkCopyWalk;
             private DarkComboBox _cmbServer;
             private DarkButton _btnUseMainServer;
             private DarkTextBox _txtSkillCombo;
@@ -447,7 +451,7 @@ namespace Grimoire.UI.Maid
                     Dock = DockStyle.Fill,
                     ColumnCount = 1,
                     RowCount = 4,
-                    Padding = new Padding(12, 10, 12, 10),
+                    Padding = new Padding(10, 8, 10, 8),
                     Margin = Padding.Empty
                 };
                 _rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -456,7 +460,21 @@ namespace Grimoire.UI.Maid
                 _rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // Compact status line
                 _rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));  // Activity log
 
-                // 1. Form fields (Username, Password, Class, Master IGN, Server, Skill Combo, Skill Delay)
+                // 1. Two-column form section: Left = all inputs & action buttons, Right = Options card
+                _formColumns = new TableLayoutPanel
+                {
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    ColumnCount = 2,
+                    RowCount = 1,
+                    Margin = Padding.Empty,
+                    Padding = Padding.Empty
+                };
+                _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+                _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 114F));
+                _formColumns.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
                 _fieldsGrid = new TableLayoutPanel
                 {
                     Dock = DockStyle.Top,
@@ -504,7 +522,7 @@ namespace Grimoire.UI.Maid
                     _onConfigChanged?.Invoke();
                 };
 
-                _btnTogglePassword = CreateCompactButton("Show", 60);
+                _btnTogglePassword = CreateCompactButton("Show", 52);
                 _btnTogglePassword.Margin = new Padding(0, 2, 0, 3);
                 _btnTogglePassword.Click += (s, e) =>
                 {
@@ -532,13 +550,13 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(_txtClass, 1, 2);
                 _fieldsGrid.SetColumnSpan(_txtClass, 2);
 
-                // Row 3: Skill Combo + Wait (directly under Class)
+                // Row 3: Skill Combo (directly under Class)
                 var lblCombo = CreateFieldLabel("Skill Combo");
                 _txtSkillCombo = new DarkTextBox
                 {
                     Dock = DockStyle.Fill,
                     Font = new Font("Consolas", 8.5f),
-                    Margin = new Padding(0, 3, 6, 4)
+                    Margin = new Padding(0, 3, 0, 4)
                 };
                 _txtSkillCombo.TextChanged += (s, e) =>
                 {
@@ -546,22 +564,9 @@ namespace Grimoire.UI.Maid
                     _onConfigChanged?.Invoke();
                 };
 
-                _chkWaitSkill = new DarkCheckBox
-                {
-                    Text = "Wait",
-                    AutoSize = true,
-                    Anchor = AnchorStyles.Left,
-                    Margin = new Padding(0, 4, 0, 4)
-                };
-                _chkWaitSkill.CheckedChanged += (s, e) =>
-                {
-                    Config.WaitSkill = _chkWaitSkill.Checked;
-                    _onConfigChanged?.Invoke();
-                };
-
                 _fieldsGrid.Controls.Add(lblCombo, 0, 3);
                 _fieldsGrid.Controls.Add(_txtSkillCombo, 1, 3);
-                _fieldsGrid.Controls.Add(_chkWaitSkill, 2, 3);
+                _fieldsGrid.SetColumnSpan(_txtSkillCombo, 2);
 
                 // Row 4: Join Map (manual / locked zone, e.g. mapname-1945)
                 var lblJoinMap = CreateFieldLabel("Join Map");
@@ -575,7 +580,7 @@ namespace Grimoire.UI.Maid
                     try { SendMessage(_txtJoinMap.Handle, EM_SETCUEBANNER, (IntPtr)1, "mapname-1945"); } catch { }
                 };
 
-                _btnJoinMap = CreateCompactButton("Join", 60);
+                _btnJoinMap = CreateCompactButton("Join", 52);
                 _btnJoinMap.Enabled = false;
                 _btnJoinMap.Margin = new Padding(0, 2, 0, 3);
                 _btnJoinMap.Click += (s, e) =>
@@ -609,7 +614,7 @@ namespace Grimoire.UI.Maid
                     _onConfigChanged?.Invoke();
                 };
 
-                _btnUseMainIgn = CreateCompactButton("Me", 60);
+                _btnUseMainIgn = CreateCompactButton("Me", 52);
                 _btnUseMainIgn.Margin = new Padding(0, 2, 0, 3);
                 _btnUseMainIgn.Click += (s, e) =>
                 {
@@ -628,6 +633,7 @@ namespace Grimoire.UI.Maid
                     }
                     catch { }
                 };
+
                 _fieldsGrid.Controls.Add(lblMaster, 0, 5);
                 _fieldsGrid.Controls.Add(_txtMasterIgn, 1, 5);
                 _fieldsGrid.Controls.Add(_btnUseMainIgn, 2, 5);
@@ -648,7 +654,7 @@ namespace Grimoire.UI.Maid
                     Config.ServerName = _cmbServer.SelectedItem?.ToString() ?? (_resolveMainServer?.Invoke() ?? "Yorumi");
                     _onConfigChanged?.Invoke();
                 };
-                _btnUseMainServer = CreateCompactButton("Me", 60);
+                _btnUseMainServer = CreateCompactButton("Me", 52);
                 _btnUseMainServer.Margin = new Padding(0, 2, 0, 3);
                 _btnUseMainServer.Click += (s, e) =>
                 {
@@ -678,6 +684,83 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(lblServer, 0, 6);
                 _fieldsGrid.Controls.Add(_cmbServer, 1, 6);
                 _fieldsGrid.Controls.Add(_btnUseMainServer, 2, 6);
+
+                // Right column: dedicated Options groupbox for high-visibility checkboxes
+                _grpOptions = new DarkGroupBox
+                {
+                    Text = "Options",
+                    Dock = DockStyle.Fill,
+                    AutoSize = false,
+                    Margin = new Padding(8, 2, 0, 2),
+                    Padding = new Padding(6, 16, 6, 6)
+                };
+
+                var optionsStack = new TableLayoutPanel
+                {
+                    Dock = DockStyle.Fill,
+                    ColumnCount = 1,
+                    RowCount = 4,
+                    Margin = Padding.Empty,
+                    Padding = new Padding(0, 4, 0, 0)
+                };
+                optionsStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+                optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                optionsStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+                _chkAntiCounter = new DarkCheckBox
+                {
+                    Text = "Anti Counter",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(2, 4, 2, 8)
+                };
+                _chkAntiCounter.CheckedChanged += (s, e) =>
+                {
+                    Config.AntiCounter = _chkAntiCounter.Checked;
+                    _onConfigChanged?.Invoke();
+                    MaidCodexSocketClient client;
+                    lock (_clientLock) client = _client;
+                    client?.SetCombatAndFollowOptions(Config.AntiCounter, Config.CopyWalk);
+                };
+
+                _chkWaitSkill = new DarkCheckBox
+                {
+                    Text = "Wait Skill",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(2, 4, 2, 8)
+                };
+                _chkWaitSkill.CheckedChanged += (s, e) =>
+                {
+                    Config.WaitSkill = _chkWaitSkill.Checked;
+                    _onConfigChanged?.Invoke();
+                };
+
+                _chkCopyWalk = new DarkCheckBox
+                {
+                    Text = "Copy Walk",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(2, 4, 2, 4)
+                };
+                _chkCopyWalk.CheckedChanged += (s, e) =>
+                {
+                    Config.CopyWalk = _chkCopyWalk.Checked;
+                    _onConfigChanged?.Invoke();
+                    MaidCodexSocketClient client;
+                    lock (_clientLock) client = _client;
+                    client?.SetCombatAndFollowOptions(Config.AntiCounter, Config.CopyWalk);
+                };
+
+                optionsStack.Controls.Add(_chkAntiCounter, 0, 0);
+                optionsStack.Controls.Add(_chkWaitSkill, 0, 1);
+                optionsStack.Controls.Add(_chkCopyWalk, 0, 2);
+                _grpOptions.Controls.Add(optionsStack);
+
+                _formColumns.Controls.Add(_fieldsGrid, 0, 0);
+                _formColumns.Controls.Add(_grpOptions, 1, 0);
 
                 // 2. Action bar: Auto Goto + Auto-Attack (2 side-by-side Codex Pill Switches) + Apply
                 _actionBar = new TableLayoutPanel
@@ -735,7 +818,9 @@ namespace Grimoire.UI.Maid
                         ResolveEffectiveServer(),
                         Config.SkillCombo,
                         Config.WaitSkill,
-                        Config.JoinMap);
+                        Config.JoinMap,
+                        Config.AntiCounter,
+                        Config.CopyWalk);
                 };
 
                 _actionBar.Controls.Add(_chkAutoGoto, 0, 0);
@@ -803,7 +888,7 @@ namespace Grimoire.UI.Maid
                     Margin = Padding.Empty
                 };
 
-                _rootLayout.Controls.Add(_fieldsGrid, 0, 0);
+                _rootLayout.Controls.Add(_formColumns, 0, 0);
                 _rootLayout.Controls.Add(_actionBar, 0, 1);
                 _rootLayout.Controls.Add(_statusBar, 0, 2);
                 _rootLayout.Controls.Add(_txtLog, 0, 3);
@@ -818,6 +903,14 @@ namespace Grimoire.UI.Maid
                 try
                 {
                     float dpi = CodexThemeEngine.GetDpiScale(this);
+                    if (_formColumns != null && _formColumns.ColumnStyles.Count > 1 && _chkAntiCounter != null)
+                    {
+                        int textW = TextRenderer.MeasureText("Anti Counter", _chkAntiCounter.Font).Width;
+                        float colW = Math.Max(104f * dpi, textW + (36f * dpi));
+                        _formColumns.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, colW);
+                        if (_grpOptions != null)
+                            _grpOptions.Padding = new Padding((int)Math.Round(6f * dpi), (int)Math.Round(16f * dpi), (int)Math.Round(6f * dpi), (int)Math.Round(6f * dpi));
+                    }
                     ApplyPillSwitchSizing(_chkAutoGoto, dpi);
                     ApplyPillSwitchSizing(_chkAutoAttack, dpi);
 
@@ -902,6 +995,8 @@ namespace Grimoire.UI.Maid
                     ? MaidCodexAccountConfig.DefaultSkillCombo
                     : Config.SkillCombo;
                 _chkWaitSkill.Checked = Config.WaitSkill;
+                _chkAntiCounter.Checked = Config.AntiCounter;
+                _chkCopyWalk.Checked = Config.CopyWalk;
                 _txtJoinMap.Text = "";
                 Config.StartHidden = true;
 
@@ -1062,7 +1157,9 @@ namespace Grimoire.UI.Maid
                     HandleWorkerStatus,
                     AppendLog,
                     autoGoto,
-                    autoAttack);
+                    autoAttack,
+                    Config.AntiCounter,
+                    Config.CopyWalk);
 
                 lock (_clientLock)
                 {
