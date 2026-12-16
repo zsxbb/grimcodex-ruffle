@@ -5,7 +5,7 @@
 /release-artifacts/
 /Mods/
 /plugins/
-
+/skua-runner/
 ## Pure Rust rewrite (local-only, excluded from non-rs repo)
 /codex-rs/
 /dist-rs/
