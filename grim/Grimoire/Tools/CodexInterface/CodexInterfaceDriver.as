@@ -34,6 +34,7 @@ package {
     import flash.text.TextField;
     import flash.text.TextFieldType;
     import flash.text.TextFormat;
+    import flash.text.TextFormatAlign;
     import flash.utils.ByteArray;
     import flash.utils.Dictionary;
     import flash.utils.getQualifiedClassName;
@@ -173,6 +174,13 @@ package {
         private var _focusExitStage:DisplayObjectContainer = null;
         private var _focusDirty:Boolean = true;
         private var _focusResyncDim:Boolean = false;
+        private var _focusHasActive:Boolean = false;
+
+        // --- Codex UI Feature Toggles (Options > Codex > Interface; default Checked = true) ---
+        private var _codexSubTabIdx:int = 0;
+        private var _optHpBarEnabled:Boolean = true;
+        private var _optBossNotifEnabled:Boolean = true;
+        private var _optFocusIconEnabled:Boolean = true;
 
         // --- Codex Voice (Options "Codex" Tab + Overhead Avatar Speaker Badges) ---
         private static const VOICE_BADGE_NAME:String = "__grimCodexVoiceBadge";
@@ -212,13 +220,34 @@ package {
         private var _voiceBadgeList:Array = [];
         private var _voiceAnimPhase:int = 0;
 
-        // --- Enhanced Overhead Player HP Bar (thicker bar + HP numbers when AQW Player HP Bar [V] is on) ---
+        // --- Enhanced Overhead Player HP Bar (thin vibrant bar when AQW Player HP Bar [V] is on) ---
         private static const OVERHEAD_HP_NAME:String = "__grimCodexOverheadHp";
-        private static const OVERHEAD_HP_OUTLINE:GlowFilter = new GlowFilter(0x000000, 0.96, 2.4, 2.4, 4, 1, false, false);
+        private static const OVERHEAD_HP_LAYER_NAME:String = "__grimCodexHpLayer";
         private static const OVERHEAD_HP_W:Number = 76;
-        private static const OVERHEAD_HP_H:Number = 7;
+        private static const OVERHEAD_HP_H:Number = 2.5;
         private var _hpOverlays:Dictionary = new Dictionary(true);
         private var _hpOverlayList:Array = [];
+        private var _hpLayer:Sprite = null;
+        private var _hpTmpPt:Point = new Point();
+        private var _hpSeenGen:int = 0;
+        private var _hpPhaseSeq:int = 0;
+
+        // --- Boss Combat Notification System (Tapered Ribbon Banners replacing plain mcUpdates yellow text) ---
+        private static const BOSS_NOTIF_LAYER_NAME:String = "__grimCodexBossNotifLayer";
+        private static const BOSS_NOTIF_W:Number = 390;
+        private static const BOSS_NOTIF_MTX:Matrix = new Matrix();
+        private var _bossHookedSfc:Object = null;
+        private var _bossHookedUpdates:DisplayObjectContainer = null;
+        private var _bossBannerLayer:Sprite = null;
+        private var _bossNotifActive:Array = [];
+        private var _bossRegistry:Object = {};
+        private var _bossSuppressedMsgs:Object = {};
+        private var _bossSuppressUntil:int = 0;
+        private var _bossLastRoom:int = -1;
+        private var _bossAnchorX:Number = NaN;
+        private var _bossAnchorY:Number = NaN;
+        private var _bossAnchorUpdatesRef:Object = null;
+        private var _bossHealInverted:Boolean = false;
 
         // --- Dynamic Random-Map + Last-Outfit Login Screen Scene (Zero-Leak, Seamless) ---
         private static const LOGIN_SCENE_SO:String = "grimcodex_login_scene";
@@ -304,8 +333,11 @@ package {
         private function loadLocalPref():void {
             try {
                 var so:SharedObject = SharedObject.getLocal("grimcodex_outfit_preview");
-                if (so != null && so.data != null && ("enabled" in so.data)) {
-                    _enabled = Boolean(so.data.enabled);
+                if (so != null && so.data != null) {
+                    if ("enabled" in so.data) _enabled = Boolean(so.data.enabled);
+                    if ("modHpBar" in so.data) _optHpBarEnabled = Boolean(so.data.modHpBar);
+                    if ("modBossNotif" in so.data) _optBossNotifEnabled = Boolean(so.data.modBossNotif);
+                    if ("modFocusIcon" in so.data) _optFocusIconEnabled = Boolean(so.data.modFocusIcon);
                 }
             } catch (e:*) {}
         }
@@ -315,6 +347,9 @@ package {
                 var so:SharedObject = SharedObject.getLocal("grimcodex_outfit_preview");
                 if (so != null && so.data != null) {
                     so.data.enabled = _enabled;
+                    so.data.modHpBar = _optHpBarEnabled;
+                    so.data.modBossNotif = _optBossNotifEnabled;
+                    so.data.modFocusIcon = _optFocusIconEnabled;
                     so.flush();
                 }
             } catch (e:*) {}
@@ -442,6 +477,7 @@ package {
                             cleanupAllVoiceOptions();
                             cleanupAllVoiceBadges();
                             cleanupAllHpOverlays();
+                            cleanupAllBossNotifs();
                             cleanupWhoUserList();
                             disposeLoginScene();
                             removeEventListener(Event.ENTER_FRAME, onEnterFrame);
@@ -471,6 +507,7 @@ package {
             }
             ensurePopupHook();
             ensureWhoHook();
+            ensureBossNotifHook();
 
             // Voice live sync + overhead speaker badges (every 4 frames; O(1) when voice is off)
             if ((_frameCounter & 3) == 0) {
@@ -479,9 +516,6 @@ package {
                     updateOverheadVoiceBadges();
                 }
             }
-
-            // Enhanced overhead Player HP bars (thicker bar + HP number when native hpBar is visible)
-            updateOverheadHpOverlays();
 
             // Dynamic Login Scene (active ONLY on Login screen; lazy snapshot every 90 frames in-game)
             tickLoginScene(true);
@@ -589,6 +623,7 @@ package {
             try {
                 ensurePopupHook();
             ensureWhoHook();
+            ensureBossNotifHook();
 
                 var popup:DisplayObjectContainer = _hookedPopup;
                 var popupChildren:int = (popup != null) ? popup.numChildren : 0;
@@ -2864,11 +2899,12 @@ package {
         }
 
         private function ensureSubSetHooks(invSt:Object, subSet:Sprite):void {
-            if (invSt.hookedSubSets[subSet] != null) return;
+            var alreadySeen:Boolean = (invSt.hookedSubSets[subSet] != null);
             invSt.hookedSubSets[subSet] = true;
             for (var i:int = 0; i < 11; i++) {
                 var sb:Sprite = subSet.getChildByName(String(i)) as Sprite;
                 if (sb == null) continue;
+                if (alreadySeen && _invUiMap[sb] != null) continue;
                 _invUiMap[sb] = { kind: "sub", invSt: invSt, idx: i };
                 sb.addEventListener(MouseEvent.CLICK, onInvSubBtnClick, false, 10, false);
                 invSt.hookedSubBtns.push(sb);
@@ -3005,6 +3041,7 @@ package {
             var subSet:Sprite = getVisibleSubSet(invSt);
             if (subSet == null || subSet.getChildByName("10") == null) {
                 exitPotionTab(invSt);
+                invSt.activeSubIdx = 0;
                 updatePotionTabUi(invSt);
                 return;
             }
@@ -3013,6 +3050,7 @@ package {
                 if (nativeTab == 2 || nativeTab == 4 || invSt.classFilterActive || invSt.armorFromAll
                     || (invSt.potionSubSet != null && invSt.potionSubSet != subSet)) {
                     exitPotionTab(invSt);
+                    if (!invSt.armorFromAll) invSt.activeSubIdx = 0;
                 }
             }
 
@@ -3307,7 +3345,6 @@ package {
             var wasMultiPreview:Boolean = Boolean(invSt.multiPreviewActive);
             invSt.potionSubActive = false;
             invSt.potionSubSet = null;
-            invSt.activeSubIdx = 0;
             invSt.customListMode = "";
             invSt.multiMode = false;
             invSt.multiOrder.length = 0;
@@ -5262,6 +5299,62 @@ package {
             _focusHookedList.length = 0;
             _focusHookedContainers = new Dictionary(true);
             _focusCachedContainers = [];
+            _focusHasActive = false;
+        }
+
+        private function disableFocusIconMod():void {
+            var keys:Array = [];
+            for (var k:* in _focusOverlayByClip) {
+                keys.push(k);
+            }
+            for (var i:int = 0; i < keys.length; i++) {
+                var clip:DisplayObjectContainer = keys[i] as DisplayObjectContainer;
+                if (clip == null) continue;
+                var base:DisplayObjectContainer = findFocusAuraBase(clip);
+                restoreFocusClip(clip);
+                if (base != null) {
+                    try {
+                        var n:int = base.numChildren;
+                        for (var ci:int = 0; ci < n; ci++) {
+                            var ch:DisplayObject = base.getChildAt(ci);
+                            if (ch is Bitmap && ch.mask != null) {
+                                var dim:Bitmap = ch as Bitmap;
+                                if (dim.bitmapData != null) {
+                                    delete _focusDimSynced[dim.bitmapData];
+                                    var sweepObj:DisplayObject = dim.mask;
+                                    var hiddenDraw:Array = [];
+                                    for (var j:int = 0; j < n; j++) {
+                                        var c2:DisplayObject = base.getChildAt(j);
+                                        if (c2 == null || !c2.visible) continue;
+                                        if (c2 == dim || c2 == sweepObj || (c2 is TextField)) {
+                                            c2.visible = false;
+                                            hiddenDraw.push(c2);
+                                        }
+                                    }
+                                    dim.bitmapData.fillRect(dim.bitmapData.rect, 0);
+                                    dim.bitmapData.draw(base, null, FOCUS_DIM_CT);
+                                    for (var hi:int = 0; hi < hiddenDraw.length; hi++) {
+                                        (hiddenDraw[hi] as DisplayObject).visible = true;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    } catch (eDim:*) {}
+                }
+            }
+            for (var fi:int = 0; fi < _focusHookedList.length; fi++) {
+                try {
+                    var fdoc:DisplayObjectContainer = _focusHookedList[fi] as DisplayObjectContainer;
+                    if (fdoc != null) fdoc.removeEventListener(Event.ADDED, onFocusContainerChildAdded);
+                } catch (e1:*) {}
+            }
+            _focusHookedList.length = 0;
+            _focusHookedContainers = new Dictionary(true);
+            _focusCachedContainers = [];
+            _focusDirty = false;
+            _focusResyncDim = false;
+            _focusHasActive = false;
         }
 
         private function onFocusExitFrame(e:Event):void {
@@ -5272,8 +5365,16 @@ package {
             checkOptionsPreRender();
             tickWhoUserList();
             updatePopupsBeforeRender();
+            updateOverheadHpOverlays();
+            tickBossNotifications();
 
-            // 2. Fast path for Focus aura icons: do nothing on steady-state frames unless an aura child was added
+            // 2. Fast path for Focus aura icons: skip completely in O(1) when disabled
+            if (!_optFocusIconEnabled) {
+                if (_focusHasActive || _focusHookedList.length > 0) {
+                    disableFocusIconMod();
+                }
+                return;
+            }
             if (!_focusDirty) {
                 var scanInterval:int = (_focusCachedContainers.length > 0) ? 300 : 90;
                 if ((_frameCounter - _focusLastContainerScan) < scanInterval) return;
@@ -5468,6 +5569,7 @@ package {
                     iconHost.addChild(ov);
                 }
                 _focusOverlayByClip[clip] = ov;
+                _focusHasActive = true;
 
                 if (base != null) {
                     syncFocusAuraDim(base, true);
@@ -8319,7 +8421,7 @@ package {
             tabTf.selectable = false;
             tabTf.mouseEnabled = false;
             tabTf.defaultTextFormat = new TextFormat("Arial", 11, 0xEFEFEF, false, null, null, null, null, "center");
-            tabTf.text = "Voice";
+            tabTf.text = "Codex";
             tabTf.width = codexW;
             tabTf.height = 17;
             tabTf.x = 0;
@@ -8511,6 +8613,141 @@ package {
             }
         }
 
+        private function isCodexOptKeyEnabled(optKey:String):Boolean {
+            if (optKey == "hp") return _optHpBarEnabled;
+            if (optKey == "bossNotif") return _optBossNotifEnabled;
+            if (optKey == "focus") return _optFocusIconEnabled;
+            return false;
+        }
+
+        private function drawCodexUiRow(rowMeta:Object):void {
+            if (rowMeta == null || rowMeta.row == null) return;
+            var row:Sprite = rowMeta.row as Sprite;
+            var rw:Number = Number(rowMeta.w);
+            var rh:Number = Number(rowMeta.h);
+            var hov:Boolean = Boolean(rowMeta.hover);
+            var checked:Boolean = isCodexOptKeyEnabled(String(rowMeta.key));
+
+            var g:Graphics = row.graphics;
+            g.clear();
+            g.beginFill(hov ? 0x16161C : 0x09090C, 0.96);
+            g.lineStyle(1, hov ? 0x626270 : 0x383842, 1.0, true);
+            g.drawRect(0, 0, rw, rh);
+            g.endFill();
+
+            // Right checkbox (dark-red gradient square with gold border + red check)
+            var boxSz:Number = 20;
+            var bx:Number = rw - 30;
+            var by:Number = Math.round((rh - boxSz) * 0.5);
+            var mtx:Matrix = new Matrix();
+            mtx.createGradientBox(boxSz, boxSz, Math.PI * 0.5, bx, by);
+            g.lineStyle(1.3, 0xC69D34, 1.0, true);
+            g.beginGradientFill(GradientType.LINEAR, [0xB80E12, 0x680609], [1, 1], [0, 255], mtx);
+            g.drawRoundRect(bx, by, boxSz, boxSz, 2, 2);
+            g.endFill();
+
+            if (checked) {
+                g.lineStyle(3.8, 0x220000, 0.9, false, "normal", CapsStyle.ROUND, JointStyle.ROUND);
+                g.moveTo(bx + 4.2, by + 10.5);
+                g.lineTo(bx + 8.6, by + 15.2);
+                g.lineTo(bx + 18.8, by + 2.6);
+
+                g.lineStyle(2.3, 0xFF2B2B, 1.0, false, "normal", CapsStyle.ROUND, JointStyle.ROUND);
+                g.moveTo(bx + 4.2, by + 10.5);
+                g.lineTo(bx + 8.6, by + 15.2);
+                g.lineTo(bx + 18.8, by + 2.6);
+            }
+        }
+
+        private function refreshCodexIfaceRows(oSt:Object):void {
+            if (oSt == null || oSt.ui == null || oSt.ui.ifaceRows == null) return;
+            var rows:Array = oSt.ui.ifaceRows as Array;
+            for (var i:int = 0; i < rows.length; i++) {
+                drawCodexUiRow(rows[i]);
+            }
+        }
+
+        private function drawCodexSubTabs(oSt:Object):void {
+            if (oSt == null || oSt.ui == null) return;
+            var ui:Object = oSt.ui;
+            var btns:Array = [ui.subBtnVoice, ui.subBtnIface];
+            for (var i:int = 0; i < btns.length; i++) {
+                var bObj:Object = btns[i];
+                if (bObj == null || bObj.btn == null) continue;
+                var isAct:Boolean = (_codexSubTabIdx == i);
+                if (isAct) {
+                    drawVoiceBtn(bObj.btn, bObj.w, bObj.h, 0x362C1B, 0x1D170E, 0xC89F36);
+                    TextField(bObj.tf).textColor = 0xFFE38E;
+                } else {
+                    drawVoiceBtn(bObj.btn, bObj.w, bObj.h, 0x1A1A20, 0x111116, 0x363640);
+                    TextField(bObj.tf).textColor = 0x9E9EAA;
+                }
+            }
+        }
+
+        private function onCodexSubTabClick(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.oSt == null) return;
+            ev.stopPropagation();
+            try { if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click"); } catch (e0:*) {}
+            var newIdx:int = int(info.subIdx);
+            if (_codexSubTabIdx != newIdx) {
+                removeVoiceSliderDrag();
+                _codexSubTabIdx = newIdx;
+                refreshOptVoiceUi(info.oSt);
+            }
+        }
+
+        private function onCodexUiRowOver(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.rowMeta == null) return;
+            info.rowMeta.hover = true;
+            drawCodexUiRow(info.rowMeta);
+        }
+
+        private function onCodexUiRowOut(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.rowMeta == null) return;
+            info.rowMeta.hover = false;
+            drawCodexUiRow(info.rowMeta);
+        }
+
+        private function onCodexUiRowClick(ev:MouseEvent):void {
+            var info:Object = _voiceUiMap[ev.currentTarget];
+            if (info == null || info.rowMeta == null) return;
+            ev.stopPropagation();
+            try { if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click"); } catch (e0:*) {}
+            var key:String = String(info.rowMeta.key);
+            if (key == "hp") {
+                _optHpBarEnabled = !_optHpBarEnabled;
+                if (!_optHpBarEnabled) {
+                    cleanupAllHpOverlays();
+                } else {
+                    updateOverheadHpOverlays();
+                }
+            } else if (key == "bossNotif") {
+                _optBossNotifEnabled = !_optBossNotifEnabled;
+                if (!_optBossNotifEnabled) {
+                    cleanupAllBossNotifs();
+                } else {
+                    ensureBossNotifHook();
+                }
+            } else if (key == "focus") {
+                _optFocusIconEnabled = !_optFocusIconEnabled;
+                if (!_optFocusIconEnabled) {
+                    disableFocusIconMod();
+                } else {
+                    _focusDirty = true;
+                    _focusResyncDim = true;
+                    _focusLastContainerScan = -999;
+                }
+            }
+            saveLocalPref();
+            for (var i:int = 0; i < _optFrameList.length; i++) {
+                refreshCodexIfaceRows(_optFrameList[i]);
+            }
+        }
+
         private function buildCodexVoicePanelUi(oSt:Object):void {
             var panel:Sprite = oSt.panel as Sprite;
             var pw:Number = Number(oSt.panelW);
@@ -8526,40 +8763,62 @@ package {
             bg.drawRoundRect(0, 0, pw, ph, 6, 6);
             bg.endFill();
 
-            // Top divider under simple Voice ON/OFF header
-            bg.lineStyle(1, 0x26262B, 0.9);
-            bg.moveTo(8, 36); bg.lineTo(pw - 8, 36);
+            // Sub-tab switcher at top: [ Voice ] [ Interface ]
+            var subGap:Number = 6;
+            var subW1:Number = Math.floor((innerW - subGap) * 0.5);
+            var subW2:Number = innerW - subW1 - subGap;
+            var subBtnVoice:Object = makeVoiceButton("Voice", 10, 6, subW1, 22, 11);
+            var subBtnIface:Object = makeVoiceButton("Interface", 10 + subW1 + subGap, 6, subW2, 22, 11);
+            panel.addChild(subBtnVoice.btn);
+            panel.addChild(subBtnIface.btn);
+            _voiceUiMap[subBtnVoice.btn] = { type: "codexSubTab", subIdx: 0, oSt: oSt };
+            _voiceUiMap[subBtnIface.btn] = { type: "codexSubTab", subIdx: 1, oSt: oSt };
+            subBtnVoice.btn.addEventListener(MouseEvent.CLICK, onCodexSubTabClick, false, 0, false);
+            subBtnIface.btn.addEventListener(MouseEvent.CLICK, onCodexSubTabClick, false, 0, false);
+
+            bg.lineStyle(1, 0x26262E, 0.95);
+            bg.moveTo(8, 32); bg.lineTo(pw - 8, 32);
+
+            // --- Sub-tab 0: Voice ---
+            var voiceWrap:Sprite = new Sprite();
+            voiceWrap.x = 0;
+            voiceWrap.y = 34;
+            panel.addChild(voiceWrap);
+
+            var vwBg:Graphics = voiceWrap.graphics;
+            vwBg.lineStyle(1, 0x26262B, 0.9);
+            vwBg.moveTo(8, 34); vwBg.lineTo(pw - 8, 34);
 
             // Row 0: Clean Header + Pill ON/OFF Toggle
-            var titleTf:TextField = makeVoiceLabel("CODEX VOICE", 10, 6, 120, 12, 0xE2BA5B, true);
-            panel.addChild(titleTf);
+            var titleTf:TextField = makeVoiceLabel("CODEX VOICE", 10, 4, 120, 12, 0xE2BA5B, true);
+            voiceWrap.addChild(titleTf);
 
-            var statusTf:TextField = makeVoiceLabel("Off", 10, 20, pw - 96, 9, 0x9898A6, false);
-            panel.addChild(statusTf);
+            var statusTf:TextField = makeVoiceLabel("Off", 10, 18, pw - 96, 9, 0x9898A6, false);
+            voiceWrap.addChild(statusTf);
 
             var pillW:Number = 64;
             var pillH:Number = 22;
             var voicePill:Sprite = new Sprite();
             voicePill.x = pw - pillW - 10;
-            voicePill.y = 7;
+            voicePill.y = 5;
             voicePill.buttonMode = true;
             voicePill.useHandCursor = true;
             voicePill.mouseChildren = false;
             var pillTf:TextField = makeVoiceLabel("OFF", 20, 3, pillW - 26, 10, 0xFFFFFF, true, "center");
             voicePill.addChild(pillTf);
-            panel.addChild(voicePill);
+            voiceWrap.addChild(voicePill);
             _voiceUiMap[voicePill] = { type: "toggleEnable", oSt: oSt };
             voicePill.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
 
             // Minimal OFF state view (shown when Voice is OFF)
             var offWrap:Sprite = new Sprite();
             offWrap.x = 10;
-            offWrap.y = 46;
-            panel.addChild(offWrap);
+            offWrap.y = 40;
+            voiceWrap.addChild(offWrap);
 
             var offIcon:Shape = new Shape();
             offIcon.x = Math.round(innerW * 0.5);
-            offIcon.y = 66;
+            offIcon.y = 54;
             var og:Graphics = offIcon.graphics;
             og.beginFill(0x16161C, 1);
             og.lineStyle(1.5, 0x3C3C48, 0.9);
@@ -8577,8 +8836,8 @@ package {
             og.moveTo(6, -5); og.curveTo(10, 0, 6, 5);
             offWrap.addChild(offIcon);
 
-            offWrap.addChild(makeVoiceLabel("Voice Chat is OFF", 0, 98, innerW, 12, 0xDCDCE4, true, "center"));
-            var offHint:TextField = makeVoiceLabel("Turn ON the pill switch above to talk with\nplayers in the same cell.", 8, 118, innerW - 16, 10, 0x8C8C9A, false, "center");
+            offWrap.addChild(makeVoiceLabel("Voice Chat is OFF", 0, 84, innerW, 12, 0xDCDCE4, true, "center"));
+            var offHint:TextField = makeVoiceLabel("Turn ON the pill switch above to talk with\nplayers in the same cell.", 8, 104, innerW - 16, 10, 0x8C8C9A, false, "center");
             offHint.multiline = true;
             offHint.wordWrap = true;
             offHint.height = 36;
@@ -8589,21 +8848,21 @@ package {
             onWrap.x = 0;
             onWrap.y = 0;
             onWrap.visible = false;
-            panel.addChild(onWrap);
+            voiceWrap.addChild(onWrap);
 
-            // Section dividers inside onWrap
+            // Section dividers inside onWrap (compacted cleanly to fit inside ph - 34)
             var ogDiv:Graphics = onWrap.graphics;
             ogDiv.lineStyle(1, 0x222228, 0.9);
-            ogDiv.moveTo(8, 72); ogDiv.lineTo(pw - 8, 72);
-            ogDiv.moveTo(8, 124); ogDiv.lineTo(pw - 8, 124);
-            ogDiv.moveTo(8, 202); ogDiv.lineTo(pw - 8, 202);
+            ogDiv.moveTo(8, 66); ogDiv.lineTo(pw - 8, 66);
+            ogDiv.moveTo(8, 112); ogDiv.lineTo(pw - 8, 112);
+            ogDiv.moveTo(8, 179); ogDiv.lineTo(pw - 8, 179);
 
             // Row 1: Mute | Deafen | Krisp Noise Suppress
             var btnGap:Number = 6;
             var btn3W:Number = Math.floor((innerW - btnGap * 2) / 3);
-            var btnMute:Object = makeVoiceButton("Mute", 10, 42, btn3W, 24, 10);
-            var btnDeafen:Object = makeVoiceButton("Deafen", 10 + btn3W + btnGap, 42, btn3W, 24, 10);
-            var btnNoise:Object = makeVoiceButton("Suppress: ON", 10 + (btn3W + btnGap) * 2, 42, innerW - (btn3W + btnGap) * 2, 24, 10);
+            var btnMute:Object = makeVoiceButton("Mute", 10, 40, btn3W, 22, 10);
+            var btnDeafen:Object = makeVoiceButton("Deafen", 10 + btn3W + btnGap, 40, btn3W, 22, 10);
+            var btnNoise:Object = makeVoiceButton("Suppress: ON", 10 + (btn3W + btnGap) * 2, 40, innerW - (btn3W + btnGap) * 2, 22, 10);
             onWrap.addChild(btnMute.btn);
             onWrap.addChild(btnDeafen.btn);
             onWrap.addChild(btnNoise.btn);
@@ -8616,14 +8875,14 @@ package {
             btnNoise.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
 
             // Row 2: Microphone selector + Loopback toggle
-            onWrap.addChild(makeVoiceLabel("Microphone", 10, 76, 85, 10, 0xC8A95A, true));
-            var btnLoop:Object = makeVoiceButton("Loopback: OFF", pw - 104, 75, 94, 17, 10);
+            onWrap.addChild(makeVoiceLabel("Microphone", 10, 70, 85, 10, 0xC8A95A, true));
+            var btnLoop:Object = makeVoiceButton("Loopback: OFF", pw - 104, 69, 94, 16, 10);
             onWrap.addChild(btnLoop.btn);
             _voiceUiMap[btnLoop.btn] = { type: "toggleLoopback", oSt: oSt };
             btnLoop.btn.addEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick, false, 0, false);
 
-            var btnMicPrev:Object = makeVoiceButton("<", 10, 96, 24, 22, 12);
-            var btnMicNext:Object = makeVoiceButton(">", pw - 34, 96, 24, 22, 12);
+            var btnMicPrev:Object = makeVoiceButton("<", 10, 88, 24, 20, 12);
+            var btnMicNext:Object = makeVoiceButton(">", pw - 34, 88, 24, 20, 12);
             onWrap.addChild(btnMicPrev.btn);
             onWrap.addChild(btnMicNext.btn);
             _voiceUiMap[btnMicPrev.btn] = { type: "micPrev", oSt: oSt };
@@ -8634,23 +8893,23 @@ package {
             var micBoxW:Number = pw - 76;
             var micBox:Sprite = new Sprite();
             micBox.x = 38;
-            micBox.y = 96;
+            micBox.y = 88;
             micBox.graphics.beginFill(0x16161A, 1);
             micBox.graphics.lineStyle(1, 0x3A3A42, 1);
-            micBox.graphics.drawRoundRect(0, 0, micBoxW, 22, 4, 4);
+            micBox.graphics.drawRoundRect(0, 0, micBoxW, 20, 4, 4);
             micBox.graphics.endFill();
-            var micTf:TextField = makeVoiceLabel("Loading Microphones...", 6, 3, micBoxW - 12, 10, 0xF0F0F0, false, "center");
+            var micTf:TextField = makeVoiceLabel("Loading Microphones...", 6, 2, micBoxW - 12, 10, 0xF0F0F0, false, "center");
             micBox.addChild(micTf);
             onWrap.addChild(micBox);
 
             // Row 3: Input Boost Slider (0-300%) + VU Meter
-            var boostLbl:TextField = makeVoiceLabel("Input Boost: 100%", 10, 128, innerW, 10, 0xDEDEDE, true);
+            var boostLbl:TextField = makeVoiceLabel("Input Boost: 100%", 10, 115, innerW, 10, 0xDEDEDE, true);
             onWrap.addChild(boostLbl);
 
             var sliderW:Number = innerW;
             var boostTrack:Sprite = new Sprite();
             boostTrack.x = 10;
-            boostTrack.y = 143;
+            boostTrack.y = 129;
             boostTrack.buttonMode = true;
             boostTrack.useHandCursor = true;
             onWrap.addChild(boostTrack);
@@ -8659,16 +8918,16 @@ package {
 
             var vuBar:Shape = new Shape();
             vuBar.x = 10;
-            vuBar.y = 158;
+            vuBar.y = 143;
             onWrap.addChild(vuBar);
 
             // Row 4: Output Volume Slider (0-300%)
-            var volLbl:TextField = makeVoiceLabel("Output Volume: 100%", 10, 168, innerW, 10, 0xDEDEDE, true);
+            var volLbl:TextField = makeVoiceLabel("Output Volume: 100%", 10, 152, innerW, 10, 0xDEDEDE, true);
             onWrap.addChild(volLbl);
 
             var volTrack:Sprite = new Sprite();
             volTrack.x = 10;
-            volTrack.y = 183;
+            volTrack.y = 166;
             volTrack.buttonMode = true;
             volTrack.useHandCursor = true;
             onWrap.addChild(volTrack);
@@ -8676,25 +8935,73 @@ package {
             volTrack.addEventListener(MouseEvent.MOUSE_DOWN, onVoiceSliderDown, false, 0, false);
 
             // Row 5: Peers in Cell list
-            var peersHdr:TextField = makeVoiceLabel("Peers in Cell (0)", 10, 206, innerW, 10, 0xC8A95A, true);
+            var peersHdr:TextField = makeVoiceLabel("Peers in Cell (0)", 10, 182, innerW, 10, 0xC8A95A, true);
             onWrap.addChild(peersHdr);
 
-            var peersBoxH:Number = Math.max(46, ph - 230);
+            var peersBoxH:Number = Math.max(38, (ph - 34) - 204);
             var peersBox:Sprite = new Sprite();
             peersBox.x = 10;
-            peersBox.y = 222;
+            peersBox.y = 197;
             peersBox.graphics.beginFill(0x121216, 1);
             peersBox.graphics.lineStyle(1, 0x2E2E36, 1);
             peersBox.graphics.drawRoundRect(0, 0, innerW, peersBoxH, 4, 4);
             peersBox.graphics.endFill();
             onWrap.addChild(peersBox);
 
-            var peersTf:TextField = makeVoiceLabel("No active peers in this cell.", 8, 5, innerW - 16, 10, 0x9999A5, false);
+            var peersTf:TextField = makeVoiceLabel("No active peers in this cell.", 8, 4, innerW - 16, 10, 0x9999A5, false);
             peersTf.multiline = true;
             peersTf.wordWrap = true;
             peersTf.height = peersBoxH - 8;
             peersBox.addChild(peersTf);
 
+            // --- Sub-tab 1: Interface ---
+            var ifaceWrap:Sprite = new Sprite();
+            ifaceWrap.x = 0;
+            ifaceWrap.y = 34;
+            ifaceWrap.visible = false;
+            panel.addChild(ifaceWrap);
+
+            ifaceWrap.addChild(makeVoiceLabel("CODEX INTERFACE", 12, 6, innerW, 12, 0xE2BA5B, true));
+            var ig:Graphics = ifaceWrap.graphics;
+            ig.lineStyle(1, 0x26262E, 0.9);
+            ig.moveTo(8, 26); ig.lineTo(pw - 8, 26);
+
+            var defs:Array = [
+                { key: "hp", label: "Health Bar" },
+                { key: "bossNotif", label: "Battle-Text Notification" },
+                { key: "focus", label: "Focus Icon" }
+            ];
+            var ifaceRows:Array = [];
+            var rowH:Number = 34;
+            var startY:Number = 36;
+            var rowGap:Number = 6;
+            for (var ri:int = 0; ri < defs.length; ri++) {
+                var def:Object = defs[ri];
+                var rowSp:Sprite = new Sprite();
+                rowSp.x = 10;
+                rowSp.y = startY + ri * (rowH + rowGap);
+                rowSp.buttonMode = true;
+                rowSp.useHandCursor = true;
+                rowSp.mouseChildren = false;
+                var lbl:TextField = makeVoiceLabel(String(def.label), 12, Math.round((rowH - 18) * 0.5), innerW - 52, 12, 0xF2F2F2, false);
+                rowSp.addChild(lbl);
+                ifaceWrap.addChild(rowSp);
+
+                var rowMeta:Object = { row: rowSp, key: def.key, w: innerW, h: rowH, hover: false, oSt: oSt };
+                ifaceRows.push(rowMeta);
+                drawCodexUiRow(rowMeta);
+
+                _voiceUiMap[rowSp] = { type: "toggleCodexOpt", rowMeta: rowMeta, oSt: oSt };
+                rowSp.addEventListener(MouseEvent.CLICK, onCodexUiRowClick, false, 0, false);
+                rowSp.addEventListener(MouseEvent.MOUSE_OVER, onCodexUiRowOver, false, 0, false);
+                rowSp.addEventListener(MouseEvent.MOUSE_OUT, onCodexUiRowOut, false, 0, false);
+            }
+
+            ui.subBtnVoice = subBtnVoice;
+            ui.subBtnIface = subBtnIface;
+            ui.voiceWrap = voiceWrap;
+            ui.ifaceWrap = ifaceWrap;
+            ui.ifaceRows = ifaceRows;
             ui.statusTf = statusTf;
             ui.voicePill = voicePill;
             ui.pillTf = pillTf;
@@ -8765,6 +9072,15 @@ package {
 
             var ui:Object = oSt.ui;
             if (ui == null) return;
+
+            drawCodexSubTabs(oSt);
+            var isVoiceSub:Boolean = (_codexSubTabIdx == 0);
+            if (ui.voiceWrap != null) Sprite(ui.voiceWrap).visible = isVoiceSub;
+            if (ui.ifaceWrap != null) Sprite(ui.ifaceWrap).visible = !isVoiceSub;
+            if (!isVoiceSub) {
+                refreshCodexIfaceRows(oSt);
+                return;
+            }
 
             // Update pill switch + status subtitle
             drawVoicePillSwitch(ui.voicePill as Sprite, Number(ui.pillW), Number(ui.pillH), _voiceEnabled, ui.pillTf as TextField);
@@ -9037,6 +9353,29 @@ package {
             }
             var ui:Object = oSt.ui;
             if (ui != null) {
+                if (ui.subBtnVoice != null && ui.subBtnVoice.btn != null) {
+                    try { Sprite(ui.subBtnVoice.btn).removeEventListener(MouseEvent.CLICK, onCodexSubTabClick); } catch (eSV:*) {}
+                    delete _voiceUiMap[ui.subBtnVoice.btn];
+                }
+                if (ui.subBtnIface != null && ui.subBtnIface.btn != null) {
+                    try { Sprite(ui.subBtnIface.btn).removeEventListener(MouseEvent.CLICK, onCodexSubTabClick); } catch (eSI:*) {}
+                    delete _voiceUiMap[ui.subBtnIface.btn];
+                }
+                if (ui.ifaceRows is Array) {
+                    var iRows:Array = ui.ifaceRows as Array;
+                    for (var ir:int = 0; ir < iRows.length; ir++) {
+                        var rm2:Object = iRows[ir];
+                        if (rm2 != null && rm2.row != null) {
+                            var rSp2:Sprite = rm2.row as Sprite;
+                            try {
+                                rSp2.removeEventListener(MouseEvent.CLICK, onCodexUiRowClick);
+                                rSp2.removeEventListener(MouseEvent.MOUSE_OVER, onCodexUiRowOver);
+                                rSp2.removeEventListener(MouseEvent.MOUSE_OUT, onCodexUiRowOut);
+                            } catch (eIR:*) {}
+                            delete _voiceUiMap[rSp2];
+                        }
+                    }
+                }
                 if (ui.voicePill != null) {
                     try { Sprite(ui.voicePill).removeEventListener(MouseEvent.CLICK, onCodexVoiceBtnClick); } catch (eP:*) {}
                     delete _voiceUiMap[ui.voicePill];
@@ -9523,12 +9862,39 @@ package {
         }
 
         // =========================================================================
-        // ENHANCED OVERHEAD PLAYER HP BAR (THICKER BAR + HP NUMBERS WHEN [V] IS ON)
+        // ENHANCED OVERHEAD PLAYER HP BAR (THIN BAR WHEN [V] IS ON)
         // =========================================================================
 
+        private function ensureHpLayerOnce(world:Object, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer):Sprite {
+            if (layerParent == null) return null;
+            if (_hpLayer == null) {
+                _hpLayer = new Sprite();
+                _hpLayer.name = OVERHEAD_HP_LAYER_NAME;
+                _hpLayer.mouseEnabled = false;
+                _hpLayer.mouseChildren = false;
+            }
+            if (_hpLayer.parent != layerParent) {
+                layerParent.addChild(_hpLayer);
+            }
+            try {
+                if (charsCont != null && charsCont.parent == layerParent) {
+                    var targetIdx:int = layerParent.getChildIndex(charsCont) + 1;
+                    if (targetIdx >= layerParent.numChildren) targetIdx = layerParent.numChildren - 1;
+                    if (layerParent.getChildIndex(_hpLayer) != targetIdx) {
+                        layerParent.setChildIndex(_hpLayer, targetIdx);
+                    }
+                }
+            } catch (eZ:*) {}
+            return _hpLayer;
+        }
+
         private function updateOverheadHpOverlays():void {
+            if (!_optHpBarEnabled) {
+                if (_hpOverlayList.length > 0 || (_hpLayer != null && _hpLayer.parent != null)) cleanupAllHpOverlays();
+                return;
+            }
             if (_gameRoot == null || _gameRoot.world == null) {
-                if (_hpOverlayList.length > 0) cleanupAllHpOverlays();
+                if (_hpOverlayList.length > 0 || (_hpLayer != null && _hpLayer.parent != null)) cleanupAllHpOverlays();
                 return;
             }
             var world:Object = _gameRoot.world;
@@ -9538,40 +9904,62 @@ package {
             var uoTree:Object = null;
             try { uoTree = world.uoTree; } catch (eU:*) {}
 
-            var seenHosts:Dictionary = new Dictionary(true);
             var avatarsObj:Object = null;
             try { avatarsObj = world.avatars; } catch (e1:*) {}
+
+            var charsCont:DisplayObjectContainer = null;
+            try { charsCont = world.CHARS as DisplayObjectContainer; } catch (eC:*) {}
+            if (charsCont == null && myAv != null && myAv.pMC != null) {
+                try { charsCont = DisplayObject(myAv.pMC).parent; } catch (eC2:*) {}
+            }
+            var stg:Stage = getActiveStage();
+            var layerParent:DisplayObjectContainer = (charsCont != null && charsCont.parent != null && charsCont.parent != stg)
+                ? charsCont.parent
+                : (world as DisplayObjectContainer);
+            if (layerParent == null) layerParent = charsCont;
+
+            var layer:Sprite = null;
+            var gen:int = ++_hpSeenGen;
 
             if (avatarsObj != null) {
                 for (var key:String in avatarsObj) {
                     var av:Object = avatarsObj[key];
                     if (av != null) {
-                        syncAvatarHpOverlay(av, uoTree, seenHosts);
+                        if (layer == null) layer = ensureHpLayerOnce(world, charsCont, layerParent);
+                        if (layer != null) {
+                            syncAvatarHpOverlay(av, av == myAv, uoTree, gen, charsCont, layerParent, layer);
+                        }
                     }
                 }
             }
             if (myAv != null) {
-                syncAvatarHpOverlay(myAv, uoTree, seenHosts);
+                if (layer == null) layer = ensureHpLayerOnce(world, charsCont, layerParent);
+                if (layer != null) {
+                    syncAvatarHpOverlay(myAv, true, uoTree, gen, charsCont, layerParent, layer);
+                }
             }
 
             for (var hi:int = _hpOverlayList.length - 1; hi >= 0; hi--) {
                 var entry:Object = _hpOverlayList[hi];
-                var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
-                var box:Sprite = entry.box as Sprite;
-                var nativeHp:DisplayObject = entry.nativeHp as DisplayObject;
-                if (host == null || host.stage == null || !seenHosts[host]) {
+                if (int(entry.seenGen) != gen || entry.host == null || DisplayObject(entry.host).stage == null) {
+                    var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
+                    var box:Sprite = entry.box as Sprite;
+                    var nativeHp:DisplayObject = entry.nativeHp as DisplayObject;
                     try { if (nativeHp != null) nativeHp.alpha = 1.0; } catch (eA:*) {}
                     try { if (box != null && box.parent != null) box.parent.removeChild(box); } catch (eR:*) {}
                     if (host != null) delete _hpOverlays[host];
                     _hpOverlayList.splice(hi, 1);
                 }
             }
+            if (_hpOverlayList.length == 0 && _hpLayer != null && _hpLayer.parent != null) {
+                try { _hpLayer.parent.removeChild(_hpLayer); } catch (eL:*) {}
+            }
         }
 
-        private function syncAvatarHpOverlay(av:Object, uoTree:Object, seenHosts:Dictionary):void {
+        private function syncAvatarHpOverlay(av:Object, isMyAv:Boolean, uoTree:Object, gen:int, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer, layer:Sprite):void {
             var pMC:DisplayObjectContainer = null;
             try { pMC = av.pMC as DisplayObjectContainer; } catch (e0:*) {}
-            if (pMC == null || pMC.stage == null || !pMC.visible) return;
+            if (pMC == null || !pMC.visible || pMC.stage == null) return;
 
             var pName:String = pMC.name;
             if (pName == "grimOutfitPreviewMC" || pName == "__grimLoginAvatar") return;
@@ -9583,15 +9971,12 @@ package {
             if (nativeHp == null || !nativeHp.visible) return;
 
             // Keep nativeHp.visible under AQW control so [V] toggle still flips it, while hiding thin stock graphic
-            try { if (nativeHp.alpha != 0) nativeHp.alpha = 0; } catch (eAl:*) {}
+            if (nativeHp.alpha != 0) nativeHp.alpha = 0;
 
             var host:DisplayObjectContainer = pMC;
-            seenHosts[host] = true;
-
             var entry:Object = _hpOverlays[host];
             var box:Sprite;
             var barShape:Shape;
-            var tf:TextField;
             if (entry == null) {
                 box = new Sprite();
                 box.name = OVERHEAD_HP_NAME;
@@ -9601,114 +9986,135 @@ package {
                 barShape = new Shape();
                 box.addChild(barShape);
 
-                tf = new TextField();
-                tf.mouseEnabled = false;
-                tf.selectable = false;
-                tf.width = 120;
-                tf.height = 18;
-                tf.x = -60;
-                tf.y = -(OVERHEAD_HP_H * 0.5) - 15;
-                var fmt:TextFormat = new TextFormat("Arial", 10, 0xFFFFFF, true, false, false, null, null, "center");
-                tf.defaultTextFormat = fmt;
-                tf.filters = [OVERHEAD_HP_OUTLINE];
-                box.addChild(tf);
-
-                host.addChild(box);
+                layer.addChild(box);
                 entry = {
                     host: host,
                     nativeHp: nativeHp,
                     box: box,
                     barShape: barShape,
-                    tf: tf,
+                    seenGen: gen,
+                    phase: (++_hpPhaseSeq) & 1,
+                    lcUname: null,
+                    barLocalY: NaN,
+                    lastNativeHpY: NaN,
+                    lastCharScale: NaN,
                     lastBarSig: "",
-                    lastText: null
+                    lastX: NaN,
+                    lastY: NaN,
+                    lastSx: NaN,
+                    lastSy: NaN
                 };
                 _hpOverlays[host] = entry;
                 _hpOverlayList.push(entry);
             } else {
+                entry.seenGen = gen;
                 box = entry.box as Sprite;
                 barShape = entry.barShape as Shape;
-                tf = entry.tf as TextField;
                 entry.nativeHp = nativeHp;
-                if (box.parent != host) host.addChild(box);
+                if (box.parent != layer) layer.addChild(box);
             }
 
-            // Keep above mcChar / capes, while staying underneath voice badge if present
-            try {
-                var targetIdx:int = host.numChildren - 1;
-                var voiceBadge:DisplayObject = host.getChildByName(VOICE_BADGE_NAME);
-                if (voiceBadge != null) {
-                    var vIdx:int = host.getChildIndex(voiceBadge);
-                    if (vIdx > 0) targetIdx = vIdx - 1;
-                }
-                if (host.getChildIndex(box) != targetIdx) {
-                    host.setChildIndex(box, targetIdx);
-                }
-            } catch (eZ:*) {}
-
-            var sxAbs:Number = Math.max(0.35, Math.abs(host.scaleX));
-            var syAbs:Number = Math.max(0.35, Math.abs(host.scaleY));
             var charScale:Number = 1.0;
             var charX:Number = 0;
             var charY:Number = 0;
-            var headAnchorLocal:Number = -126;
-            try {
-                if ("mcChar" in host && host["mcChar"] is DisplayObject) {
-                    var mcCharObj:DisplayObject = host["mcChar"] as DisplayObject;
-                    var mcSy:Number = Math.abs(mcCharObj.scaleY);
-                    if (mcSy >= 0.25 && mcSy <= 3.0) charScale = mcSy;
-                    charX = mcCharObj.x;
-                    charY = mcCharObj.y;
-                    if ("head" in mcCharObj && mcCharObj["head"] is DisplayObject) {
-                        var headYLocal:Number = DisplayObject(mcCharObj["head"]).y;
-                        if (headYLocal < -30 && headYLocal > -160) {
-                            headAnchorLocal = headYLocal - 44;
-                        }
+            var mcCharObj:DisplayObject = null;
+            if ("mcChar" in host) mcCharObj = host["mcChar"] as DisplayObject;
+            if (mcCharObj != null) {
+                var mcSy:Number = Math.abs(mcCharObj.scaleY);
+                if (mcSy >= 0.25 && mcSy <= 3.0) charScale = mcSy;
+                charX = mcCharObj.x;
+                charY = mcCharObj.y;
+            }
+
+            var nHpY:Number = nativeHp.y;
+            if (isNaN(entry.barLocalY) || Math.abs(nHpY - Number(entry.lastNativeHpY)) > 0.5 || Math.abs(charScale - Number(entry.lastCharScale)) > 0.01) {
+                entry.lastNativeHpY = nHpY;
+                entry.lastCharScale = charScale;
+                var computedBarY:Number = NaN;
+                try {
+                    var nb:Rectangle = nativeHp.getBounds(host);
+                    if (nb != null && nb.height > 0 && nb.height < 60 && nb.top < -20 && nb.top > -280) {
+                        computedBarY = (nb.top + nb.bottom) * 0.5;
                     }
+                } catch (eNb:*) {}
+                if (isNaN(computedBarY)) computedBarY = nHpY;
+                if (isNaN(computedBarY) || computedBarY > -20 || computedBarY < -280) {
+                    var headAnchorLocal:Number = -126;
+                    try {
+                        if (mcCharObj != null && ("head" in mcCharObj) && mcCharObj["head"] is DisplayObject) {
+                            var headYLocal:Number = DisplayObject(mcCharObj["head"]).y;
+                            if (headYLocal < -30 && headYLocal > -160) {
+                                headAnchorLocal = headYLocal - 44;
+                            }
+                        }
+                    } catch (eHd:*) {}
+                    computedBarY = charY + headAnchorLocal * charScale;
                 }
-            } catch (eCh:*) {}
+                entry.barLocalY = computedBarY;
+            }
+            var barY:Number = Number(entry.barLocalY);
 
             var barScale:Number = Math.max(0.84, Math.min(1.12, 0.58 + charScale * 0.42));
-            box.scaleX = (((host.scaleX < 0) ? -1 : 1) * barScale) / sxAbs;
-            box.scaleY = barScale / syAbs;
+            var csx:Number = 1.0;
+            var csy:Number = 1.0;
+            var fastPath:Boolean = (charsCont != null && host.parent == charsCont && charsCont.parent == layerParent);
+            if (fastPath) {
+                csx = Math.abs(charsCont.scaleX);
+                csy = Math.abs(charsCont.scaleY);
+                if (csx < 0.25 || csx > 3.0) csx = 1.0;
+                if (csy < 0.25 || csy > 3.0) csy = 1.0;
+            } else if (host.parent != null && host.parent.parent == layerParent) {
+                var hpParent:DisplayObjectContainer = host.parent;
+                csx = Math.abs(hpParent.scaleX);
+                csy = Math.abs(hpParent.scaleY);
+                if (csx < 0.25 || csx > 3.0) csx = 1.0;
+                if (csy < 0.25 || csy > 3.0) csy = 1.0;
+            }
 
-            var barY:Number = NaN;
-            try {
-                var nb:Rectangle = nativeHp.getBounds(host);
-                if (nb != null && nb.height > 0 && nb.height < 60 && nb.top < -20 && nb.top > -280) {
-                    barY = (nb.top + nb.bottom) * 0.5;
-                }
-            } catch (eNb:*) {}
-            if (isNaN(barY)) {
-                barY = nativeHp.y;
+            var targetSx:Number = barScale * csx;
+            var targetSy:Number = barScale * csy;
+            if (isNaN(entry.lastSx) || Math.abs(targetSx - Number(entry.lastSx)) > 0.002) {
+                entry.lastSx = targetSx;
+                box.scaleX = targetSx;
             }
-            if (isNaN(barY) || barY > -20 || barY < -280) {
-                barY = charY + headAnchorLocal * charScale;
+            if (isNaN(entry.lastSy) || Math.abs(targetSy - Number(entry.lastSy)) > 0.002) {
+                entry.lastSy = targetSy;
+                box.scaleY = targetSy;
             }
-            box.x = Math.round(charX);
-            box.y = Math.round(barY);
+
+            var targetX:Number;
+            var targetY:Number;
+            if (fastPath) {
+                targetX = Math.round(charsCont.x + (host.x + charX * host.scaleX) * charsCont.scaleX);
+                targetY = Math.round(charsCont.y + (host.y + barY * host.scaleY) * charsCont.scaleY);
+            } else {
+                _hpTmpPt.x = charX;
+                _hpTmpPt.y = barY;
+                var gPt:Point = host.localToGlobal(_hpTmpPt);
+                var lPt:Point = layer.globalToLocal(gPt);
+                targetX = Math.round(lPt.x);
+                targetY = Math.round(lPt.y);
+            }
+            if (targetX != entry.lastX) {
+                entry.lastX = targetX;
+                box.x = targetX;
+            }
+            if (targetY != entry.lastY) {
+                entry.lastY = targetY;
+                box.y = targetY;
+            }
+
+            // Stagger non-local avatar HP value/color polling every 2nd frame while keeping position 100% locked
+            if (!isMyAv && entry.lastBarSig != "" && ((_frameCounter + int(entry.phase)) & 1) != 0) {
+                return;
+            }
 
             // Resolve live HP and MaxHP from av.dataLeaf / world.uoTree / av.objData
             var hpVal:int = -1;
             var hpMax:int = 0;
             var isDead:Boolean = false;
             var hasHp:Boolean = false;
-            var dl:Object = null;
-            try { dl = av.dataLeaf; } catch (eDl:*) {}
-            var uoLeaf:Object = null;
-            if (uoTree != null) {
-                var uname:String = "";
-                try {
-                    if (dl != null && dl.strUsername != null) uname = String(dl.strUsername);
-                    else if (av.objData != null && av.objData.strUsername != null) uname = String(av.objData.strUsername);
-                    else if (("pnm" in av) && av.pnm != null) uname = String(av.pnm);
-                } catch (eNm:*) {}
-                if (uname.length > 0) {
-                    uname = uname.replace(/^\s+|\s+$/g, "").toLowerCase();
-                    if (uname.length > 0) uoLeaf = uoTree[uname];
-                }
-            }
-
+            var dl:Object = av.dataLeaf;
             if (dl != null) {
                 if (("intHP" in dl) && dl.intHP != null) {
                     hpVal = int(dl.intHP);
@@ -9721,16 +10127,33 @@ package {
                     isDead = true;
                 }
             }
-            if (uoLeaf != null) {
-                if (!hasHp && ("intHP" in uoLeaf) && uoLeaf.intHP != null) {
-                    hpVal = int(uoLeaf.intHP);
-                    hasHp = true;
+
+            if ((!hasHp || hpMax <= 0) && uoTree != null) {
+                var lcUname:String = entry.lcUname as String;
+                if (lcUname == null) {
+                    var uname:String = "";
+                    try {
+                        if (dl != null && dl.strUsername != null) uname = String(dl.strUsername);
+                        else if (av.objData != null && av.objData.strUsername != null) uname = String(av.objData.strUsername);
+                        else if (("pnm" in av) && av.pnm != null) uname = String(av.pnm);
+                    } catch (eNm:*) {}
+                    lcUname = trimBossStr(uname).toLowerCase();
+                    entry.lcUname = lcUname;
                 }
-                if (hpMax <= 0 && ("intHPMax" in uoLeaf) && uoLeaf.intHPMax != null) {
-                    hpMax = int(uoLeaf.intHPMax);
-                }
-                if (!isDead && ("intState" in uoLeaf) && uoLeaf.intState != null && int(uoLeaf.intState) == 0) {
-                    isDead = true;
+                if (lcUname.length > 0) {
+                    var uoLeaf:Object = uoTree[lcUname];
+                    if (uoLeaf != null) {
+                        if (!hasHp && ("intHP" in uoLeaf) && uoLeaf.intHP != null) {
+                            hpVal = int(uoLeaf.intHP);
+                            hasHp = true;
+                        }
+                        if (hpMax <= 0 && ("intHPMax" in uoLeaf) && uoLeaf.intHPMax != null) {
+                            hpMax = int(uoLeaf.intHPMax);
+                        }
+                        if (!isDead && ("intState" in uoLeaf) && uoLeaf.intState != null && int(uoLeaf.intState) == 0) {
+                            isDead = true;
+                        }
+                    }
                 }
             }
             if (!hasHp && av.objData != null) {
@@ -9757,57 +10180,39 @@ package {
             var fillW:int = Math.round(OVERHEAD_HP_W * ratio);
             if (ratio > 0 && fillW < 2) fillW = 2;
 
-            var fillColor:uint = 0x22C55E;
-            var shineColor:uint = 0x86EFAC;
+            var fillColor:uint = 0x00FF66;
             if (ratio < 0.15) {
-                fillColor = 0xEF4444;
-                shineColor = 0xFCA5A5;
+                fillColor = 0xFF1A2A;
             } else if (ratio < 0.40) {
-                fillColor = 0xFB923C;
-                shineColor = 0xFED7AA;
+                fillColor = 0xFF6B00;
             } else if (ratio < 0.75) {
-                fillColor = 0xFACC15;
-                shineColor = 0xFEF08A;
+                fillColor = 0xFFE600;
             }
 
             var barSig:String = fillW + "|" + fillColor;
             if (entry.lastBarSig != barSig) {
                 entry.lastBarSig = barSig;
-                drawOverheadHpBar(barShape.graphics, fillW, fillColor, shineColor);
-            }
-
-            var hpLabel:String = "";
-            if (hasHp) {
-                hpLabel = (hpMax > 0) ? (hpVal + " / " + hpMax) : String(hpVal);
-            }
-            if (entry.lastText != hpLabel) {
-                entry.lastText = hpLabel;
-                tf.text = hpLabel;
+                drawOverheadHpBar(barShape.graphics, fillW, fillColor);
             }
         }
 
-        private function drawOverheadHpBar(g:Graphics, fillW:int, fillColor:uint, shineColor:uint):void {
+        private function drawOverheadHpBar(g:Graphics, fillW:int, fillColor:uint):void {
             g.clear();
             var w:Number = OVERHEAD_HP_W;
             var h:Number = OVERHEAD_HP_H;
             var x0:Number = -w * 0.5;
             var y0:Number = -h * 0.5;
 
-            // Crisp dark border & empty track
-            g.lineStyle(1.2, 0x090C12, 0.95, true);
+            // Crisp 0.5px dark border & empty track
+            g.lineStyle(0.5, 0x090C12, 1.0, false);
             g.beginFill(0x181C24, 0.90);
-            g.drawRoundRect(x0 - 1, y0 - 1, w + 2, h + 2, 4, 4);
+            g.drawRoundRect(x0 - 0.5, y0 - 0.5, w + 1.0, h + 1.0, 2, 2);
             g.endFill();
 
             if (fillW > 0) {
                 g.lineStyle(0, 0, 0);
                 g.beginFill(fillColor, 1.0);
-                g.drawRoundRect(x0, y0, fillW, h, 3, 3);
-                g.endFill();
-
-                // Top specular highlight for clean readability
-                g.beginFill(shineColor, 0.42);
-                g.drawRoundRect(x0 + 0.5, y0 + 0.5, Math.max(1, fillW - 1), 2.2, 2, 2);
+                g.drawRoundRect(x0, y0, fillW, h, 1.5, 1.5);
                 g.endFill();
             }
         }
@@ -9823,6 +10228,869 @@ package {
                 if (host != null) delete _hpOverlays[host];
             }
             _hpOverlayList.length = 0;
+            if (_hpLayer != null && _hpLayer.parent != null) {
+                try { _hpLayer.parent.removeChild(_hpLayer); } catch (eL:*) {}
+            }
+        }
+
+        // =========================================================================
+        // BOSS COMBAT NOTIFICATION SYSTEM (TAPERED RIBBONS REPLACING PLAIN YELLOW)
+        // =========================================================================
+
+        private function syncBossRoomState():void {
+            if (_gameRoot == null || _gameRoot.world == null) return;
+            var curRoom:int = -1;
+            try { curRoom = int(_gameRoot.world.curRoom); } catch (eR:*) {}
+            if (curRoom != _bossLastRoom) {
+                _bossLastRoom = curRoom;
+                clearActiveBossNotifs();
+            }
+        }
+
+        private function ensureBossNotifHook():void {
+            if (!_optBossNotifEnabled) {
+                if (_bossHookedSfc != null || _bossHookedUpdates != null || _bossNotifActive.length > 0 || (_bossBannerLayer != null && _bossBannerLayer.parent != null)) {
+                    cleanupAllBossNotifs();
+                }
+                return;
+            }
+            if (_gameRoot == null) return;
+            syncBossRoomState();
+            try {
+                var sfcObj:Object = ("sfc" in _gameRoot) ? _gameRoot["sfc"] : null;
+                if (sfcObj != _bossHookedSfc) {
+                    if (_bossHookedSfc != null) {
+                        try { _bossHookedSfc.removeEventListener("onExtensionResponse", onBossSfsExtensionResponse); } catch (eR:*) {}
+                    }
+                    _bossHookedSfc = sfcObj;
+                    if (sfcObj != null) {
+                        sfcObj.addEventListener("onExtensionResponse", onBossSfsExtensionResponse, false, 100, false);
+                    }
+                }
+            } catch (eS:*) {}
+
+            try {
+                var ui:Object = ("ui" in _gameRoot) ? _gameRoot["ui"] : null;
+                var upd:DisplayObjectContainer = (ui != null && ("mcUpdates" in ui)) ? (ui["mcUpdates"] as DisplayObjectContainer) : null;
+                if (upd != _bossHookedUpdates) {
+                    if (_bossHookedUpdates != null) {
+                        try { _bossHookedUpdates.removeEventListener(Event.ADDED, onBossUpdatesChildAdded); } catch (eRu:*) {}
+                    }
+                    _bossHookedUpdates = upd;
+                    _bossAnchorUpdatesRef = null;
+                    _bossAnchorX = NaN;
+                    _bossAnchorY = NaN;
+                    if (upd != null) {
+                        upd.addEventListener(Event.ADDED, onBossUpdatesChildAdded, false, 0, false);
+                    }
+                }
+            } catch (eU:*) {}
+        }
+
+        private function onBossUpdatesChildAdded(ev:Event):void {
+            var now:int = getTimer();
+            if (now <= _bossSuppressUntil) {
+                suppressNativeUpdatesChildren(now);
+            }
+        }
+
+        private function trimBossStr(s:String):String {
+            if (s == null) return "";
+            return s.replace(/^\s+|\s+$/g, "");
+        }
+
+        private function suppressNativeBossUpdate(rawText:String):void {
+            if (rawText == null) return;
+            var t1:String = trimBossStr(rawText);
+            if (t1.length == 0) return;
+            var exp:int = getTimer() + 1500;
+            _bossSuppressedMsgs[rawText] = exp;
+            _bossSuppressedMsgs[t1] = exp;
+            if (exp > _bossSuppressUntil) _bossSuppressUntil = exp;
+        }
+
+        private function resolveBossMonMsg(msg:String, cInf:String):String {
+            if (msg == null) return "";
+            if (msg.indexOf("<mon>") >= 0 && cInf != null && cInf.indexOf("m:") == 0 && _gameRoot != null && _gameRoot.world != null) {
+                try {
+                    var cId:int = int(cInf.substr(2));
+                    var mon:Object = _gameRoot.world.getMonster(cId);
+                    if (mon != null && mon.objData != null && mon.objData.strMonName != null) {
+                        msg = msg.split("<mon>").join(String(mon.objData.strMonName));
+                    }
+                } catch (eM:*) {}
+            }
+            return msg;
+        }
+
+        private function tInfHasUid(tInf:String, myUid:int):Boolean {
+            if (tInf == null || myUid <= 0) return false;
+            var token:String = "p:" + myUid;
+            if (tInf == token) return true;
+            if (tInf.indexOf(",") >= 0) {
+                var parts:Array = tInf.split(",");
+                for (var i:int = 0; i < parts.length; i++) {
+                    if (trimBossStr(String(parts[i])) == token) return true;
+                }
+            }
+            return false;
+        }
+
+        private function getBossStyle(kind:String):Object {
+            switch (kind) {
+                case "HAZARD_ALERT":
+                    return { fill: 0xAE5409, fillA: 0.80, line: 0xFFA21A, text: 0xFFF8ED, critical: true };
+                case "CC_ALERT":
+                    return { fill: 0xA83E16, fillA: 0.80, line: 0xFF7A3D, text: 0xFFF7F2, critical: true };
+                case "SKILL_LOCK":
+                    return { fill: 0xA01622, fillA: 0.80, line: 0xFF4D5E, text: 0xFFFFFF, critical: false };
+                case "EFFECT_END":
+                    return { fill: 0x18603A, fillA: 0.75, line: 0x4ADE80, text: 0xECFDF5, critical: false };
+                default: // BOSS_TEXT
+                    return { fill: 0x32363D, fillA: 0.78, line: 0xFFD700, text: 0xFFE84D, critical: false };
+            }
+        }
+
+        private function drawBossEmblem(g:Graphics, kind:String):void {
+            g.clear();
+            switch (kind) {
+                case "HAZARD_ALERT":
+                    // Warning triangle with crisp "!"
+                    g.lineStyle(1.1, 0xFFD080, 1.0, false);
+                    g.beginFill(0xD96B08, 1.0);
+                    g.moveTo(0, -6.5);
+                    g.lineTo(7, 5.5);
+                    g.lineTo(-7, 5.5);
+                    g.lineTo(0, -6.5);
+                    g.endFill();
+                    g.lineStyle(1.6, 0xFFFFFF, 1.0, false, "normal", CapsStyle.ROUND);
+                    g.moveTo(0, -2.5);
+                    g.lineTo(0, 1.3);
+                    g.lineStyle(0, 0, 0);
+                    g.beginFill(0xFFFFFF, 1.0);
+                    g.drawCircle(0, 3.6, 0.95);
+                    g.endFill();
+                    break;
+
+                case "CC_ALERT":
+                    // Prohibition circle
+                    g.lineStyle(1.1, 0xFFD2BF, 1.0, false);
+                    g.beginFill(0xC93B16, 1.0);
+                    g.drawCircle(0, 0, 6.2);
+                    g.endFill();
+                    g.lineStyle(1.6, 0xFFFFFF, 1.0, false, "normal", CapsStyle.ROUND);
+                    g.moveTo(-3.6, 3.6);
+                    g.lineTo(3.6, -3.6);
+                    break;
+
+                case "SKILL_LOCK":
+                    // Padlock icon
+                    g.lineStyle(1.1, 0xFECACA, 1.0, false);
+                    g.beginFill(0xB91C1C, 1.0);
+                    g.drawRoundRect(-6, -6, 12, 12, 3, 3);
+                    g.endFill();
+                    g.lineStyle(1.3, 0xFFFFFF, 1.0, false);
+                    g.moveTo(-2.1, -0.4);
+                    g.lineTo(-2.1, -2.2);
+                    g.curveTo(-2.1, -3.9, 0, -3.9);
+                    g.curveTo(2.1, -3.9, 2.1, -2.2);
+                    g.lineTo(2.1, -0.4);
+                    g.lineStyle(0, 0, 0);
+                    g.beginFill(0xFFFFFF, 1.0);
+                    g.drawRoundRect(-3.1, -0.4, 6.2, 4.4, 1.2, 1.2);
+                    g.endFill();
+                    break;
+
+                case "PLAYER_DEBUFF":
+                    // Diamond with 4-point star
+                    g.lineStyle(1.1, 0xE9D5FF, 1.0, false);
+                    g.beginFill(0x6D28D9, 1.0);
+                    g.moveTo(0, -6.5);
+                    g.lineTo(6.5, 0);
+                    g.lineTo(0, 6.5);
+                    g.lineTo(-6.5, 0);
+                    g.lineTo(0, -6.5);
+                    g.endFill();
+                    g.lineStyle(0, 0, 0);
+                    g.beginFill(0xFFFFFF, 1.0);
+                    g.moveTo(0, -3.6);
+                    g.lineTo(1.0, -1.0);
+                    g.lineTo(3.6, 0);
+                    g.lineTo(1.0, 1.0);
+                    g.lineTo(0, 3.6);
+                    g.lineTo(-1.0, 1.0);
+                    g.lineTo(-3.6, 0);
+                    g.lineTo(-1.0, -1.0);
+                    g.lineTo(0, -3.6);
+                    g.endFill();
+                    break;
+
+                case "EFFECT_END":
+                    // Emerald diamond with checkmark
+                    g.lineStyle(1.1, 0xBBF7D0, 1.0, false);
+                    g.beginFill(0x15803D, 1.0);
+                    g.moveTo(0, -6.5);
+                    g.lineTo(6.5, 0);
+                    g.lineTo(0, 6.5);
+                    g.lineTo(-6.5, 0);
+                    g.lineTo(0, -6.5);
+                    g.endFill();
+                    g.lineStyle(1.5, 0xFFFFFF, 1.0, false, "normal", CapsStyle.ROUND, JointStyle.ROUND);
+                    g.moveTo(-2.7, 0.2);
+                    g.lineTo(-0.7, 2.3);
+                    g.lineTo(3.1, -1.9);
+                    break;
+
+                default:
+                    // Dark-grey fill with bright gold diamond outline
+                    g.lineStyle(1.1, 0xFFE84D, 1.0, false);
+                    g.beginFill(0x3A3E46, 1.0);
+                    g.moveTo(0, -4.5);
+                    g.lineTo(4.5, 0);
+                    g.lineTo(0, 4.5);
+                    g.lineTo(-4.5, 0);
+                    g.lineTo(0, -4.5);
+                    g.endFill();
+                    break;
+            }
+        }
+
+        private function createBossNotifItem(id:String, kind:String, msg:String, priority:int, durSec:Number, ttlSec:Number, isNew:Boolean):Object {
+            var st:Object = getBossStyle(kind);
+            var wrap:Sprite = new Sprite();
+            wrap.mouseEnabled = false;
+            wrap.mouseChildren = false;
+
+            var bgShape:Shape = new Shape();
+            wrap.addChild(bgShape);
+
+            var emblemShape:Shape = new Shape();
+            drawBossEmblem(emblemShape.graphics, kind);
+            wrap.addChild(emblemShape);
+
+            var msgShadowTf:TextField = new TextField();
+            msgShadowTf.mouseEnabled = false;
+            msgShadowTf.selectable = false;
+            msgShadowTf.wordWrap = true;
+            msgShadowTf.multiline = true;
+            msgShadowTf.width = 276;
+            msgShadowTf.autoSize = "center";
+            msgShadowTf.defaultTextFormat = new TextFormat("Arial", 11, 0x000000, true, false, false, null, null, TextFormatAlign.CENTER);
+            msgShadowTf.alpha = 0.85;
+            msgShadowTf.text = msg;
+            wrap.addChild(msgShadowTf);
+
+            var msgTf:TextField = new TextField();
+            msgTf.mouseEnabled = false;
+            msgTf.selectable = false;
+            msgTf.wordWrap = true;
+            msgTf.multiline = true;
+            msgTf.width = 276;
+            msgTf.autoSize = "center";
+            var msgFmt:TextFormat = new TextFormat("Arial", 11, uint(st.text), true, false, false, null, null, TextFormatAlign.CENTER);
+            msgTf.defaultTextFormat = msgFmt;
+            msgTf.text = msg;
+            wrap.addChild(msgTf);
+
+            var timerShadowTf:TextField = new TextField();
+            timerShadowTf.mouseEnabled = false;
+            timerShadowTf.selectable = false;
+            timerShadowTf.width = 40;
+            timerShadowTf.height = 16;
+            timerShadowTf.defaultTextFormat = new TextFormat("Arial", 10, 0x000000, true, false, false, null, null, TextFormatAlign.RIGHT);
+            timerShadowTf.alpha = 0.85;
+            wrap.addChild(timerShadowTf);
+
+            var timerTf:TextField = new TextField();
+            timerTf.mouseEnabled = false;
+            timerTf.selectable = false;
+            timerTf.width = 40;
+            timerTf.height = 16;
+            var tFmt:TextFormat = new TextFormat("Arial", 10, uint(st.line), true, false, false, null, null, TextFormatAlign.RIGHT);
+            timerTf.defaultTextFormat = tFmt;
+            wrap.addChild(timerTf);
+
+            var textH:Number = Math.max(15, Math.ceil(msgTf.textHeight));
+            var h:Number = Math.max(21, textH + 6);
+            var w:Number = BOSS_NOTIF_W;
+
+            msgTf.x = -Math.round(msgTf.width * 0.5);
+            msgTf.y = Math.round((h - textH) * 0.5) - 1;
+            msgShadowTf.x = msgTf.x + 1;
+            msgShadowTf.y = msgTf.y + 1;
+            timerTf.x = Math.round(w * 0.5 - 74);
+            timerTf.y = Math.round((h - 15) * 0.5);
+            timerShadowTf.x = timerTf.x + 1;
+            timerShadowTf.y = timerTf.y + 1;
+            emblemShape.scaleX = 0.85;
+            emblemShape.scaleY = 0.85;
+            emblemShape.x = 0;
+            emblemShape.y = 0;
+
+            var g:Graphics = bgShape.graphics;
+            BOSS_NOTIF_MTX.createGradientBox(w, h, 0, -w * 0.5, 0);
+            g.beginGradientFill(
+                GradientType.LINEAR,
+                [uint(st.fill), uint(st.fill), uint(st.fill), uint(st.fill)],
+                [0.0, Number(st.fillA), Number(st.fillA), 0.0],
+                [0, 46, 209, 255],
+                BOSS_NOTIF_MTX
+            );
+            g.drawRect(-w * 0.5, 0, w, h);
+            g.endFill();
+
+            // Top faded 1px hairline
+            g.lineStyle(1, uint(st.line), 1.0, false);
+            g.lineGradientStyle(
+                GradientType.LINEAR,
+                [uint(st.line), uint(st.line), uint(st.line), uint(st.line)],
+                [0.0, 0.95, 0.95, 0.0],
+                [0, 51, 204, 255],
+                BOSS_NOTIF_MTX
+            );
+            g.moveTo(-w * 0.5, 0);
+            g.lineTo(w * 0.5, 0);
+
+            // Static bottom faded 1px hairline (zero per-frame redraw/scaling)
+            g.lineStyle(1, uint(st.line), 1.0, false);
+            g.lineGradientStyle(
+                GradientType.LINEAR,
+                [uint(st.line), uint(st.line), uint(st.line), uint(st.line)],
+                [0.0, 0.85, 0.85, 0.0],
+                [0, 51, 204, 255],
+                BOSS_NOTIF_MTX
+            );
+            g.moveTo(-w * 0.5, h);
+            g.lineTo(w * 0.5, h);
+
+            var hasDur:Boolean = (durSec > 0);
+            if (!hasDur) {
+                timerTf.visible = false;
+                timerShadowTf.visible = false;
+            }
+
+            var now:int = getTimer();
+            var lifeSec:Number = hasDur ? durSec : ((ttlSec > 0) ? ttlSec : 3.2);
+            var lifeMs:int = Math.round(lifeSec * 1000);
+            return {
+                id: id,
+                kind: kind,
+                msg: msg,
+                priority: priority,
+                critical: Boolean(st.critical),
+                hasDur: hasDur,
+                durMs: lifeMs,
+                startMs: now,
+                expireMs: now + lifeMs,
+                animStartMs: isNew ? now : 0,
+                h: h,
+                wrap: wrap,
+                msgTf: msgTf,
+                timerTf: timerTf,
+                timerShadowTf: timerShadowTf,
+                lastWholeSec: -1,
+                lastWX: NaN,
+                lastWY: NaN,
+                lastWA: NaN,
+                lastWSc: NaN
+            };
+        }
+
+        private function pushBossNotif(id:String, regKey:String, kind:String, msg:String, priority:int, durSec:Number, ttlSec:Number, isNew:Boolean):void {
+            if (msg == null || msg.length == 0) return;
+            var now:int = getTimer();
+            var hasDur:Boolean = (durSec > 0);
+            var lifeSec:Number = hasDur ? durSec : ((ttlSec > 0) ? ttlSec : 3.2);
+            var lifeMs:int = Math.round(lifeSec * 1000);
+
+            var existingIdx:int = -1;
+            for (var i:int = 0; i < _bossNotifActive.length; i++) {
+                if (_bossNotifActive[i].id == id) {
+                    existingIdx = i;
+                    break;
+                }
+            }
+
+            if (existingIdx >= 0) {
+                var cur:Object = _bossNotifActive[existingIdx];
+                if (cur.kind == kind && cur.msg == msg && Boolean(cur.hasDur) == hasDur) {
+                    cur.priority = priority;
+                    cur.durMs = lifeMs;
+                    cur.startMs = now;
+                    cur.expireMs = now + lifeMs;
+                    if (isNew) cur.animStartMs = now;
+                    return;
+                }
+                removeBossNotifAt(existingIdx);
+            }
+
+            var item:Object = createBossNotifItem(id, kind, msg, priority, durSec, ttlSec, isNew);
+            item.regKey = regKey;
+            _bossNotifActive.unshift(item);
+
+            // Keep max 3 active ribbons; evict lowest-priority (largest number), then oldest
+            while (_bossNotifActive.length > 3) {
+                var dropIdx:int = _bossNotifActive.length - 1;
+                var worstPri:int = int(_bossNotifActive[dropIdx].priority);
+                for (var j:int = _bossNotifActive.length - 2; j >= 0; j--) {
+                    var p:int = int(_bossNotifActive[j].priority);
+                    if (p > worstPri) {
+                        worstPri = p;
+                        dropIdx = j;
+                    }
+                }
+                removeBossNotifAt(dropIdx);
+            }
+        }
+
+        private function removeBossNotifAt(idx:int):void {
+            if (idx < 0 || idx >= _bossNotifActive.length) return;
+            var item:Object = _bossNotifActive[idx];
+            try {
+                if (item.wrap != null && item.wrap.parent != null) {
+                    item.wrap.parent.removeChild(item.wrap);
+                }
+            } catch (e:*) {}
+            _bossNotifActive.splice(idx, 1);
+        }
+
+        private function removeBossNotifById(id:String):Boolean {
+            var removed:Boolean = false;
+            for (var i:int = _bossNotifActive.length - 1; i >= 0; i--) {
+                var it:Object = _bossNotifActive[i];
+                if (it.id == id || (it.regKey != null && it.regKey == id)) {
+                    removeBossNotifAt(i);
+                    removed = true;
+                }
+            }
+            return removed;
+        }
+
+        private function onBossSfsExtensionResponse(ev:Object):void {
+            if (ev == null || ev.params == null) return;
+            if (ev.params.type != "json") return;
+            var o:Object = ev.params.dataObj;
+            if (o == null) return;
+
+            var cmd:String = ("cmd" in o && o.cmd != null) ? String(o.cmd) : "";
+            if (cmd != "ct" && cmd != "umsg" && cmd != "stu" && cmd != "playerDeath") return;
+
+            syncBossRoomState();
+
+            if (cmd == "playerDeath") {
+                for (var rk:String in _bossRegistry) {
+                    if (rk.indexOf("p:") == 0) delete _bossRegistry[rk];
+                }
+                for (var ai:int = _bossNotifActive.length - 1; ai >= 0; ai--) {
+                    if (String(_bossNotifActive[ai].id).indexOf("p:") == 0) {
+                        removeBossNotifAt(ai);
+                    }
+                }
+                _bossHealInverted = false;
+                return;
+            }
+
+            if (cmd == "stu") {
+                if (("sta" in o) && o.sta != null && ("$chi" in o.sta) && o.sta["$chi"] != null) {
+                    _bossHealInverted = (Number(o.sta["$chi"]) < 0);
+                }
+                return;
+            }
+
+            if (cmd == "umsg") {
+                if (("s" in o) && o.s != null && _gameRoot != null && _gameRoot.world != null) {
+                    var uTxt:String = trimBossStr(String(o.s));
+                    if (uTxt.length > 0) {
+                        suppressNativeBossUpdate(uTxt);
+                        pushBossNotif("umsg:" + uTxt, "", "BOSS_TEXT", uTxt, 3, 0, 3.2, true);
+                    }
+                }
+                return;
+            }
+
+            var myUid:int = -1;
+            if (_gameRoot != null && _gameRoot.sfc != null && ("myUserId" in _gameRoot.sfc)) {
+                myUid = int(_gameRoot.sfc.myUserId);
+            } else if (_gameRoot != null && _gameRoot.world != null && _gameRoot.world.myAvatar != null && _gameRoot.world.myAvatar.uid != null) {
+                myUid = int(_gameRoot.world.myAvatar.uid);
+            }
+
+            var shownTextsInPacket:Object = null;
+            var actions:Array = (("a" in o) && o.a is Array) ? (o.a as Array) : null;
+            if (actions != null) {
+                for (var i:int = 0; i < actions.length; i++) {
+                    var act:Object = actions[i];
+                    if (act == null) continue;
+                    var aCmd:String = ("cmd" in act && act.cmd != null) ? String(act.cmd) : "";
+                    if (aCmd != "aura+" && aCmd != "aura-" && aCmd != "aura++" && aCmd != "aura--") continue;
+
+                    var cInf:String = ("cInf" in act && act.cInf != null) ? String(act.cInf) : "";
+                    var tInf:String = ("tInf" in act && act.tInf != null) ? String(act.tInf) : "";
+                    var isFromBoss:Boolean = (cInf.length > 2 && cInf.charAt(0) == "m" && cInf.charAt(1) == ":");
+                    var isBossTarget:Boolean = (tInf.length > 2 && tInf.charAt(0) == "m" && tInf.charAt(1) == ":");
+                    var isMe:Boolean = !isBossTarget && tInfHasUid(tInf, myUid);
+                    if (!isMe && !isBossTarget) continue;
+
+                    if (aCmd == "aura+" || aCmd == "aura++") {
+                        var isBossMechanic:Boolean = (aCmd == "aura++");
+                        if (isBossMechanic) {
+                            // Boss -> Boss mechanic (aura++): requires m: -> m:, msgOn present, no val
+                            if (!isFromBoss || !isBossTarget) continue;
+                        } else {
+                            // Boss -> Player effect (aura+): ignore boss targets and p: -> p: self-buffs
+                            if (!isFromBoss || !isMe) continue;
+                        }
+
+                        var auras:Array = (("auras" in act) && act.auras is Array) ? (act.auras as Array) : null;
+                        if (auras == null) continue;
+
+                        for (var j:int = 0; j < auras.length; j++) {
+                            var aura:Object = auras[j];
+                            if (aura == null) continue;
+
+                            var rawMsgOn:String = ("msgOn" in aura && aura.msgOn != null) ? String(aura.msgOn) : "";
+                            var msgOn:String = (rawMsgOn.length > 0) ? trimBossStr(rawMsgOn) : "";
+                            var hasMsgOn:Boolean = (msgOn.length > 0);
+                            var hasCatProp:Boolean = ("cat" in aura && aura.cat != null && String(aura.cat).length > 0);
+                            var hasValProp:Boolean = ("val" in aura && aura.val != null && String(aura.val).length > 0);
+                            var cat:String = hasCatProp ? trimBossStr(String(aura.cat)).toLowerCase() : "";
+                            var val:String = hasValProp ? trimBossStr(String(aura.val)) : "";
+                            var hasCat:Boolean = (cat.length > 0);
+                            var hasVal:Boolean = (val.length > 0);
+
+                            var kind:String = "";
+                            var pri:int = 2;
+                            if (isBossMechanic) {
+                                if (!hasMsgOn || hasVal) continue;
+                                kind = "HAZARD_ALERT";
+                                pri = 1;
+                            } else {
+                                if (!(hasCat || hasVal || hasMsgOn)) continue;
+                                if (hasCat) {
+                                    kind = "CC_ALERT";
+                                    pri = 1;
+                                } else if (hasVal) {
+                                    kind = "SKILL_LOCK";
+                                    pri = 2;
+                                } else {
+                                    kind = "HAZARD_ALERT";
+                                    pri = 1;
+                                }
+                            }
+
+                            var nam:String = ("nam" in aura && aura.nam != null) ? String(aura.nam) : "";
+                            var isAt:Boolean = (hasMsgOn && msgOn.charAt(0) == "@");
+                            var durNum:Number = (("dur" in aura) && aura.dur != null && !isNaN(Number(aura.dur)) && Number(aura.dur) > 0) ? Number(aura.dur) : 0;
+                            var isNew:Boolean = ("isNew" in aura) ? Boolean(aura.isNew) : false;
+
+                            var dispText:String = "";
+                            if (hasMsgOn) {
+                                var noAtRaw:String = isAt ? rawMsgOn.substr(rawMsgOn.indexOf("@") + 1) : rawMsgOn;
+                                dispText = isAt ? trimBossStr(msgOn.substr(1)) : msgOn;
+                                suppressNativeBossUpdate(noAtRaw);
+                            } else if (kind == "SKILL_LOCK") {
+                                dispText = val + " locked!";
+                            } else if (nam.length > 0) {
+                                dispText = nam;
+                            }
+                            if (dispText.length == 0) continue;
+
+                            var targetScope:String = isMe ? ("p:" + myUid) : tInf;
+                            var key:String = targetScope + ":" + nam + (hasVal ? (":" + val) : "");
+                            var uiId:String = hasMsgOn ? (key + ":" + dispText) : key;
+                            _bossRegistry[key] = true;
+                            if (shownTextsInPacket == null) shownTextsInPacket = {};
+                            shownTextsInPacket[dispText] = true;
+                            pushBossNotif(uiId, key, kind, dispText, pri, durNum, 3.2, isNew);
+                        }
+                    } else {
+                        // aura- / aura--: server expirations often omit cInf or set cInf to player; rely on target + registry/msgOff
+                        var remList:Array = null;
+                        if (("auras" in act) && act.auras is Array) remList = act.auras as Array;
+                        else if (("aura" in act) && act.aura != null) remList = [act.aura];
+                        if (remList == null) continue;
+
+                        for (var rj:int = 0; rj < remList.length; rj++) {
+                            var rAura:Object = remList[rj];
+                            if (rAura == null) continue;
+                            var rawMsgOff:String = ("msgOff" in rAura && rAura.msgOff != null) ? String(rAura.msgOff) : "";
+                            var rMsgOff:String = (rawMsgOff.length > 0) ? trimBossStr(rawMsgOff) : "";
+                            var hasMsgOff:Boolean = (rMsgOff.length > 0);
+
+                            var rNam:String = ("nam" in rAura && rAura.nam != null) ? String(rAura.nam) : "";
+                            var rVal:String = ("val" in rAura && rAura.val != null) ? String(rAura.val) : "";
+                            var rScope:String = isMe ? ("p:" + myUid) : tInf;
+                            var rKey:String = rScope + ":" + rNam + (rVal.length > 0 ? (":" + rVal) : "");
+                            var wasActive:Boolean = (_bossRegistry[rKey] != null);
+
+                            if (wasActive || hasMsgOff) {
+                                delete _bossRegistry[rKey];
+                                removeBossNotifById(rKey);
+                                if (hasMsgOff) {
+                                    var rAt:Boolean = (rMsgOff.charAt(0) == "@");
+                                    var noAtOff:String = rAt ? rawMsgOff.substr(rawMsgOff.indexOf("@") + 1) : rawMsgOff;
+                                    var dispOff:String = rAt ? trimBossStr(rMsgOff.substr(1)) : rMsgOff;
+                                    suppressNativeBossUpdate(noAtOff);
+                                    if (shownTextsInPacket == null) shownTextsInPacket = {};
+                                    shownTextsInPacket[dispOff] = true;
+                                    pushBossNotif(rKey + ":end:" + dispOff, "", "EFFECT_END", dispOff, 4, 0, 1.8, true);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Boss text messages from anims[].msg (ChargeA/ChargeB/"truth"/"listen"/etc.)
+            var anims:Array = (("anims" in o) && o.anims is Array) ? (o.anims as Array) : null;
+            if (anims != null) {
+                for (var ki:int = 0; ki < anims.length; ki++) {
+                    var kan:Object = anims[ki];
+                    if (kan == null || !("msg" in kan) || kan.msg == null) continue;
+                    var kcInf:String = ("cInf" in kan && kan.cInf != null) ? String(kan.cInf) : "";
+                    if (kcInf.length < 3 || kcInf.charAt(0) != "m" || kcInf.charAt(1) != ":") continue;
+
+                    var kResolved:String = resolveBossMonMsg(String(kan.msg), kcInf);
+                    var kTrimmed:String = trimBossStr(kResolved);
+                    if (kTrimmed.length > 0) {
+                        suppressNativeBossUpdate(kResolved);
+                        suppressNativeBossUpdate(String(kan.msg));
+                        if (shownTextsInPacket == null || shownTextsInPacket[kTrimmed] != true) {
+                            if (shownTextsInPacket == null) shownTextsInPacket = {};
+                            shownTextsInPacket[kTrimmed] = true;
+                            pushBossNotif("tele:" + kTrimmed, "", "BOSS_TEXT", kTrimmed, 2, 0, 3.2, true);
+                        }
+                    }
+                }
+            }
+        }
+
+        private function suppressNativeUpdatesChildren(now:int):void {
+            if (_bossHookedUpdates == null || now > _bossSuppressUntil) return;
+            var n:int = _bossHookedUpdates.numChildren;
+            for (var i:int = 1; i < n; i++) {
+                var ch:DisplayObject = _bossHookedUpdates.getChildAt(i);
+                if (ch == null || !ch.visible) continue;
+                try {
+                    if (("t1" in ch) && ch["t1"] != null && ("ti" in ch["t1"]) && ch["t1"]["ti"] != null) {
+                        var txt:String = String(ch["t1"]["ti"].text);
+                        var trm:String = trimBossStr(txt);
+                        var exp:int = int(_bossSuppressedMsgs[txt]);
+                        if (exp <= 0) exp = int(_bossSuppressedMsgs[trm]);
+                        if (exp >= now) {
+                            ch.visible = false;
+                            ch.alpha = 0;
+                            if (ch is MovieClip) MovieClip(ch).stop();
+                        }
+                    }
+                } catch (e:*) {}
+            }
+        }
+
+        private function ensureBossBannerLayer():Sprite {
+            if (_gameRoot == null) return null;
+            var ui:DisplayObjectContainer = null;
+            try { ui = _gameRoot.ui as DisplayObjectContainer; } catch (e0:*) {}
+            if (ui == null) return null;
+
+            if (_bossBannerLayer == null) {
+                _bossBannerLayer = new Sprite();
+                _bossBannerLayer.name = BOSS_NOTIF_LAYER_NAME;
+                _bossBannerLayer.mouseEnabled = false;
+                _bossBannerLayer.mouseChildren = false;
+            }
+            if (_bossBannerLayer.parent != ui) {
+                ui.addChild(_bossBannerLayer);
+            }
+            try {
+                if (_bossHookedUpdates != null && _bossHookedUpdates.parent == ui) {
+                    var targetIdx:int = ui.getChildIndex(_bossHookedUpdates) + 1;
+                    if (targetIdx >= ui.numChildren) targetIdx = ui.numChildren - 1;
+                    if (ui.getChildIndex(_bossBannerLayer) != targetIdx) {
+                        ui.setChildIndex(_bossBannerLayer, targetIdx);
+                    }
+                }
+            } catch (eZ:*) {}
+
+            if (_bossAnchorUpdatesRef != _bossHookedUpdates || isNaN(_bossAnchorX) || isNaN(_bossAnchorY)) {
+                _bossAnchorUpdatesRef = _bossHookedUpdates;
+                var cx:Number = 480;
+                var baseY:Number = 155;
+                if (_bossHookedUpdates != null) {
+                    baseY = _bossHookedUpdates.y;
+                    try {
+                        var up:Object = ("uproto" in _bossHookedUpdates) ? _bossHookedUpdates["uproto"] : null;
+                        if (up != null && ("t1" in up) && up["t1"] != null && ("ti" in up["t1"]) && up["t1"]["ti"] is DisplayObject) {
+                            var tiDisp:DisplayObject = up["t1"]["ti"] as DisplayObject;
+                            var bTi:Rectangle = tiDisp.getBounds(ui);
+                            if (bTi != null && bTi.width > 40) {
+                                cx = bTi.left + bTi.width * 0.5;
+                            }
+                        } else if (up is DisplayObject) {
+                            cx = _bossHookedUpdates.x + DisplayObject(up).x;
+                        } else {
+                            cx = _bossHookedUpdates.x;
+                        }
+                    } catch (ePos:*) {}
+                }
+                _bossAnchorX = Math.round(cx);
+                _bossAnchorY = Math.round(baseY);
+            }
+            _bossBannerLayer.x = _bossAnchorX;
+            _bossBannerLayer.y = _bossAnchorY;
+            return _bossBannerLayer;
+        }
+
+        private function tickBossNotifications():void {
+            if (!_optBossNotifEnabled) return;
+            var now:int = getTimer();
+            if (_bossNotifActive.length == 0 && now > _bossSuppressUntil && (_bossBannerLayer == null || _bossBannerLayer.parent == null)) {
+                return;
+            }
+
+            if (_gameRoot == null || _gameRoot.world == null) {
+                if (_bossNotifActive.length > 0 || (_bossBannerLayer != null && _bossBannerLayer.parent != null)) {
+                    clearActiveBossNotifs();
+                }
+                return;
+            }
+
+            var curRoom:int = -1;
+            try { curRoom = int(_gameRoot.world.curRoom); } catch (eR:*) {}
+            if (curRoom != _bossLastRoom) {
+                _bossLastRoom = curRoom;
+                clearActiveBossNotifs();
+                return;
+            }
+
+            suppressNativeUpdatesChildren(now);
+            if (now > _bossSuppressUntil) {
+                _bossSuppressedMsgs = {};
+            }
+
+            for (var i:int = _bossNotifActive.length - 1; i >= 0; i--) {
+                var it:Object = _bossNotifActive[i];
+                if (now >= int(it.expireMs)) {
+                    if (it.regKey != null && String(it.regKey).length > 0) {
+                        delete _bossRegistry[it.regKey];
+                    } else if (String(it.id).indexOf(":end") < 0) {
+                        delete _bossRegistry[it.id];
+                    }
+                    removeBossNotifAt(i);
+                }
+            }
+
+            if (_bossNotifActive.length == 0) {
+                if (_bossBannerLayer != null && _bossBannerLayer.parent != null) {
+                    try { _bossBannerLayer.parent.removeChild(_bossBannerLayer); } catch (eRm:*) {}
+                }
+                return;
+            }
+
+            var layer:Sprite = ensureBossBannerLayer();
+            if (layer == null) return;
+
+            var yCursor:Number = 0;
+            for (var k:int = 0; k < _bossNotifActive.length; k++) {
+                var entry:Object = _bossNotifActive[k];
+                var wrap:Sprite = entry.wrap as Sprite;
+                if (wrap == null) continue;
+                if (wrap.parent != layer) layer.addChild(wrap);
+
+                var remMs:int = int(entry.expireMs) - now;
+                if (remMs < 0) remMs = 0;
+                var hasDur:Boolean = Boolean(entry.hasDur);
+
+                var tTf:TextField = entry.timerTf as TextField;
+                var tsTf:TextField = entry.timerShadowTf as TextField;
+                if (tTf != null) {
+                    if (hasDur) {
+                        var wholeSec:int = int(Math.ceil(remMs / 1000.0));
+                        if (wholeSec < 1) wholeSec = 1;
+                        if (wholeSec != int(entry.lastWholeSec)) {
+                            entry.lastWholeSec = wholeSec;
+                            var secStr:String = wholeSec + "s";
+                            tTf.text = secStr;
+                            if (tsTf != null) tsTf.text = secStr;
+                        }
+                        if (!tTf.visible) {
+                            tTf.visible = true;
+                            if (tsTf != null) tsTf.visible = true;
+                        }
+                    } else if (tTf.visible) {
+                        tTf.visible = false;
+                        if (tsTf != null) tsTf.visible = false;
+                    }
+                }
+
+                var xOff:Number = 0;
+                var alphaVal:Number = 1.0;
+                var scVal:Number = 1.0;
+                var animStart:int = int(entry.animStartMs);
+                if (animStart > 0) {
+                    var elapsed:int = now - animStart;
+                    if (elapsed < 220) {
+                        var p:Number = elapsed / 220.0;
+                        if (Boolean(entry.critical)) {
+                            xOff = Math.sin(p * Math.PI * 3.0) * 3.0 * (1.0 - p);
+                        } else {
+                            alphaVal = 0.35 + 0.65 * p;
+                            scVal = 0.95 + 0.05 * p;
+                        }
+                    } else {
+                        entry.animStartMs = 0;
+                    }
+                }
+
+                var targetWY:Number = yCursor - Number(entry.h) * 0.5;
+                if (xOff != entry.lastWX) { entry.lastWX = xOff; wrap.x = xOff; }
+                if (targetWY != entry.lastWY) { entry.lastWY = targetWY; wrap.y = targetWY; }
+                if (alphaVal != entry.lastWA) { entry.lastWA = alphaVal; wrap.alpha = alphaVal; }
+                if (scVal != entry.lastWSc) {
+                    entry.lastWSc = scVal;
+                    wrap.scaleX = scVal;
+                    wrap.scaleY = scVal;
+                }
+
+                yCursor -= (Number(entry.h) + 8);
+            }
+        }
+
+        private function clearActiveBossNotifs():void {
+            for (var i:int = _bossNotifActive.length - 1; i >= 0; i--) {
+                removeBossNotifAt(i);
+            }
+            _bossRegistry = {};
+            _bossSuppressedMsgs = {};
+            _bossSuppressUntil = 0;
+            _bossHealInverted = false;
+            if (_bossBannerLayer != null && _bossBannerLayer.parent != null) {
+                try { _bossBannerLayer.parent.removeChild(_bossBannerLayer); } catch (e:*) {}
+            }
+        }
+
+        private function cleanupAllBossNotifs():void {
+            if (_bossHookedSfc != null) {
+                try { _bossHookedSfc.removeEventListener("onExtensionResponse", onBossSfsExtensionResponse); } catch (e:*) {}
+                _bossHookedSfc = null;
+            }
+            if (_bossHookedUpdates != null) {
+                try { _bossHookedUpdates.removeEventListener(Event.ADDED, onBossUpdatesChildAdded); } catch (e2:*) {}
+                try {
+                    var un:int = _bossHookedUpdates.numChildren;
+                    for (var ui:int = 1; ui < un; ui++) {
+                        var uch:DisplayObject = _bossHookedUpdates.getChildAt(ui);
+                        if (uch != null && !uch.visible) {
+                            uch.visible = true;
+                            uch.alpha = 1.0;
+                            if (uch is MovieClip) MovieClip(uch).play();
+                        }
+                    }
+                } catch (e3:*) {}
+                _bossHookedUpdates = null;
+            }
+            _bossAnchorUpdatesRef = null;
+            clearActiveBossNotifs();
         }
 
         // =========================================================================

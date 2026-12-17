@@ -26,7 +26,7 @@ namespace Grimoire.UI
 
         private const string TauntSkill = "5";
         private const string TargetAura = "Focus";
-        private const double TriggerSeconds = 5.0;
+        private const double TriggerSeconds = 4.6;
         private const double WatchdogSeconds = 10.5;
 
         private enum TauntState
@@ -230,7 +230,7 @@ namespace Grimoire.UI
                 }
 
                 // 3. New Focus aura from partner / another player!
-                // Always start or reset the 5-second countdown (including if already CountingDown).
+                // Always start or reset the 4.6-second countdown (including if already CountingDown).
                 if (_state == TauntState.WaitingForPartner ||
                     _state == TauntState.Idle ||
                     _state == TauntState.CountingDown)
