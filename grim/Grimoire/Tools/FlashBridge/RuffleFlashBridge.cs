@@ -1021,6 +1021,7 @@ namespace Grimoire.Tools.FlashBridge
             bool addedRef = false;
             try
             {
+                CrashWatchdog.BeginUiFlashCall(functionName);
                 pending.Done.SafeWaitHandle.DangerousAddRef(ref addedRef);
                 IntPtr[] waitHandles = new[] { pending.Done.SafeWaitHandle.DangerousGetHandle() };
                 int startTick = Environment.TickCount;
@@ -1052,6 +1053,7 @@ namespace Grimoire.Tools.FlashBridge
             }
             finally
             {
+                CrashWatchdog.EndUiFlashCall();
                 if (addedRef)
                     pending.Done.SafeWaitHandle.DangerousRelease();
                 pending.Release();

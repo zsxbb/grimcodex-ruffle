@@ -29,6 +29,7 @@ namespace Grimoire.Tools
         private static int _installed;
         private static volatile bool _stopping;
         private static Thread _watchdogThread;
+        private static Thread _uiThread;
 
         private static long _lastUiDialogTicks;
         private static long _lastUiPongTicks;
@@ -37,6 +38,8 @@ namespace Grimoire.Tools
         private static int _suppressedExceptionCount;
         private static string _activeFlashCall;
         private static long _activeFlashCallStartTicks;
+        private static string _uiActiveFlashCall;
+        private static long _uiActiveFlashCallStartTicks;
 
         public static string LogDirectory => Path.Combine(Application.StartupPath, "Logs");
 
@@ -48,6 +51,7 @@ namespace Grimoire.Tools
         /// </summary>
         public static void Install()
         {
+            Volatile.Write(ref _uiThread, Thread.CurrentThread);
             if (Interlocked.Exchange(ref _installed, 1) != 0)
                 return;
 
@@ -77,13 +81,24 @@ namespace Grimoire.Tools
 
         public static void BeginFlashCall(string functionName)
         {
-            Volatile.Write(ref _activeFlashCallStartTicks, Environment.TickCount);
+            Volatile.Write(ref _activeFlashCallStartTicks, GetTickCount64Safe());
             Volatile.Write(ref _activeFlashCall, functionName);
         }
 
         public static void EndFlashCall()
         {
             Volatile.Write(ref _activeFlashCall, null);
+        }
+
+        public static void BeginUiFlashCall(string functionName)
+        {
+            Volatile.Write(ref _uiActiveFlashCallStartTicks, GetTickCount64Safe());
+            Volatile.Write(ref _uiActiveFlashCall, functionName);
+        }
+
+        public static void EndUiFlashCall()
+        {
+            Volatile.Write(ref _uiActiveFlashCall, null);
         }
 
         public static void LogException(string source, Exception ex)
@@ -250,7 +265,13 @@ namespace Grimoire.Tools
         {
             var sb = new StringBuilder();
             sb.AppendLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [FREEZE DETECTED] UI unresponsive for {stallMs} ms");
-            AppendContextSnapshot(sb);
+            AppendContextSnapshot(sb, includeUiDiagnostics: true);
+            string uiStack = TryCaptureUiStackTrace();
+            if (!string.IsNullOrEmpty(uiStack))
+            {
+                sb.AppendLine("UIThreadStack:");
+                sb.Append(uiStack);
+            }
             sb.AppendLine(new string('-', 72));
             return sb.ToString();
         }
@@ -271,17 +292,31 @@ namespace Grimoire.Tools
             return sb.ToString();
         }
 
-        private static void AppendContextSnapshot(StringBuilder sb)
+        private static void AppendContextSnapshot(StringBuilder sb, bool includeUiDiagnostics = false)
         {
             try
             {
                 sb.AppendLine($"Version: {Program.Version} | OS: {Environment.OSVersion} | x64: {Environment.Is64BitProcess}");
                 sb.AppendLine($"Memory: WorkingSet={Environment.WorkingSet / (1024 * 1024)} MB, ManagedHeap={GC.GetTotalMemory(false) / (1024 * 1024)} MB");
 
+                if (includeUiDiagnostics)
+                {
+                    Thread ui = Volatile.Read(ref _uiThread);
+                    if (ui != null)
+                        sb.AppendLine($"UIThreadState: {ui.ThreadState}");
+
+                    string uiCall = Volatile.Read(ref _uiActiveFlashCall);
+                    if (!string.IsNullOrEmpty(uiCall))
+                    {
+                        long uiElapsed = unchecked(GetTickCount64Safe() - Volatile.Read(ref _uiActiveFlashCallStartTicks));
+                        sb.AppendLine($"UiActiveFlashCall: {uiCall} ({uiElapsed} ms)");
+                    }
+                }
+
                 string activeCall = Volatile.Read(ref _activeFlashCall);
                 if (!string.IsNullOrEmpty(activeCall))
                 {
-                    int elapsed = unchecked(Environment.TickCount - (int)Volatile.Read(ref _activeFlashCallStartTicks));
+                    long elapsed = unchecked(GetTickCount64Safe() - Volatile.Read(ref _activeFlashCallStartTicks));
                     sb.AppendLine($"ActiveFlashCall: {activeCall} ({elapsed} ms)");
                 }
 
@@ -289,6 +324,54 @@ namespace Grimoire.Tools
             }
             catch { }
         }
+
+#pragma warning disable 618
+        private static string TryCaptureUiStackTrace()
+        {
+            Thread ui = Volatile.Read(ref _uiThread);
+            if (ui == null || !ui.IsAlive)
+                return null;
+
+            bool suspended = false;
+            StackTrace st = null;
+            try
+            {
+                ui.Suspend();
+                suspended = true;
+                st = new StackTrace(ui, false);
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (suspended)
+                {
+                    try { ui.Resume(); } catch { }
+                }
+            }
+
+            if (st == null || st.FrameCount == 0)
+                return null;
+
+            var sb = new StringBuilder();
+            int maxFrames = Math.Min(st.FrameCount, 24);
+            for (int i = 0; i < maxFrames; i++)
+            {
+                StackFrame f = st.GetFrame(i);
+                var m = f?.GetMethod();
+                if (m == null) continue;
+                string typeName = m.DeclaringType != null ? m.DeclaringType.FullName : "<global>";
+                sb.Append("  at ").Append(typeName).Append('.').Append(m.Name).Append("()");
+                int il = f.GetILOffset();
+                if (il != StackFrame.OFFSET_UNKNOWN)
+                    sb.Append(" [IL 0x").Append(il.ToString("X")).Append(']');
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+#pragma warning restore 618
 
         private static string WriteReport(string content)
         {
