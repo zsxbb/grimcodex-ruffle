@@ -336,6 +336,7 @@
     <Compile Include="Grimoire\UI\GrimDarkForm.cs" />
     <Compile Include="Grimoire\UI\SuperLagKillerOverlay.cs" />
     <Compile Include="Grimoire\Tools\CodexBankManager.cs" />
+    <Compile Include="Grimoire\Tools\CrashWatchdog.cs" />
     <Compile Include="Grimoire\Tools\CodexInterface\VoiceChatManager.cs" />
     <Compile Include="Grimoire\Tools\ClientConfig.cs" />
     <Compile Include="Grimoire\Tools\CodexInterface\CodexInterfaceManager.cs" />
@@ -555,6 +556,7 @@
     <Compile Include="Grimoire\Tools\Hotkey.cs" />
     <Compile Include="Grimoire\Tools\IntStringConverter.cs" />
     <Compile Include="Grimoire\Tools\KeyboardHook.cs" />
+    <Compile Include="Grimoire\Tools\LenientIntConverter.cs" />
     <Compile Include="Grimoire\Tools\PluginManager.cs" />
     <Compile Include="Grimoire\Tools\Plugins\GrimoirePlugin.cs" />
     <Compile Include="Grimoire\Tools\Plugins\GrimoirePluginEntry.cs" />

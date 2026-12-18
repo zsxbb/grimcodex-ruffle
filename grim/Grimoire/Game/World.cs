@@ -177,6 +177,13 @@ namespace Grimoire.Game
             return _availableMonsters;
         }
 
+        private static readonly JsonSerializerSettings MonsterListJsonSettings = new JsonSerializerSettings
+        {
+            NullValueHandling = NullValueHandling.Ignore,
+            Converters = new List<JsonConverter> { new LenientIntConverter() },
+            Error = (sender, args) => { args.ErrorContext.Handled = true; }
+        };
+
         public static List<Monster> GetAllMonsters()
         {
             List<Monster> allMonsters = new List<Monster>();
@@ -189,7 +196,7 @@ namespace Grimoire.Game
                     if (!string.IsNullOrEmpty(json) && json.StartsWith("["))
                     {
                         //revert back to JSON
-                        var monstersInCell = JsonConvert.DeserializeObject<List<Monster>>(json);
+                        var monstersInCell = JsonConvert.DeserializeObject<List<Monster>>(json, MonsterListJsonSettings);
                         if (monstersInCell != null && monstersInCell.Count > 0)
                             allMonsters.AddRange(monstersInCell);
                         //else LogForm.Instance.AppendDebug($"[FAILED] Getting monsters on : {cell}");

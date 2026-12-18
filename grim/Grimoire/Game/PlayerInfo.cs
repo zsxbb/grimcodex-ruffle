@@ -1,3 +1,4 @@
+using Grimoire.Tools;
 using Newtonsoft.Json;
 using System;
 
@@ -35,18 +36,21 @@ namespace Grimoire.Game
         /// The player's current HP.
         /// </summary>
         [JsonProperty("intHP")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int HP { get; set; }
 
         /// <summary>
         /// The player's maximum HP.
         /// </summary>
         [JsonProperty("intHPMax")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int MaxHP { get; set; }
 
         /// <summary>
         /// The player's current MP.
         /// </summary>
         [JsonProperty("intMP")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int MP { get; set; }
 
         /// <summary>
@@ -59,12 +63,14 @@ namespace Grimoire.Game
         /// The entity ID of the player.
         /// </summary>
         [JsonProperty("entID")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int EntID { get; set; }
 
         /// <summary>
         /// The player's level.
         /// </summary>
         [JsonProperty("intLevel")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int Level { get; set; }
 
         /// <summary>
@@ -95,6 +101,7 @@ namespace Grimoire.Game
         /// The player's state.
         /// </summary>
         [JsonProperty("intState")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int State { get; set; }
 
         public override string ToString()

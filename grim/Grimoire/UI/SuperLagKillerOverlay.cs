@@ -818,11 +818,10 @@ namespace Grimoire.UI
                     try
                     {
                         string maxRaw = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
-                        if (!string.IsNullOrEmpty(maxRaw))
+                        if (!string.IsNullOrEmpty(maxRaw) &&
+                            LenientIntConverter.TryParse(maxRaw, out int maxHp) && maxHp > 0)
                         {
-                            maxRaw = maxRaw.Trim().Trim('"');
-                            if (int.TryParse(maxRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxHp) && maxHp > 0)
-                                snap.TargetHpMax = maxHp;
+                            snap.TargetHpMax = maxHp;
                         }
                     }
                     catch { }

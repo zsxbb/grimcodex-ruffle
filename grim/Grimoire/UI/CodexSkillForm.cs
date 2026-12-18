@@ -351,8 +351,8 @@ namespace Grimoire.UI
                 try
                 {
                     string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
-                    if (!string.IsNullOrEmpty(maxHpStr) && maxHpStr != "null")
-                        int.TryParse(maxHpStr.Replace("\"", ""), out currentMaxHp);
+                    if (!string.IsNullOrEmpty(maxHpStr))
+                        LenientIntConverter.TryParse(maxHpStr, out currentMaxHp);
                 }
                 catch { }
 
@@ -431,10 +431,10 @@ namespace Grimoire.UI
             {
                 string hpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHP");
                 string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
-                if (!string.IsNullOrEmpty(hpStr) && !string.IsNullOrEmpty(maxHpStr) && hpStr != "null" && maxHpStr != "null")
+                if (!string.IsNullOrEmpty(hpStr) && !string.IsNullOrEmpty(maxHpStr))
                 {
-                    if (int.TryParse(hpStr.Replace("\"", ""), out int hp) &&
-                        int.TryParse(maxHpStr.Replace("\"", ""), out int maxHp) &&
+                    if (LenientIntConverter.TryParse(hpStr, out int hp) &&
+                        LenientIntConverter.TryParse(maxHpStr, out int maxHp) &&
                         maxHp > 0)
                     {
                         return (int)(((double)hp / maxHp) * 100);
@@ -450,8 +450,8 @@ namespace Grimoire.UI
             try
             {
                 string hpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHP");
-                if (!string.IsNullOrEmpty(hpStr) && hpStr != "null" &&
-                    int.TryParse(hpStr.Replace("\"", ""), out int hp))
+                if (!string.IsNullOrEmpty(hpStr) &&
+                    LenientIntConverter.TryParse(hpStr, out int hp))
                 {
                     return hp;
                 }

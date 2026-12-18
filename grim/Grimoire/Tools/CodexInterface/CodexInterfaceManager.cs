@@ -462,7 +462,7 @@ namespace Grimoire.Tools.CodexInterface
                         {
                             PushVoiceLiveState(force: false);
                         }
-                        await Task.Delay((_driverConnected && _inGame) ? 350 : 1000, ct);
+                        await Task.Delay((_driverConnected && _inGame) ? 1200 : 2000, ct);
                     }
                 }
                 catch (OperationCanceledException)

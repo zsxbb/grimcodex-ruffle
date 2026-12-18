@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.4.5\nNew:\n1. Replaced plain yellow boss text with compact tapered ribbon banners featuring vector category emblems, 1s countdowns, pattern-based JSON alert classification, and up to 3 stacked alerts\n2. Added Codex tab (Voice | Interface sub-tabs) in In-Game Options with instant toggles for Health Bar, Battle-Text Notification, and Focus Icon\nPatch:\n1. Slimmed overhead Player HP Bar to 2.5px (0.5px border) with solid vibrant colors, removed HP numbers and glow, and kept bars immune to petrify/stun grey-out\n2. Fixed Inventory category clicks falling back to All after viewing the Potion tab\n3. Filtered out monster-targeted Skill Locked auras and ensured green aura-off notifications display reliably after expiration or respawn\n4. Adjusted Codex Loop Taunt trigger interval from 5.0s to 4.6s",
+  "changelog": "GrimCodex Ruffle v1.4.6\nNew:\n1. Added single-file capped crash and freeze watchdog (Logs/crash.log) to surface fatal errors and UI/engine hangs\nPatch:\n1. Fixed Ruffle AVM2 JSON.stringify emitting .0 floats for large whole numbers (e.g. 1B HP bosses) and added lenient integer parsing across monster, player, bot, and overlay deserializers\n2. Simplified boss battle-text banners to match native AQW mcUpdates fade-out behavior without persistent countdowns, and stripped clickable ad links from the You Died screen\n3. Reduced background CPU and Flash FFI polling across OptionsManager, CodexInterfaceDriver.as, and idle Voice sync loops",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

@@ -1147,10 +1147,10 @@ namespace Grimoire.Tools.Maid
                         string v = kv.Substring(idx + 1);
                         if (k == "strFrame") newCell = v;
                         else if (k == "strPad") newPad = v;
-                        else if (k == "intState" && int.TryParse(v, out int st)) newState = st;
-                        else if (k == "intHP" && int.TryParse(v, out int hp)) newHp = hp;
-                        else if (k == "intMP" && int.TryParse(v, out int mp)) newMp = mp;
-                        else if (k == "intMPMax" && int.TryParse(v, out int mpMax)) newMpMax = mpMax;
+                        else if (k == "intState" && LenientIntConverter.TryParse(v, out int st)) newState = st;
+                        else if (k == "intHP" && LenientIntConverter.TryParse(v, out int hp)) newHp = hp;
+                        else if (k == "intMP" && LenientIntConverter.TryParse(v, out int mp)) newMp = mp;
+                        else if (k == "intMPMax" && LenientIntConverter.TryParse(v, out int mpMax)) newMpMax = mpMax;
                         else if (k == "tx" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double xVal)) tx = xVal;
                         else if (k == "ty" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double yVal)) ty = yVal;
                         else if (k == "px" && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double pxVal)) px = pxVal;
@@ -1369,14 +1369,10 @@ namespace Grimoire.Tools.Maid
             if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
                 return fallback;
             if (token.Type == JTokenType.Integer)
-                return (int)token;
-            string s = token.ToString();
-            if (int.TryParse(s, out int v))
-                return v;
-            if (double.TryParse(s, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double d))
-                return (int)d;
-            return fallback;
+                return LenientIntConverter.Parse(token.Value<long>().ToString(System.Globalization.CultureInfo.InvariantCulture), fallback);
+            if (token.Type == JTokenType.Float)
+                return LenientIntConverter.Parse(token.Value<double>().ToString(System.Globalization.CultureInfo.InvariantCulture), fallback);
+            return LenientIntConverter.Parse(token.ToString(), fallback);
         }
 
         private void HandleMoveToArea(JObject o)
@@ -1611,10 +1607,10 @@ namespace Grimoire.Tools.Maid
 
             if (unm.Equals(_canonicalUsername, StringComparison.OrdinalIgnoreCase))
             {
-                if (data["intHPMax"] != null && int.TryParse(data["intHPMax"].ToString(), out int hpMax)) _myHpMax = hpMax;
-                if (data["intHP"] != null && int.TryParse(data["intHP"].ToString(), out int hp)) _myHp = hp;
-                if (data["intMP"] != null && int.TryParse(data["intMP"].ToString(), out int mp)) _myMp = mp;
-                if (data["intState"] != null && int.TryParse(data["intState"].ToString(), out int st))
+                if (data["intHPMax"] != null && LenientIntConverter.TryParse(data["intHPMax"].ToString(), out int hpMax)) _myHpMax = hpMax;
+                if (data["intHP"] != null && LenientIntConverter.TryParse(data["intHP"].ToString(), out int hp)) _myHp = hp;
+                if (data["intMP"] != null && LenientIntConverter.TryParse(data["intMP"].ToString(), out int mp)) _myMp = mp;
+                if (data["intState"] != null && LenientIntConverter.TryParse(data["intState"].ToString(), out int st))
                 {
                     if (st == 0)
                     {
@@ -1639,8 +1635,8 @@ namespace Grimoire.Tools.Maid
                     }
                     if (data["strFrame"] != null) p.Cell = data["strFrame"].ToString();
                     if (data["strPad"] != null) p.Pad = data["strPad"].ToString();
-                    if (data["intState"] != null && int.TryParse(data["intState"].ToString(), out int st)) p.State = st;
-                    if (data["intHP"] != null && int.TryParse(data["intHP"].ToString(), out int hp)) p.Hp = hp;
+                    if (data["intState"] != null && LenientIntConverter.TryParse(data["intState"].ToString(), out int st)) p.State = st;
+                    if (data["intHP"] != null && LenientIntConverter.TryParse(data["intHP"].ToString(), out int hp)) p.Hp = hp;
                 }
             }
         }
@@ -1914,13 +1910,13 @@ namespace Grimoire.Tools.Maid
                             _monsters[mmid] = mon;
                         }
 
-                        if (mData["intHP"] != null && int.TryParse(mData["intHP"].ToString(), out int hp))
+                        if (mData["intHP"] != null && LenientIntConverter.TryParse(mData["intHP"].ToString(), out int hp))
                         {
                             mon.Hp = hp;
                             if (hp <= 0)
                                 mon.State = 0;
                         }
-                        if (mData["intState"] != null && int.TryParse(mData["intState"].ToString(), out int st))
+                        if (mData["intState"] != null && LenientIntConverter.TryParse(mData["intState"].ToString(), out int st))
                             mon.State = st;
                     }
                 }
@@ -1934,9 +1930,9 @@ namespace Grimoire.Tools.Maid
                         continue;
 
                     string uname = prop.Name;
-                    int? hp = pData["intHP"] != null && int.TryParse(pData["intHP"].ToString(), out int h) ? h : (int?)null;
-                    int? mp = pData["intMP"] != null && int.TryParse(pData["intMP"].ToString(), out int m) ? m : (int?)null;
-                    int? st = pData["intState"] != null && int.TryParse(pData["intState"].ToString(), out int s) ? s : (int?)null;
+                    int? hp = pData["intHP"] != null && LenientIntConverter.TryParse(pData["intHP"].ToString(), out int h) ? h : (int?)null;
+                    int? mp = pData["intMP"] != null && LenientIntConverter.TryParse(pData["intMP"].ToString(), out int m) ? m : (int?)null;
+                    int? st = pData["intState"] != null && LenientIntConverter.TryParse(pData["intState"].ToString(), out int s) ? s : (int?)null;
 
                     lock (_stateLock)
                     {
@@ -1982,9 +1978,9 @@ namespace Grimoire.Tools.Maid
                     mon = new MonsterEntry { MonMapId = mmid, Cell = _myCell };
                     _monsters[mmid] = mon;
                 }
-                if (mData["intHP"] != null && int.TryParse(mData["intHP"].ToString(), out int hp))
+                if (mData["intHP"] != null && LenientIntConverter.TryParse(mData["intHP"].ToString(), out int hp))
                     mon.Hp = hp;
-                if (mData["intState"] != null && int.TryParse(mData["intState"].ToString(), out int st))
+                if (mData["intState"] != null && LenientIntConverter.TryParse(mData["intState"].ToString(), out int st))
                     mon.State = st;
             }
         }

@@ -1,3 +1,4 @@
+using Grimoire.Tools;
 using Newtonsoft.Json;
 
 namespace Grimoire.Game.Data
@@ -34,6 +35,7 @@ namespace Grimoire.Game.Data
         }
 
         [JsonProperty("MonID")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int Id
         {
             get;
@@ -41,6 +43,7 @@ namespace Grimoire.Game.Data
         }
 
         [JsonProperty("MonMapID")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int MonMapID
         {
             get;
@@ -48,6 +51,7 @@ namespace Grimoire.Game.Data
         }
 
         [JsonProperty("iLvl")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int Level
         {
             get;
@@ -55,6 +59,7 @@ namespace Grimoire.Game.Data
         }
 
         [JsonProperty("intState")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int State
         {
             get;
@@ -62,6 +67,7 @@ namespace Grimoire.Game.Data
         }
 
         [JsonProperty("intHP")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int Health
         {
             get;
@@ -69,6 +75,7 @@ namespace Grimoire.Game.Data
         }
 
         [JsonProperty("intHPMax")]
+        [JsonConverter(typeof(LenientIntConverter))]
         public int MaxHealth
         {
             get;

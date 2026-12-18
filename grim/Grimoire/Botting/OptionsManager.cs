@@ -67,35 +67,122 @@ namespace Grimoire.Botting
 
         private static readonly object _loopLock = new object();
         private static CancellationTokenSource _loopCts;
+        private static readonly SemaphoreSlim _wakeSignal = new SemaphoreSlim(0, int.MaxValue);
+
+        private static int _cutscenesDirty = 1;
+        private static int _monstersDirty = 1;
+        private static int _playersDirty = 1;
+
+        private static bool _provokeMonsters;
+        private static bool _respawnProvokeEnabled;
+        private static bool _enemyMagnet;
+        private static bool _lagKiller;
+        private static bool _skipCutscenes;
 
         public static bool ProvokeMonsters
         {
-            get;
-            set;
+            get => _provokeMonsters;
+            set
+            {
+                if (_provokeMonsters != value)
+                {
+                    _provokeMonsters = value;
+                    WakeLoop();
+                }
+            }
         }
 
         public static bool RespawnProvokeEnabled
         {
-            get;
-            set;
+            get => _respawnProvokeEnabled;
+            set
+            {
+                if (_respawnProvokeEnabled != value)
+                {
+                    _respawnProvokeEnabled = value;
+                    WakeLoop();
+                }
+            }
         }
 
         public static bool EnemyMagnet
         {
-            get;
-            set;
+            get => _enemyMagnet;
+            set
+            {
+                if (_enemyMagnet != value)
+                {
+                    _enemyMagnet = value;
+                    if (value)
+                        Volatile.Write(ref _monstersDirty, 1);
+                    WakeLoop();
+                }
+            }
         }
 
         public static bool LagKiller
         {
-            get;
-            set;
+            get => _lagKiller;
+            set
+            {
+                if (_lagKiller != value)
+                {
+                    _lagKiller = value;
+                    WakeLoop();
+                }
+            }
         }
 
         public static bool SkipCutscenes
         {
-            get;
-            set;
+            get => _skipCutscenes;
+            set
+            {
+                if (_skipCutscenes != value)
+                {
+                    _skipCutscenes = value;
+                    if (value)
+                        Volatile.Write(ref _cutscenesDirty, 1);
+                    WakeLoop();
+                }
+            }
+        }
+
+        public static void WakeLoop()
+        {
+            try
+            {
+                if (_wakeSignal.CurrentCount == 0)
+                    _wakeSignal.Release();
+            }
+            catch { }
+        }
+
+        public static void NotifyAreaChanged()
+        {
+            Volatile.Write(ref _cutscenesDirty, 1);
+            Volatile.Write(ref _monstersDirty, 1);
+            Volatile.Write(ref _playersDirty, 1);
+            WakeLoop();
+        }
+
+        public static void NotifyCellChanged()
+        {
+            Volatile.Write(ref _monstersDirty, 1);
+            Volatile.Write(ref _playersDirty, 1);
+            WakeLoop();
+        }
+
+        public static void NotifyMonstersChanged()
+        {
+            Volatile.Write(ref _monstersDirty, 1);
+            WakeLoop();
+        }
+
+        public static void NotifyPlayersChanged()
+        {
+            Volatile.Write(ref _playersDirty, 1);
+            WakeLoop();
         }
 
         public static bool AFK
@@ -125,9 +212,15 @@ namespace Grimoire.Botting
             get => _hidePlayers;
             set
             {
+                bool changed = _hidePlayers != value;
                 _hidePlayers = value;
-                if (_hidePlayers)
+                if (_hidePlayers && changed)
+                {
                     DestroyPlayers();
+                    Volatile.Write(ref _playersDirty, 0);
+                }
+                if (changed)
+                    WakeLoop();
             }
         }
 
@@ -202,6 +295,9 @@ namespace Grimoire.Botting
                 _loopCts = new CancellationTokenSource();
                 cts = _loopCts;
                 _isRunning = true;
+                Volatile.Write(ref _cutscenesDirty, 1);
+                Volatile.Write(ref _monstersDirty, 1);
+                Volatile.Write(ref _playersDirty, 1);
             }
 
             StateChanged?.Invoke(true);
@@ -238,48 +334,72 @@ namespace Grimoire.Botting
             CancellationToken ct = cts.Token;
             try
             {
-                int timer = 0;
+                const int EnemyMagnetFallbackMs = 5000;
+                int lastMagnetTick = 0;
+                bool hasMagnetTick = false;
                 BotData.BotState = BotData.State.Combat;
                 while (!ct.IsCancellationRequested && IsRunning)
                 {
-                    bool needsLoopWork = (ProvokeMonsters && !RespawnProvokeEnabled)
-                        || EnemyMagnet
-                        || SkipCutscenes
-                        || HidePlayers
-                        || LagKiller
-                        || (_lastLagKillerState.HasValue && _lastLagKillerState.Value != LagKiller);
+                    bool needsProvokeLoop = ProvokeMonsters && !RespawnProvokeEnabled;
+                    bool needLagSync = _lastLagKillerState != LagKiller;
+                    bool needCutscenes = SkipCutscenes && Volatile.Read(ref _cutscenesDirty) != 0;
+                    bool needPlayers = HidePlayers && Volatile.Read(ref _playersDirty) != 0;
+                    int nowTick = Environment.TickCount;
+                    bool magnetFallbackDue = EnemyMagnet
+                        && (!hasMagnetTick || unchecked((uint)(nowTick - lastMagnetTick)) >= EnemyMagnetFallbackMs);
+                    bool needMagnet = EnemyMagnet && (Volatile.Read(ref _monstersDirty) != 0 || magnetFallbackDue);
 
-                    if (!needsLoopWork)
+                    if (!needsProvokeLoop && !needLagSync && !needCutscenes && !needPlayers && !needMagnet)
                     {
-                        timer = 0;
-                        await Task.Delay(1000, ct).ConfigureAwait(false);
+                        int waitMs = EnemyMagnet ? EnemyMagnetFallbackMs : Timeout.Infinite;
+                        await _wakeSignal.WaitAsync(waitMs, ct).ConfigureAwait(false);
                         continue;
                     }
 
                     if (!Player.IsLoggedIn)
                     {
-                        await Task.Delay(1000, ct).ConfigureAwait(false);
+                        await _wakeSignal.WaitAsync(1500, ct).ConfigureAwait(false);
                         continue;
                     }
 
-                    bool flagprovoke = ProvokeMonsters && BotData.notBusy && Player.IsAlive
-                                       && !RespawnProvokeEnabled;
-                    if (flagprovoke)
-                        SetProvokeMonsters();
+                    // LagKiller can be applied directly without extra Player.IsAlive checks
+                    if (needLagSync)
+                        SetLagKiller(LagKiller);
 
-                    int delay = Math.Max(100, Timer);
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
-                    timer += delay;
-                    if (ct.IsCancellationRequested || !IsRunning || timer < 2000)
-                        continue;
-                    timer = 0;
-                    if (EnemyMagnet && Player.IsAlive)
-                        SetEnemyMagnet();
-                    if (SkipCutscenes)
+                    if (needCutscenes && Interlocked.Exchange(ref _cutscenesDirty, 0) != 0)
                         SetSkipCutscenes();
-                    if (HidePlayers)
+
+                    if (needPlayers && Interlocked.Exchange(ref _playersDirty, 0) != 0)
                         DestroyPlayers();
-                    SetLagKiller(LagKiller);
+
+                    bool checkProvoke = needsProvokeLoop && BotData.notBusy;
+                    if (checkProvoke || needMagnet)
+                    {
+                        bool isAlive = Player.IsAlive;
+                        if (isAlive)
+                        {
+                            if (checkProvoke)
+                                SetProvokeMonsters();
+
+                            if (needMagnet)
+                            {
+                                Volatile.Write(ref _monstersDirty, 0);
+                                lastMagnetTick = Environment.TickCount;
+                                hasMagnetTick = true;
+                                SetEnemyMagnet();
+                            }
+                        }
+                    }
+
+                    if (needsProvokeLoop)
+                    {
+                        int delay = Math.Max(100, Timer);
+                        await _wakeSignal.WaitAsync(delay, ct).ConfigureAwait(false);
+                    }
+                    else if (EnemyMagnet)
+                    {
+                        await _wakeSignal.WaitAsync(EnemyMagnetFallbackMs, ct).ConfigureAwait(false);
+                    }
                 }
             }
             catch (OperationCanceledException) { }

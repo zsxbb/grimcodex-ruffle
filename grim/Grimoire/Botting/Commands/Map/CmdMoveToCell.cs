@@ -85,11 +85,10 @@ namespace Grimoire.Botting.Commands.Map
                         .Select(t => t.Trim())
                         .ToArray();
 				}
-                int _maxcell;
-                if (Cell.Count >= maxcell)
-                    _maxcell = maxcell;
-                else
-                    _maxcell = Cell.Count;
+                int _maxcell = Math.Min(Cell.Count, maxcell);
+                if (_maxcell <= 0)
+                    return Task.CompletedTask;
+
                 _ = Task.Run(async () =>
                 {
                     int i = 0;

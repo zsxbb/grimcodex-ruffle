@@ -240,6 +240,7 @@ namespace Grimoire.Tools
         {
             NullValueHandling = NullValueHandling.Ignore,
             SerializationBinder = GrimoireSerializationBinder.Instance,
+            Converters = new List<JsonConverter> { new LenientIntConverter() },
             Error = (sender, args) => { args.ErrorContext.Handled = true; }
         };
 
@@ -522,6 +523,12 @@ namespace Grimoire.Tools
                 case "packetFromServer":
                     string serverRaw = TryDecompressBase64(args[0]?.ToString() ?? "");
                     Message serverMsg = Proxy.Instance.DispatchServerMessage(serverRaw);
+                    if (OptionsManager.HidePlayers
+                        && serverMsg is XtMessage serverXt
+                        && (serverXt.Command == "retrieveUserData" || serverXt.Command == "retrieveUserDatas"))
+                    {
+                        OptionsManager.NotifyPlayersChanged();
+                    }
                     args[0] = ProcessPacketFromServer(serverRaw, serverMsg as JsonMessage);
                     FlashCall2?.Invoke(name, args[0]);
                     FlashCall?.Invoke(Bridge, name, args[0]);
@@ -561,7 +568,7 @@ namespace Grimoire.Tools
             switch (packet.Split('%')[3])
             {
                 case "moveToCell":
-                    
+                    OptionsManager.NotifyCellChanged();
                     if (OptionsManager.RespawnProvoke)
                         _ = delayedTask(80, true);
                     if (OptionsManager.WalkSpeed != 8)
@@ -615,6 +622,7 @@ namespace Grimoire.Tools
                 case "firstJoin":
                     Player.initLogin();
                     PacketTamperer.EnableSfcDebug();
+                    OptionsManager.NotifyAreaChanged();
                     break;
             }
             //Console.WriteLine($"client: {packet}");
@@ -823,6 +831,7 @@ namespace Grimoire.Tools
                         AuraManager.resetMonsterAura();
                         CodexSkillForm.NotifyAreaChanged();
                         CodexEnrageForm.NotifyAreaChanged();
+                        OptionsManager.NotifyAreaChanged();
                         break;
 
                     case "clearAuras":
@@ -833,9 +842,10 @@ namespace Grimoire.Tools
                         int MonID = data["id"]?.Value<int>() ?? 0;
                         JObject json = data["o"] as JObject;
                         int intSG = json?["intSG"]?.Value<int>() ?? -1;
-                        if (json != null && intSG == -1 && OptionsManager.RespawnProvoke)
+                        if (json != null && intSG == -1)
                         {
-                            if (World.AvailableMonsters(false).Any(x => x.MonMapID == MonID))
+                            OptionsManager.NotifyMonstersChanged();
+                            if (OptionsManager.RespawnProvoke && World.AvailableMonsters(false).Any(x => x.MonMapID == MonID))
                             {
                                 _ = delayedTask(50);
                             }

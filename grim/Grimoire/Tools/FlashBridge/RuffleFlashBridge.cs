@@ -948,6 +948,7 @@ namespace Grimoire.Tools.FlashBridge
             IntPtr resPtr = IntPtr.Zero;
             try
             {
+                CrashWatchdog.BeginFlashCall(functionName);
                 namePtr = AllocUtf8(functionName);
                 argsPtr = AllocUtf8(argsJson);
 
@@ -959,6 +960,7 @@ namespace Grimoire.Tools.FlashBridge
             }
             finally
             {
+                CrashWatchdog.EndFlashCall();
                 if (resPtr != IntPtr.Zero)
                     grim_engine_free_string(resPtr);
                 FreeUtf8(namePtr);

@@ -237,7 +237,17 @@ impl<'gc> AvmSerializer<'gc> {
             Value::Null => JsonValue::Null,
             Value::Undefined => JsonValue::Null,
             Value::Integer(i) => JsonValue::from(i),
-            Value::Number(n) => JsonValue::from(n),
+            Value::Number(n) => {
+                if n.is_finite()
+                    && n.fract() == 0.0
+                    && n >= (i64::MIN as f64)
+                    && n < 9_223_372_036_854_775_808.0
+                {
+                    JsonValue::from(n as i64)
+                } else {
+                    JsonValue::from(n)
+                }
+            }
             Value::Bool(b) => JsonValue::from(b),
             Value::String(s) => JsonValue::from(s.to_utf8_lossy().deref()),
             Value::Object(obj) => {

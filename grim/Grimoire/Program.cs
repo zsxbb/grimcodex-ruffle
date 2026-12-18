@@ -12,8 +12,8 @@ namespace Grimoire
 {
 	internal static class Program
 	{
-		public static readonly string Version = "v1.4.5";
-		public static readonly string ReleaseDate = "17-12-2026";
+		public static readonly string Version = "v1.4.6";
+		public static readonly string ReleaseDate = "18-12-2026";
 		public static string PluginsPath { get; private set; }
 		public static Tools.Plugins.PluginManager PluginsManager { get; private set; }
 
@@ -51,6 +51,7 @@ namespace Grimoire
 		private static void Main(string[] args)
 		{
 			EnableHighDpiAwareness();
+			Tools.CrashWatchdog.Install();
 			Tools.FlashBridge.RuffleFlashBridge.PreloadEngineLibraryAsync();
 
 			Newtonsoft.Json.JsonConvert.DefaultSettings = () => new Newtonsoft.Json.JsonSerializerSettings
@@ -68,14 +69,18 @@ namespace Grimoire
 					Application.EnableVisualStyles();
 					Application.SetCompatibleTextRenderingDefault(defaultValue: false);
 					Application.Run(new Root());
+					Tools.CrashWatchdog.Shutdown();
 					Program.PluginsManager.UnloadAll();
 					Proxy.Instance.Stop(appClosing: false);
 				}
 			}
 			catch (Exception ex)
 			{
+				Tools.CrashWatchdog.Shutdown();
+				Tools.CrashWatchdog.LogException("Main", ex);
 				MessageBox.Show(
-					"A fatal error occurred while starting GrimCodex Ruffle:\n\n" + ex,
+					"A fatal error occurred while starting GrimCodex Ruffle:\n\n" + ex +
+					"\n\nDetail log disimpan di:\n" + Tools.CrashWatchdog.CurrentLogPath,
 					"GrimCodex Ruffle",
 					MessageBoxButtons.OK,
 					MessageBoxIcon.Error);

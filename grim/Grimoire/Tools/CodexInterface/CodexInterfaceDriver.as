@@ -51,6 +51,8 @@ package {
         private var _store:Object = null;
         private var _activeSingleton:Boolean = false;
         private var _frameCounter:int = 0;
+        private var _exitPassFrame:int = -1;
+        private var _stageMutatedSinceExit:Boolean = false;
 
         // Synced toggle state (persisted via SharedObject + synced with C# ClientConfig)
         private var _enabled:Boolean = false;
@@ -505,20 +507,27 @@ package {
             if (stage != null && _focusExitStage != stage) {
                 startStageLoop();
             }
-            ensurePopupHook();
-            ensureWhoHook();
-            ensureBossNotifHook();
+            var periodicHookSync:Boolean = ((_frameCounter % 30) == 0);
+            if (periodicHookSync || _hookedPopup == null || _hookedPopup.stage == null) {
+                ensurePopupHook();
+            }
+            if (periodicHookSync || _whoFrame == null || _whoFrame.stage == null) {
+                ensureWhoHook();
+            }
+            if (_optBossNotifEnabled && (periodicHookSync || _bossHookedUpdates == null || _bossHookedUpdates.stage == null || _bossHookedSfc == null)) {
+                ensureBossNotifHook();
+            } else if (!_optBossNotifEnabled && (_bossHookedSfc != null || _bossHookedUpdates != null || _bossNotifActive.length > 0)) {
+                ensureBossNotifHook();
+            }
 
-            // Voice live sync + overhead speaker badges (every 4 frames; O(1) when voice is off)
-            if ((_frameCounter & 3) == 0) {
+            // Voice live sync + overhead speaker badges (every 4 frames when active/open, ~1s when completely idle)
+            var voicePollActive:Boolean = (_voiceEnabled || _voiceRunning || _voiceBadgeList.length > 0 || _optFrameList.length > 0);
+            if (voicePollActive ? ((_frameCounter & 3) == 0) : ((_frameCounter % 24) == 0)) {
                 pollVoiceStoreFromCs();
                 if ((_voiceEnabled && _voiceRunning) || _voiceBadgeList.length > 0) {
                     updateOverheadVoiceBadges();
                 }
             }
-
-            // Dynamic Login Scene (active ONLY on Login screen; lazy snapshot every 90 frames in-game)
-            tickLoginScene(true);
         }
 
         private function ensurePopupHook():void {
@@ -591,6 +600,7 @@ package {
 
             _popupDirty = true;
             _optDirty = true;
+            _stageMutatedSinceExit = true;
             try {
                 var stg:Stage = getActiveStage();
                 if (stg != null) stg.invalidate();
@@ -599,12 +609,22 @@ package {
 
         private function onStageRender(e:Event):void {
             if (_gameRoot == null || _inPopupUpdate) return;
-            tickLoginScene();
-            checkOptionsPreRender();
-            tickWhoUserList();
+            var exitAlreadyRan:Boolean = (_exitPassFrame == _frameCounter);
+            if (exitAlreadyRan && !_stageMutatedSinceExit && !_popupDirty && !_optDirty && !_whoDirty) {
+                return;
+            }
+            if (!exitAlreadyRan) {
+                tickLoginScene();
+            }
+            if (!exitAlreadyRan || _optDirty) {
+                checkOptionsPreRender();
+            }
+            if (!exitAlreadyRan || _whoDirty) {
+                tickWhoUserList();
+            }
             if (_popupDirty) {
                 updatePopupsBeforeRender();
-            } else if (_invFrameList.length > 0 || _scanListFrames.length > 0) {
+            } else if (!exitAlreadyRan && (_invFrameList.length > 0 || _scanListFrames.length > 0)) {
                 _inPopupUpdate = true;
                 try {
                     for (var k:int = 0; k < _invFrameList.length; k++) {
@@ -615,15 +635,16 @@ package {
                     _inPopupUpdate = false;
                 }
             }
+            _stageMutatedSinceExit = false;
         }
 
         private function updatePopupsBeforeRender():void {
             if (_gameRoot == null || _inPopupUpdate) return;
             _inPopupUpdate = true;
             try {
-                ensurePopupHook();
-            ensureWhoHook();
-            ensureBossNotifHook();
+                if (_hookedPopup == null || _hookedPopup.stage == null) ensurePopupHook();
+                if (_whoFrame == null || _whoFrame.stage == null) ensureWhoHook();
+                if (_optBossNotifEnabled && (_bossHookedUpdates == null || _bossHookedUpdates.stage == null || _bossHookedSfc == null)) ensureBossNotifHook();
 
                 var popup:DisplayObjectContainer = _hookedPopup;
                 var popupChildren:int = (popup != null) ? popup.numChildren : 0;
@@ -637,8 +658,8 @@ package {
                 }
 
                 // Scan mcPopup immediately whenever ANY descendant is added/removed (0-frame seamless!)
-                // or on periodic 15-frame safety sync while a popup is open
-                var didScanPopup:Boolean = _popupDirty || (popupChildren != _lastPopupChildCount) || ((_frameCounter % 15) == 0);
+                // or on periodic 45-frame safety sync while a popup is open
+                var didScanPopup:Boolean = _popupDirty || (popupChildren != _lastPopupChildCount) || ((_frameCounter % 45) == 0);
                 _popupDirty = false;
 
                 if (didScanPopup) {
@@ -651,6 +672,7 @@ package {
                     if (popupChildren > 0 && popup != null) {
                         try {
                             scanPopupTree(popup, 0);
+                            stripDeathScreenAds(popup);
                         } catch (eScan:*) {}
                     }
 
@@ -764,6 +786,130 @@ package {
                 st.lastRenderSig = "";
                 st.lastCompactItem = null;
                 updatePanelState(st, _cachedOutfitSig);
+            }
+        }
+
+        private function isDeathPopupActive(popup:DisplayObjectContainer):Boolean {
+            if (popup == null || !popup.visible) return false;
+            try {
+                if (popup is MovieClip) {
+                    var lbl:String = MovieClip(popup).currentLabel;
+                    if (lbl != null) {
+                        var lowLbl:String = lbl.toLowerCase();
+                        if (lowLbl.indexOf("dead") >= 0 || lowLbl.indexOf("death") >= 0 || lowLbl.indexOf("respawn") >= 0) {
+                            return true;
+                        }
+                    }
+                }
+                if (popup.getChildByName("btnRespawn") != null || popup.getChildByName("mcDeath") != null) {
+                    return true;
+                }
+                if (_gameRoot != null && _gameRoot.world != null && _gameRoot.world.myAvatar != null &&
+                    _gameRoot.world.myAvatar.dataLeaf != null && int(_gameRoot.world.myAvatar.dataLeaf.intState) == 0) {
+                    return hasDeathIndicator(popup, 0);
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function hasDeathIndicator(node:DisplayObject, depth:int):Boolean {
+            if (node == null || depth > 4) return false;
+            var nm:String = (node.name != null) ? node.name.toLowerCase() : "";
+            if (nm.indexOf("respawn") >= 0 || nm.indexOf("death") >= 0) return true;
+            if (node is TextField) {
+                var txt:String = TextField(node).text;
+                if (txt != null) {
+                    var lowTxt:String = txt.toLowerCase();
+                    if (lowTxt.indexOf("you died") >= 0 || lowTxt.indexOf("you are dead") >= 0 || lowTxt.indexOf("respawn") >= 0) {
+                        return true;
+                    }
+                }
+            }
+            if (node is DisplayObjectContainer) {
+                var c:DisplayObjectContainer = node as DisplayObjectContainer;
+                var n:int = c.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    if (hasDeathIndicator(c.getChildAt(i), depth + 1)) return true;
+                }
+            }
+            return false;
+        }
+
+        private function isProtectedDeathNode(node:DisplayObject):Boolean {
+            if (node == null) return false;
+            var nm:String = (node.name != null) ? node.name.toLowerCase() : "";
+            if (nm.indexOf("respawn") >= 0 || nm.indexOf("revive") >= 0 || nm.indexOf("close") >= 0 || nm.indexOf("exit") >= 0 || nm == "btnok") {
+                return true;
+            }
+            if (node is TextField) {
+                var txt:String = TextField(node).text;
+                if (txt != null) {
+                    var low:String = txt.toLowerCase();
+                    if (low.indexOf("respawn") >= 0 || low.indexOf("you died") >= 0 || low.indexOf("you are dead") >= 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private function isDeathAdName(nm:String):Boolean {
+            if (nm == null || nm.length == 0) return false;
+            var low:String = nm.toLowerCase();
+            return low == "ad" || low == "mcad" || low == "btnad" ||
+                low == "promo" || low == "mcpromo" || low == "btnpromo" ||
+                low == "banner" || low == "mcbanner" ||
+                low.indexOf("heromart") >= 0 || low.indexOf("deathad") >= 0 ||
+                low.indexOf("upgrade") >= 0;
+        }
+
+        private function suppressDeathAdNode(node:DisplayObject):void {
+            if (node == null || isProtectedDeathNode(node)) return;
+            node.visible = false;
+            node.alpha = 0;
+            if (node is InteractiveObject) {
+                InteractiveObject(node).mouseEnabled = false;
+            }
+            if (node is DisplayObjectContainer) {
+                DisplayObjectContainer(node).mouseChildren = false;
+            }
+            if (node is Sprite) {
+                Sprite(node).buttonMode = false;
+                Sprite(node).useHandCursor = false;
+            }
+        }
+
+        private function stripDeathAdsWalk(node:DisplayObject, rootPopup:DisplayObjectContainer, depth:int):void {
+            if (node == null || depth > 5 || isInsidePreviewSubtree(node)) return;
+            if (node != rootPopup && isProtectedDeathNode(node)) return;
+
+            if (node != rootPopup) {
+                if (node is Loader) {
+                    suppressDeathAdNode(node);
+                    var p:DisplayObjectContainer = node.parent;
+                    if (p != null && p != rootPopup && !hasDeathIndicator(p, 0)) {
+                        suppressDeathAdNode(p);
+                    }
+                    return;
+                }
+                if (isDeathAdName(node.name)) {
+                    suppressDeathAdNode(node);
+                    return;
+                }
+            }
+
+            if (node is DisplayObjectContainer) {
+                var c:DisplayObjectContainer = node as DisplayObjectContainer;
+                var n:int = c.numChildren;
+                for (var i:int = 0; i < n; i++) {
+                    stripDeathAdsWalk(c.getChildAt(i), rootPopup, depth + 1);
+                }
+            }
+        }
+
+        private function stripDeathScreenAds(popup:DisplayObjectContainer):void {
+            if (isDeathPopupActive(popup)) {
+                stripDeathAdsWalk(popup, popup, 0);
             }
         }
 
@@ -5359,8 +5505,10 @@ package {
 
         private function onFocusExitFrame(e:Event):void {
             if (_gameRoot == null) return;
-            // 0. 0-frame Login background intercept (runs before paint on startup & logout)
-            tickLoginScene();
+            _exitPassFrame = _frameCounter;
+            _stageMutatedSinceExit = false;
+            // 0. 0-frame Login background intercept (runs before paint on startup & logout; lazy snapshot in-game)
+            tickLoginScene(true);
             // 1. Pre-render Inventory / Preview / Consumable / Options Codex tab updates (0-frame seamless, O(1) when closed)
             checkOptionsPreRender();
             tickWhoUserList();
@@ -11250,7 +11398,7 @@ package {
                 }
                 _loginSessionBgSlot = -1;
                 _loginTypedUser = "";
-                if (allowSnapshot && (_frameCounter % 90) == 0) {
+                if (allowSnapshot && (_frameCounter % 150) == 0) {
                     capturePlayerLoginSnapshot();
                 }
                 return;
@@ -12218,6 +12366,7 @@ package {
                 if (nm != null && nm.indexOf("__grimWho") == 0) return;
             }
             _whoDirty = true;
+            _stageMutatedSinceExit = true;
             try {
                 var stg:Stage = getActiveStage();
                 if (stg != null) stg.invalidate();
@@ -13390,5 +13539,6 @@ package {
             if (s == null || s.length == 0) return "";
             return s.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
         }
+
     }
 }
