@@ -254,21 +254,26 @@ impl BufferArena {
         drop(inner);
 
         let data_start = start.next_multiple_of(multiple);
-        let mut view = staging_belt.write_buffer(
+        let written = crate::write_staging_buffer(
+            staging_belt,
             encoder,
             &buffer,
             start,
             wgpu::BufferSize::new(size).expect("data is not empty"),
+            |dst| {
+                if data.len() as wgpu::BufferAddress == size {
+                    dst.copy_from_slice(data);
+                } else {
+                    let mut padded = vec![0; (data_start - start) as usize];
+                    padded.extend_from_slice(data);
+                    padded.resize(size as usize, 0);
+                    dst.copy_from_slice(&padded);
+                }
+            },
         );
-        if data.len() as wgpu::BufferAddress == size {
-            view.copy_from_slice(data);
-        } else {
-            let mut padded = vec![0; (data_start - start) as usize];
-            padded.extend_from_slice(data);
-            padded.resize(size as usize, 0);
-            view.copy_from_slice(&padded);
+        if !written {
+            return Ok(None);
         }
-        drop(view);
         Ok(Some(ArenaSlice {
             buffer,
             range: start..start + size,

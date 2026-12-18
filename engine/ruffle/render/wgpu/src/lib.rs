@@ -800,14 +800,53 @@ pub(crate) mod gpu_oom {
     use std::time::{Duration, Instant};
 
     static PENDING: AtomicBool = AtomicBool::new(false);
+    static DEVICE_LOST: AtomicBool = AtomicBool::new(false);
+    static DEVICE_LOST_NOTIFIED: AtomicBool = AtomicBool::new(false);
+    static DEVICE_LOST_REASON: Mutex<Option<String>> = Mutex::new(None);
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     static LOGGED: AtomicU32 = AtomicU32::new(0);
 
     /// How long after an out-of-memory error its follow-up validation errors are tolerated.
     const TOLERANCE: Duration = Duration::from_secs(3);
 
+    pub fn is_device_lost() -> bool {
+        DEVICE_LOST.load(Ordering::Acquire)
+    }
+
+    pub fn mark_device_lost(reason: &str) {
+        if !DEVICE_LOST.swap(true, Ordering::SeqCst) {
+            if let Ok(mut guard) = DEVICE_LOST_REASON.lock() {
+                *guard = Some(reason.to_string());
+            }
+            tracing::error!("GPU device lost: {reason}");
+        }
+    }
+
+    pub fn take_device_lost_notice() -> Option<String> {
+        if !is_device_lost() || DEVICE_LOST_NOTIFIED.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        let reason = DEVICE_LOST_REASON
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_else(|| "unknown GPU device loss".to_string());
+        Some(reason)
+    }
+
     pub fn install_error_handler(device: &wgpu::Device) {
+        device.set_device_lost_callback(|reason, message| {
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                mark_device_lost(&format!("{reason:?}: {message}"));
+            }
+        });
         device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
+            if is_device_lost() {
+                if LOGGED.fetch_add(1, Ordering::Relaxed) < 50 {
+                    tracing::warn!(target: "ruffle_aqw_perf", "GPU error after device lost (ignored): {error}");
+                }
+                return;
+            }
             let recent = LAST
                 .lock()
                 .ok()
@@ -840,6 +879,51 @@ pub(crate) mod gpu_oom {
     /// Whether an out-of-memory error happened since the last call.
     pub fn take_pending() -> bool {
         PENDING.swap(false, Ordering::Relaxed)
+    }
+}
+
+pub fn is_device_lost() -> bool {
+    gpu_oom::is_device_lost()
+}
+
+pub fn take_device_lost_notice() -> Option<String> {
+    gpu_oom::take_device_lost_notice()
+}
+
+/// Writes into a `StagingBelt` slice without panicking if the underlying buffer was destroyed
+/// (e.g. after GPU device loss). Returns `false` if skipped.
+pub(crate) fn write_staging_buffer(
+    staging_belt: &mut wgpu::util::StagingBelt,
+    encoder: &mut wgpu::CommandEncoder,
+    target: &wgpu::Buffer,
+    offset: wgpu::BufferAddress,
+    size: wgpu::BufferSize,
+    write_fn: impl FnOnce(&mut wgpu::BufferViewMut),
+) -> bool {
+    if gpu_oom::is_device_lost() {
+        return false;
+    }
+    let slice = staging_belt.allocate(
+        size,
+        const { wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).unwrap() },
+    );
+    match slice.get_mapped_range_mut() {
+        Ok(mut view) => {
+            write_fn(&mut view);
+            drop(view);
+            encoder.copy_buffer_to_buffer(
+                slice.buffer(),
+                slice.offset(),
+                target,
+                offset,
+                size.get(),
+            );
+            true
+        }
+        Err(err) => {
+            gpu_oom::mark_device_lost(&format!("StagingBelt map failed: {err}"));
+            false
+        }
     }
 }
 

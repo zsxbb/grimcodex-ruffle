@@ -977,6 +977,13 @@ fn present_frame(
 ) {
     // The UI's texture changes first (a font atlas, say): a frame that can't be drawn must not
     // lose them, or the menus would show missing or garbled text until egui remade them.
+    if ruffle_render_wgpu::is_device_lost() {
+        if !frame.textures_delta.free.is_empty() {
+            let mut guard = lock(egui_renderer);
+            free_textures(&mut guard, &mut frame);
+        }
+        return;
+    }
     let has_egui_work = !frame.primitives.is_empty() || !frame.textures_delta.is_empty();
     let mut egui_renderer_guard = if has_egui_work {
         let mut guard = lock(egui_renderer);

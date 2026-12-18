@@ -788,6 +788,21 @@ impl MainWindow {
 
     pub fn window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         if matches!(event, WindowEvent::RedrawRequested) {
+            if ruffle_render_wgpu::is_device_lost() {
+                if let Some(reason) = ruffle_render_wgpu::take_device_lost_notice() {
+                    let report = format!(
+                        "[GPU DEVICE LOST] GrimCodex Ruffle {} | phase={}\nReason: {reason}\n------------------------------------------------------------------------\n",
+                        crate::grimcodex::VERSION,
+                        crate::grimcodex::exit_phase(),
+                    );
+                    let _ = crate::grimcodex::append_crash_log(&report);
+                    crate::grimcodex::add_title_note(
+                        "GPU reset — bots still active; restart to restore graphics",
+                    );
+                    self.gui.window().set_title(&crate::window_title());
+                }
+                return;
+            }
             if self.low_resource {
                 if !self.is_minimized() && !self.occluded {
                     // Always honor genuine RedrawRequested (initial enable, resize, WM_PAINT after

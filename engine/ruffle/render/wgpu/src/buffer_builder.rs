@@ -99,9 +99,14 @@ impl BufferBuilder {
         buffer: &wgpu::Buffer,
     ) {
         if let Some(length) = wgpu::BufferSize::new(self.inner.len() as u64) {
-            let mut view =
-                staging_belt.write_buffer(encoder, buffer, BufferAddress::default(), length);
-            view.copy_from_slice(&self.inner);
+            crate::write_staging_buffer(
+                staging_belt,
+                encoder,
+                buffer,
+                BufferAddress::default(),
+                length,
+                |dst| dst.copy_from_slice(&self.inner),
+            );
         }
     }
 }
