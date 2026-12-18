@@ -148,11 +148,15 @@ pub unsafe extern "C" fn grim_engine_start(
             raw_args.push(OsString::from(s));
         }
 
-        // Apply AQW global flags before spawning the engine thread (no crash-handler override
-        // because the host .NET CLR owns process SEH).
+        // Apply AQW global flags and native crash/panic logging to Logs\crash.log
+        // before spawning the engine thread.
         ruffle_core::set_show_all_apis(true);
+        crate::grimcodex::install_panic_hook();
         #[cfg(windows)]
-        crate::windows::aqw_tune_process();
+        {
+            crate::windows::install_crash_handler();
+            crate::windows::aqw_tune_process();
+        }
 
         let expanded_args = crate::grimcodex_args_from_vec(raw_args);
         let Ok(opt) = Opt::try_parse_from(expanded_args) else {

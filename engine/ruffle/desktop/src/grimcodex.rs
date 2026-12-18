@@ -1000,6 +1000,93 @@ pub fn log_folder() -> Option<&'static PathBuf> {
     LOG_FOLDER.get()
 }
 
+/// Unified single-file crash log path (`<exe_dir>\Logs\crash.log`), shared with C# CrashWatchdog.
+pub fn unified_crash_log_path() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        return dir.join("Logs").join("crash.log");
+    }
+    if let Some(dir) = log_folder() {
+        return dir.join("crash.log");
+    }
+    PathBuf::from("Logs").join("crash.log")
+}
+
+/// Appends a crash/panic entry to `<exe_dir>\Logs\crash.log`, creating `Logs\` and capping at 512 KB.
+pub fn append_crash_log(entry: &str) -> PathBuf {
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+    use std::sync::Mutex;
+
+    const MAX_LOG_BYTES: u64 = 512 * 1024;
+    static CRASH_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+    let path = unified_crash_log_path();
+    let _guard = CRASH_LOG_LOCK.get_or_init(|| Mutex::new(())).lock();
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+
+    if let Ok(meta) = std::fs::metadata(&path)
+        && meta.len() >= MAX_LOG_BYTES
+        && let Ok(mut f) = std::fs::OpenOptions::new().read(true).open(&path)
+    {
+        let keep = (MAX_LOG_BYTES / 2) as usize;
+        if f.seek(SeekFrom::End(-(keep as i64))).is_ok() {
+            let mut buf = vec![0u8; keep];
+            let n = f.read(&mut buf).unwrap_or(0);
+            let start = buf[..n].iter().position(|&b| b == b'\n').map_or(0, |i| i + 1);
+            if let Ok(mut out) = std::fs::File::create(&path) {
+                let header = format!(
+                    "[Trimmed older entries to stay within {} KB]\r\n",
+                    MAX_LOG_BYTES / 1024
+                );
+                let _ = out.write_all(header.as_bytes());
+                let _ = out.write_all(&buf[start..n]);
+                let _ = out.sync_all();
+            }
+        }
+    }
+
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let normalized = entry.replace("\r\n", "\n").replace('\n', "\r\n");
+        let _ = file.write_all(normalized.as_bytes());
+        if !normalized.ends_with("\r\n") {
+            let _ = file.write_all(b"\r\n");
+        }
+        let _ = file.sync_all();
+    }
+
+    path
+}
+
+/// Installs a global Rust panic hook once so any thread panic writes to `<exe_dir>\Logs\crash.log`.
+pub fn install_panic_hook() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let thread_name = std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .to_string();
+            let bt = std::backtrace::Backtrace::force_capture();
+            let report = format!(
+                "[RUST PANIC] GrimCodex Ruffle {VERSION} | thread={thread_name} | phase={}\n{info}\nBacktrace:\n{bt}\n------------------------------------------------------------------------\n",
+                exit_phase()
+            );
+            let _ = append_crash_log(&report);
+            tracing::error!("rust panic on thread {thread_name}: {info}\n{bt}");
+            prev(info);
+        }));
+    });
+}
+
 /// How far a normal exit has got (see `exit_phase`): the crash record says where a crash
 /// during shutdown happened.
 static EXIT_PHASE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);

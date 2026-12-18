@@ -92,11 +92,18 @@ pub(super) fn aqw_tune_process() {
 /// happened instead. If the Vulkan driver crashed while GrimCodex was starting, it remembers that
 /// (see `grimcodex::save_vulkan_crash`) and offers to start GrimCodex again, which then uses
 /// DirectX 12.
+static PREV_EXCEPTION_FILTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub(super) fn install_crash_handler() {
+    use std::sync::atomic::Ordering;
     use windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
-    // SAFETY: `crash_filter` has the signature Windows expects and stays valid for the whole
-    // process lifetime.
-    unsafe { SetUnhandledExceptionFilter(Some(crash_filter)) };
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        // SAFETY: `crash_filter` has the signature Windows expects and stays valid for the whole
+        // process lifetime.
+        let prev = unsafe { SetUnhandledExceptionFilter(Some(crash_filter)) };
+        PREV_EXCEPTION_FILTER.store(prev.map_or(0, |f| f as usize), Ordering::SeqCst);
+    });
 }
 
 /// Set while a native crash is being handled, and once its report is in crash.txt.
@@ -123,8 +130,29 @@ unsafe extern "system" fn crash_filter(
     info: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS,
 ) -> i32 {
     use std::sync::atomic::Ordering;
+    const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
     const EXCEPTION_EXECUTE_HANDLER: i32 = 1;
     const EXCEPTION_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
+    const EXCEPTION_CLR_MANAGED: u32 = 0xE043_4352;
+
+    // SAFETY: Windows passes a valid EXCEPTION_POINTERS with a valid exception record.
+    let (code, address) = unsafe {
+        let record = &*(*info).ExceptionRecord;
+        (record.ExceptionCode as u32, record.ExceptionAddress as usize)
+    };
+
+    if code == EXCEPTION_CLR_MANAGED {
+        let prev = PREV_EXCEPTION_FILTER.load(Ordering::SeqCst);
+        if prev != 0 {
+            type FilterFn = unsafe extern "system" fn(
+                *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS,
+            ) -> i32;
+            // SAFETY: pointer was returned by `SetUnhandledExceptionFilter`.
+            let prev_fn: FilterFn = unsafe { std::mem::transmute(prev) };
+            return unsafe { prev_fn(info) };
+        }
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
 
     if CRASH_HANDLING.swap(true, Ordering::SeqCst) {
         // Another thread crashed too (or this one crashed again inside the handler): leave the
@@ -133,12 +161,6 @@ unsafe extern "system" fn crash_filter(
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     }
-
-    // SAFETY: Windows passes a valid EXCEPTION_POINTERS with a valid exception record.
-    let (code, address) = unsafe {
-        let record = &*(*info).ExceptionRecord;
-        (record.ExceptionCode as u32, record.ExceptionAddress as usize)
-    };
     let module = module_at(address);
     let in_grimcodex = module.as_ref().is_none_or(|module| module.is_main_exe);
     let file_name = module.as_ref().map_or_else(
@@ -171,7 +193,7 @@ unsafe extern "system" fn crash_filter(
     let mut crash_file = CrashFile::create(&record);
     let stack = raw_stack();
     crash_file.add(&stack);
-    drop(crash_file);
+    let crash_log_path = crash_file.finish();
     CRASH_REPORTED.store(true, Ordering::SeqCst);
     // While closing to start again with another graphics API: the new GrimCodex is already
     // starting (see `grimcodex::start_again_now`), or is started here if closing didn't get that
@@ -189,16 +211,13 @@ unsafe extern "system" fn crash_filter(
     } else {
         tracing::error!("{record}\n{}", std::backtrace::Backtrace::force_capture());
     }
-    let where_saved = crate::grimcodex::log_folder().map_or_else(
-        || "%LOCALAPPDATA%\\ruffle\\log".to_string(),
-        |folder| folder.display().to_string(),
-    );
+    let crash_log_display = crash_log_path.display().to_string();
 
     if code == EXCEPTION_ILLEGAL_INSTRUCTION && in_grimcodex {
         message_box(
             &format!(
                 "GrimCodex Ruffle has to close: it ran into an instruction this PC's processor doesn't \
-                have. Details were saved to crash.txt in:\n{where_saved}"
+                have. Details were saved to:\n{crash_log_display}"
             ),
             false,
         );
@@ -249,7 +268,7 @@ unsafe extern "system" fn crash_filter(
         message_box(
             &format!(
                 "GrimCodex Ruffle crashed (error 0x{code:08X} in {file_name}) and has to close.\n\n{hint}\
-                Details were saved to crash.txt and ruffle.log in {where_saved}."
+                Details were saved to:\n{crash_log_display}"
             ),
             false,
         );
@@ -264,26 +283,30 @@ unsafe extern "system" fn crash_filter(
     EXCEPTION_EXECUTE_HANDLER
 }
 
-/// crash.txt in the log folder (what the crash dialog says was saved), replaced by this crash's
-/// record and then its stack. Each part is on disk before the next step; the file stays open
-/// in between, so adding the stack can't lose the record.
-struct CrashFile(Option<std::fs::File>);
+/// Appends the native crash entry + stack into the unified `<exe_dir>\Logs\crash.log`.
+struct CrashFile {
+    buf: String,
+}
 
 impl CrashFile {
     fn create(record: &str) -> Self {
-        let file = crate::grimcodex::log_folder()
-            .and_then(|folder| std::fs::File::create(folder.join("crash.txt")).ok());
-        let mut crash_file = Self(file);
-        crash_file.add(&format!("GrimCodex Ruffle {}\n{record}\n", crate::grimcodex::VERSION));
-        crash_file
+        let header = format!(
+            "[NATIVE CRASH] GrimCodex Ruffle {}\n{record}\n",
+            crate::grimcodex::VERSION
+        );
+        Self { buf: header }
     }
 
     fn add(&mut self, text: &str) {
-        use std::io::Write as _;
-        if let Some(file) = &mut self.0 {
-            let _ = file.write_all(text.replace('\n', "\r\n").as_bytes());
-            let _ = file.sync_all();
+        self.buf.push_str(text);
+        if !text.ends_with('\n') {
+            self.buf.push('\n');
         }
+    }
+
+    fn finish(mut self) -> std::path::PathBuf {
+        self.buf.push_str("------------------------------------------------------------------------\n");
+        crate::grimcodex::append_crash_log(&self.buf)
     }
 }
 
