@@ -790,6 +790,18 @@ impl<T: RenderTarget> WgpuRenderBackend<T> {
         lyon_mesh: ruffle_render::tessellator::Mesh,
         bitmap_source: &dyn BitmapSource,
     ) -> Mesh {
+        if crate::gpu_oom::is_device_lost() {
+            return Mesh {
+                draws: Vec::new(),
+                bounds,
+                live: crate::perf_counters::LiveMesh::new(0),
+                vertices: None,
+                indices: None,
+                gradients: Vec::new(),
+                id: Mesh::new_id(),
+                bitmaps: Vec::new(),
+            };
+        }
         // AQW build: through the uploads' own encoder, without the wait below (see
         // `crate::shape_uploads`; off by default).
         if let Some(uploads) = self.active_frame.uploads.clone() {
@@ -902,6 +914,9 @@ impl<T: RenderTarget> WgpuRenderBackend<T> {
         &mut self,
         gradients: &[ruffle_render::tessellator::Gradient],
     ) -> Option<Vec<Arc<SharedGradient>>> {
+        if crate::gpu_oom::is_device_lost() {
+            return None;
+        }
         let mut shared = Vec::with_capacity(gradients.len());
         for gradient in gradients {
             let key = GradientKey::of(gradient);
@@ -919,8 +934,7 @@ impl<T: RenderTarget> WgpuRenderBackend<T> {
                     &mut frame.command_encoder,
                     key.uniform_bytes(),
                 )
-                .ok()?
-                .expect("gradient uniforms aren't empty");
+                .ok()??;
             let (made, out_of_memory) = crate::catch_out_of_memory(&descriptors.device, || {
                 SharedGradient::new(descriptors, &key, uniforms)
             });

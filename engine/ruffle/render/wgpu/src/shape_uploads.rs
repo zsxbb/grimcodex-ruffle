@@ -106,6 +106,9 @@ impl ShapeUploader {
     /// The shared GPU gradients for a tessellated shape's gradients, making the ones not live
     /// yet (as `WgpuRenderBackend::shared_gradients`). `None` if the GPU is out of memory.
     pub fn gradients(&mut self, gradients: &[Gradient]) -> Option<Vec<Arc<SharedGradient>>> {
+        if crate::gpu_oom::is_device_lost() {
+            return None;
+        }
         let mut shared = Vec::with_capacity(gradients.len());
         for gradient in gradients {
             let key = GradientKey::of(gradient);
@@ -128,8 +131,7 @@ impl ShapeUploader {
                     encoder,
                     key.uniform_bytes(),
                 )
-                .ok()?
-                .expect("gradient uniforms aren't empty");
+                .ok()??;
             let (made, out_of_memory) = crate::catch_out_of_memory(&descriptors.device, || {
                 SharedGradient::new(descriptors, &key, uniforms)
             });
@@ -151,6 +153,9 @@ impl ShapeUploader {
         vertices: &[u8],
         indices: &[u8],
     ) -> Result<(Option<ArenaSlice>, Option<ArenaSlice>), ArenaOutOfMemory> {
+        if crate::gpu_oom::is_device_lost() {
+            return Ok((None, None));
+        }
         let device = &self.descriptors.device;
         let encoder = self
             .encoder
@@ -175,6 +180,10 @@ impl ShapeUploader {
     /// buffers come back by themselves once that has happened.
     pub fn take(&mut self) -> Option<wgpu::CommandEncoder> {
         let encoder = self.encoder.take()?;
+        if crate::gpu_oom::is_device_lost() {
+            self.written = 0;
+            return None;
+        }
         if std::mem::take(&mut self.written) > BELT_KEEP {
             // Its buffers are freed when the GPU is done with the copies.
             self.belt.finish();
@@ -242,10 +251,16 @@ pub fn upload_shape(
     // fails, the shape draws nothing (as without the switch).
     let mut gradients = None;
     for attempt in 0..2 {
+        if crate::gpu_oom::is_device_lost() {
+            break;
+        }
         // (Its own statement: see the buffers below.)
         let made = lock(uploader).gradients(&lyon_mesh.gradients);
         if let Some(made) = made {
             gradients = Some(made);
+            break;
+        }
+        if crate::gpu_oom::is_device_lost() {
             break;
         }
         if attempt == 0 {
