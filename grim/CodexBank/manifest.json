@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.4.6\nNew:\n1. Added single-file capped crash and freeze watchdog (Logs/crash.log) to surface fatal errors and UI/engine hangs\nPatch:\n1. Fixed Ruffle AVM2 JSON.stringify emitting .0 floats for large whole numbers (e.g. 1B HP bosses) and added lenient integer parsing across monster, player, bot, and overlay deserializers\n2. Simplified boss battle-text banners to match native AQW mcUpdates fade-out behavior without persistent countdowns, and stripped clickable ad links from the You Died screen\n3. Reduced background CPU and Flash FFI polling across OptionsManager, CodexInterfaceDriver.as, and idle Voice sync loops",
+  "changelog": "GrimCodex Ruffle v1.4.6\nNew:\n1. Added single-file capped crash, native panic, GPU device-lost, and UI freeze stack watchdog (Logs/crash.log)\nPatch:\n1. Fixed Ruffle AVM2 JSON.stringify emitting .0 floats for large whole numbers (e.g. 1B HP bosses) and added lenient integer parsing across monster, player, bot, and overlay deserializers\n2. Simplified boss battle-text banners to match native AQW mcUpdates fade-out behavior without persistent countdowns, and stripped clickable ad links from the You Died screen\n3. Reduced background CPU and Flash FFI polling across OptionsManager, CodexInterfaceDriver.as, and idle Voice sync loops\n4. Prevented engine crashes on GPU device loss, surface validation, and StagingBelt/gradient uploads",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",
