@@ -1,0 +1,2693 @@
+{
+  "$type": "Grimoire.Botting.Configuration, GrimCodex Ruffle",
+  "Commands": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib",
+    "$values": [
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]════ King Echo Tinggal Bobo ════"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "L(^_^L)",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "Keterangan:",
+        "Alpha": 255,
+        "R": 255,
+        "G": 92,
+        "B": 114,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Quest sudah disesuaikan",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "  untuk member dan non-member",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Wajib Maid",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Beli Trace of Chaos kalau mau cepat",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "  Pake Insignia di /championdrakath",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank, GrimCodex Ruffle"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "Hard Requirement:",
+        "Alpha": 255,
+        "R": 255,
+        "G": 92,
+        "B": 114,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Swordhaven Rank 10",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Story Luma Fortress cleared",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Story Bocklin Saga cleared",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Story Cold Thunder cleared",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Gold 3,6 Juta/Voucher untuk Alden's Armor",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "- Gold 50 Juta/Voucher untuk King's Armor",
+        "Alpha": 255,
+        "R": 240,
+        "G": 240,
+        "B": 245,
+        "AlignLeft": true,
+        "DisabledCommandJson": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank, GrimCodex Ruffle"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]════ REQUIREMENT CHECK ════"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "Jangan Dirubah",
+        "Alpha": 255,
+        "R": 255,
+        "G": 92,
+        "B": 114
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "PLAYER CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Gold Voucher 100k",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Gold Voucher 100k"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Enthralling Gem Shard",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Enthralling Gem Shard"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Bocklin Ornament",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Bocklin Ornament"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Thronekeeper's Rune",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Thronekeeper's Rune"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "King Alteon's Armor Fragment",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "King Alteon's Armor Fragment"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Champion Lynaria Armor",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Champion Lynaria Armor"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Valen's Knightly Armor",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Valen's Knightly Armor"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Victorious' Golden Scale",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Victorious' Golden Scale"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Monster Blood",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Monster Blood"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Gold Voucher 500k",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Gold Voucher 500k"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Dwarven Gold",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Dwarven Gold"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Atlas Gold",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Atlas Gold"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Skye Gold",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Skye Gold"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Camlan Gold",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Camlan Gold"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Alden's Mace",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Alden's Mace"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "King Alteon's Crown",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "King Alteon's Crown"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Royal Dragon Sword",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Royal Dragon Sword"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Trace of Chaos",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Trace of Chaos"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Whispers of Chaos",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Whispers of Chaos"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Calcified Tear",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Calcified Tear"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Endured Against the Defiler",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Endured Against the Defiler"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Endured Against the Monster King",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Endured Against the Monster King"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Endured Against a Fallen Friend",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Endured Against a Fallen Friend"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Endured Against Chaos",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Endured Against Chaos"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in bank",
+        "Value1": "Endured Against the Great Dragon",
+        "Value2": "*"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBankTransfer, GrimCodex Ruffle",
+        "TransferFromBank": true,
+        "ItemName": "Endured Against the Great Dragon"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank, GrimCodex Ruffle"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Alteon's Reforged Armor",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK 2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Alden's Liberation Armor",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Type": 1,
+        "Index": 17,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Gold Voucher 100k",
+        "Value2": "20"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "A"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Enthralling Gem Shard",
+        "Value2": "80"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "B"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Bocklin Ornament",
+        "Value2": "60"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "C"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Thronekeeper's Rune",
+        "Value2": "100"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "D"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "King Alteon's Armor Fragment",
+        "Value2": "20"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "E"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Champion Lynaria Armor",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "F"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Valen's Knightly Armor",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "G"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Alden's Liberation Armor",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "H"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Gold Voucher 500k",
+        "Value2": "100"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "I"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "J"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "ITEM CHECK 2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Alden's Mace",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "K"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Royal Dragon Sword",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "L"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "King Alteon's Crown",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "M"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "N"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]════ FARMING COMMAND ════"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "Jangan Dirubah",
+        "Alpha": 255,
+        "R": 255,
+        "G": 92,
+        "B": 114
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "A"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "thelimacity-1231",
+        "Cell": "r5",
+        "Pad": "Center",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Gold Voucher 100k",
+        "Value2": "20"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Type": 1,
+        "Index": 4,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2616
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Gold Voucher 100k",
+        "Qty": 20
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "B"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklingrove",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklingrove-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10242
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10240
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r9",
+        "Pad": "Right"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Wraith's Scream",
+        "Value2": "30"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r8",
+        "Pad": "Right"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Undead's Flag",
+        "Value2": "45"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r10",
+        "Pad": "Right"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Necromancer's Coin",
+        "Value2": "5"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10242
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10240
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "C"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklincastle",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklincastle-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10255
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10253
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r6",
+        "Pad": "Bottom"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Twisted Arms",
+        "Value2": "250"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r9",
+        "Pad": "Bottom"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Wreath of Aster",
+        "Value2": "125"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r10",
+        "Pad": "Left"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Golden Anjou",
+        "Value2": "5"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10255
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10253
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "D"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklinsanctum",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklinsanctum-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10267
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10266
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r10",
+        "Pad": "Left"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Black Armorial Fleur",
+        "Value2": "10"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10267
+        },
+        "CompleteTry": 10,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10266
+        },
+        "CompleteTry": 10,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "E"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "alteonfight-1231",
+        "Cell": "r2",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "King Alteon's Armor Fragment",
+        "Value2": "20"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "F"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Gold Voucher 100k",
+        "Value2": "8"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Type": 1,
+        "Index": 5,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "thelimacity-1231",
+        "Cell": "r5",
+        "Pad": "Center",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2616
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Gold Voucher 100k",
+        "Qty": 8
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "F.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "F.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklingrove",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklingrove-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10242
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10240
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r9",
+        "Pad": "Right"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Wraith's Scream",
+        "Value2": "30"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r8",
+        "Pad": "Right"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Undead's Flag",
+        "Value2": "45"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r10",
+        "Pad": "Right"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Necromancer's Coin",
+        "Value2": "5"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10242
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10240
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Enthralling Gem Shard",
+        "Value2": "160"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "F.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "F.3"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "F.3"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "darkplane-1231",
+        "Cell": "r8",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Victorious' Golden Scale",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "F.4"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "F.4"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklingrove",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklingrove-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2576
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Champion Lynaria Armor",
+        "Qty": 1
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "G"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Gold Voucher 100k",
+        "Value2": "8"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Type": 1,
+        "Index": 5,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "thelimacity-1231",
+        "Cell": "r5",
+        "Pad": "Center",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2616
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Gold Voucher 100k",
+        "Qty": 8
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "G.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "G.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklincastle",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklincastle-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10255
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10253
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r6",
+        "Pad": "Bottom"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Twisted Arms",
+        "Value2": "250"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r9",
+        "Pad": "Bottom"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Wreath of Aster",
+        "Value2": "125"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdMoveToCell, GrimCodex Ruffle",
+        "Cell": "r10",
+        "Pad": "Left"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in temp",
+        "Value1": "Golden Anjou",
+        "Value2": "5"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10255
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, GrimCodex Ruffle",
+        "Tag": "This player",
+        "Text": "Is Not Member",
+        "Value1": "",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10253
+        },
+        "CompleteTry": 5,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Bocklin Ornament",
+        "Value2": "120"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "G.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "G.3"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "G.3"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "ebondungeon-1231",
+        "Cell": "r7",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Monster Blood",
+        "Value2": "1"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "G.4"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklincastle",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklincastle-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2577
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Valen's Knightly Armor",
+        "Qty": 1
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "H"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "bocklinsanctum",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "bocklinsanctum-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2578
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Alden's Liberation Armor",
+        "Qty": 1
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "I"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Gold Voucher 500k",
+        "Value2": "100"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Type": 1,
+        "Index": 8,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, GrimCodex Ruffle",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "alchemyacademy",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "alchemyacademy-1231",
+        "Cell": "r5",
+        "Pad": "Center",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2036
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Gold Voucher 500k",
+        "Qty": 10
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "J"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10441
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "thelimacity-1231",
+        "Cell": "r5",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Dwarven Gold",
+        "Value2": "30"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "atlasfalls-1231",
+        "Cell": "r3",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Atlas Gold",
+        "Value2": "75"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "balemorale-1231",
+        "Cell": "r4",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Skye Gold",
+        "Value2": "50"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "camlan-1231",
+        "Cell": "r9",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Camlan Gold",
+        "Value2": "120"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "J.2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "thelimacity-1231",
+        "Cell": "r15",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10441
+        },
+        "CompleteTry": 1,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "K"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "castle-1231",
+        "Cell": "Bedroom",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 2000
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdLoad, GrimCodex Ruffle",
+        "ShopId": 2631
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Item.CmdBuyFast, GrimCodex Ruffle",
+        "ItemName": "Alden's Mace",
+        "Qty": 1
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK 2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "L"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10442
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdDelay, GrimCodex Ruffle",
+        "Delay": 500
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "infernalarena-1231",
+        "Cell": "r16",
+        "Pad": "Top",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Endured Against the Defiler",
+        "Value2": "100"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "ebondungeon-1231",
+        "Cell": "r7",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Endured Against the Monster King",
+        "Value2": "90"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "sepulchurebattle-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Endured Against a Fallen Friend",
+        "Value2": "100"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "chaosboss-1231",
+        "Cell": "r2",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Endured Against Chaos",
+        "Value2": "113"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "naoisegrave-1231",
+        "Cell": "r10",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Endured Against the Great Dragon",
+        "Value2": "70"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10442
+        },
+        "CompleteTry": 1,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK 2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "M"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10440
+        },
+        "ghostAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is in inventory",
+        "Value1": "Trace of Chaos",
+        "Value2": "13"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Type": 1,
+        "Index": 6,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "ultradrakath-1231",
+        "Cell": "r1",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Trace of Chaos",
+        "Value2": "13"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "dreadhaven-1231",
+        "Cell": "r12",
+        "Pad": "Bot",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Whispers of Chaos",
+        "Value2": "40"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "transformation-1231",
+        "Cell": "r9",
+        "Pad": "Left",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdKill, GrimCodex Ruffle",
+        "Monster": "*",
+        "KillPriority": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, GrimCodex Ruffle",
+        "Tag": "Item",
+        "Text": "Is not in inventory",
+        "Value1": "Calcified Tear",
+        "Value2": "60"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdIndex, GrimCodex Ruffle",
+        "Index": 2,
+        "IndexString": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank2, GrimCodex Ruffle",
+        "Text": "[RGB]-"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, GrimCodex Ruffle",
+        "Quest": {
+          "$type": "Grimoire.Game.Data.Quest, GrimCodex Ruffle",
+          "QuestID": 10440
+        },
+        "CompleteTry": 1,
+        "ReAccept": false
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, GrimCodex Ruffle",
+        "Label": "ITEM CHECK 2"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdBlank3, GrimCodex Ruffle",
+        "Text": "...",
+        "Alpha": 1,
+        "R": 220,
+        "G": 220,
+        "B": 220
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, GrimCodex Ruffle",
+        "Name": "N"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, GrimCodex Ruffle",
+        "Map": "prison-1231",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1,
+        "MapSwf": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdStop, GrimCodex Ruffle"
+      }
+    ]
+  },
+  "Skills": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Game.Data.Skill, Grimoire]], mscorlib",
+    "$values": [
+      {
+        "$type": "Grimoire.Game.Data.Skill, GrimCodex Ruffle",
+        "Text": "Atramentous Shade",
+        "Index": "1"
+      },
+      {
+        "$type": "Grimoire.Game.Data.Skill, GrimCodex Ruffle",
+        "Text": "Wicked Purgatory",
+        "Index": "2"
+      },
+      {
+        "$type": "Grimoire.Game.Data.Skill, GrimCodex Ruffle",
+        "Text": "Depraved Empowerment",
+        "Index": "3"
+      },
+      {
+        "$type": "Grimoire.Game.Data.Skill, GrimCodex Ruffle",
+        "Text": "Anathema",
+        "Index": "4"
+      }
+    ]
+  },
+  "Quests": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Game.Data.Quest, Grimoire]], mscorlib",
+    "$values": []
+  },
+  "Author": "",
+  "Description": "",
+  "Boosts": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Game.Data.InventoryItem, Grimoire]], mscorlib",
+    "$values": []
+  },
+  "Drops": {
+    "$type": "System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib",
+    "$values": [
+      "Enthralling Gem Shard",
+      "Undead's Flag",
+      "Wraith's Scream",
+      "Necromancer's Coin",
+      "Bocklin Ornament",
+      "Twisted Arms",
+      "Wreath of Aster",
+      "Golden Anjou",
+      "Thronekeeper's Rune",
+      "Black Armorial Fleur",
+      "Victorious' Golden Scale",
+      "Monster Blood",
+      "Dwarven Gold",
+      "Atlas Gold",
+      "Skye Gold",
+      "Camlan Gold",
+      "Alteon's Reforged Armor",
+      "Royal Dragon Sword",
+      "Endured Against the Defiler",
+      "Endured Against the Monster King",
+      "Endured Against a Fallen Friend",
+      "Endured Against Chaos",
+      "Endured Against the Great Dragon",
+      "King Alteon's Crown",
+      "Trace of Chaos",
+      "Whispers of Chaos",
+      "Calcified Tear"
+    ]
+  },
+  "Server": {
+    "$type": "Grimoire.Game.Data.Server, GrimCodex Ruffle",
+    "sName": "Twilly",
+    "iPort": 5593,
+    "sIP": "sock7.aq.com"
+  },
+  "SkillDelay": 50,
+  "ExitCombatBeforeRest": true,
+  "EnablePickup": true,
+  "RelogDelay": 5000,
+  "BotDelay": 100,
+  "SkipDelayIndexIf": true,
+  "optionDelay": 500,
+  "WalkSpeed": 8,
+  "NotifyUponDrop": {
+    "$type": "System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib",
+    "$values": []
+  },
+  "RestMp": 60,
+  "RestHp": 60,
+  "RestartUponDeath": true,
+  "RestartOnAFK": true,
+  "Items": {
+    "$type": "System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib",
+    "$values": []
+  },
+  "FollowName": "Player name",
+  "AutoZone": ""
+}

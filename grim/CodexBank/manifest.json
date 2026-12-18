@@ -73,6 +73,12 @@
       "sha256": "596D223F84C0F0C23005DC9B8AC660E20E615055095E9AD733FC69AB9A68FB93"
     },
     {
+      "name": "Class/Kings Echo.gbot",
+      "credit": "Veixi Cantik",
+      "description": "King's Echo class farm bot (member & non-member, requires Maid).",
+      "sha256": "F37C64991DFB5F069F40AA43AC180626BEBD3809AE57A009B61ADD41BA8F531B"
+    },
+    {
       "name": "Class Combo/Arcana Invoker.gbot",
       "credit": "Froztt13",
       "description": "Arcana Invoker bot script.",
