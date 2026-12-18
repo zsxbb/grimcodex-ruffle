@@ -999,7 +999,10 @@ fn present_frame(
     // resize reconfigured the surface under this lock). Skip it; the next frame is laid out
     // for the new size. Drawn, its menu would fall outside the surface (a wgpu validation
     // error: "Scissor Rect ... is not contained in the render target", fatal).
-    if frame.screen_descriptor.size_in_pixels != [slot.config.width, slot.config.height] {
+    if slot.config.width == 0
+        || slot.config.height == 0
+        || frame.screen_descriptor.size_in_pixels != [slot.config.width, slot.config.height]
+    {
         if let Some(ref mut guard) = egui_renderer_guard {
             free_textures(guard, &mut frame);
         }
@@ -1058,8 +1061,22 @@ fn present_frame(
             return;
         }
         wgpu::CurrentSurfaceTexture::Validation => {
-            // Generic error, not much we can do.
-            panic!("wgpu: Acquiring a texture failed with a validation error");
+            // Reconfigure and skip the frame instead of panicking/aborting the whole process
+            // (can happen on Windows WS_CHILD / display changes / GPU resets).
+            tracing::warn!(
+                "Surface acquisition returned validation error ({}x{}), reconfiguring and skipping frame",
+                slot.config.width,
+                slot.config.height
+            );
+            let SurfaceSlot { surface, config, .. } = &mut *slot;
+            if config.width > 0 && config.height > 0 {
+                let _gate = ruffle_render_wgpu::render_thread::reconfiguring();
+                surface.configure(&descriptors.device, config);
+            }
+            if let Some(ref mut guard) = egui_renderer_guard {
+                free_textures(guard, &mut frame);
+            }
+            return;
         }
     };
 
