@@ -2882,7 +2882,7 @@ namespace Grimoire.UI
         {
             if (this.Text == title)
             {
-                this.Text = "Artix Game Launcher";
+                this.Text = "AQWorlds";
                 this.Icon = global::Properties.Resources.Artix;
                 this.nTray.Icon = global::Properties.Resources.Artix;
                 this.splitContainer1.Visible = false;

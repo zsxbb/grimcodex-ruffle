@@ -23,7 +23,6 @@ namespace Grimoire.Tools
         private static VoiceChatManager _instance;
         public static VoiceChatManager Instance => _instance ?? (_instance = new VoiceChatManager());
 
-        // WebSocket Relay configuration (Cloudflare WSS friendly - hides VPS IP)
         public static readonly string DefaultEncryptedServer = "MAEaV2xAEgoRNQoOEQxfHkFXLBsLQy4WSgwc";
         public string serverUrl = DecryptString(DefaultEncryptedServer);
         public bool useWebSocket = true;

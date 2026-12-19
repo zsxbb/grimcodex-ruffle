@@ -762,6 +762,32 @@ pub fn embedded_size_needs_sync(window: &winit::window::Window, parent_hwnd: u64
     }
 }
 
+/// Posts `WM_CLOSE` asynchronously to the top-level WinForms window hosting the embedded child
+/// so an in-process restart cleanly shuts down the old host window after spawning the new one.
+pub fn close_embedded_parent(parent_hwnd: u64) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+
+    const WM_CLOSE: u32 = 0x0010;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn PostMessageW(hWnd: HWND, Msg: u32, wParam: usize, lParam: isize) -> i32;
+    }
+
+    let parent = parent_hwnd as usize as HWND;
+    if parent.is_null() {
+        return;
+    }
+    // SAFETY: `parent` is the WinForms host HWND passed at startup; WM_CLOSE runs asynchronously
+    // on the host UI thread and triggers normal FormClosing shutdown.
+    unsafe {
+        let root = GetAncestor(parent, GA_ROOT);
+        let target = if !root.is_null() { root } else { parent };
+        let _ = PostMessageW(target, WM_CLOSE, 0, 0);
+    }
+}
+
 /// Gives Win32 keyboard focus to the embedded child HWND so typing works inside the host WinForms
 /// window. Called on mouse press inside the embedded view.
 pub fn focus_embedded(window: &winit::window::Window) {

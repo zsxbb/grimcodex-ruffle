@@ -230,6 +230,8 @@ namespace Grimoire.UI
 			File.WriteAllText(configPath, JsonConvert.SerializeObject(InstalledHotkeys));
 		}
 
+		private const int LauncherSkinActionIndex = 10;
+
 		public void LoadHotkeys()
 		{
 			_processId = Process.GetCurrentProcess().Id;
@@ -246,6 +248,19 @@ namespace Grimoire.UI
 						installedHotkey.Install();
 					}
 				}
+			}
+			else
+			{
+				EnsureHookSubscribed();
+				Hotkey defaultHotkey = new Hotkey
+				{
+					ActionIndex = LauncherSkinActionIndex,
+					Key = Keys.F1,
+					Text = $"{Keys.F1}: {cbActions.Items[LauncherSkinActionIndex]}"
+				};
+				defaultHotkey.Install();
+				InstalledHotkeys.Add(defaultHotkey);
+				lstKeys.Items.Add(defaultHotkey);
 			}
 		}
 

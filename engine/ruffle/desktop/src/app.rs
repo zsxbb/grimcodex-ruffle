@@ -117,6 +117,9 @@ struct MainWindow {
     /// Since when `draw_divisor` would have gone up / down (it changes only if that lasts).
     divisor_up_since: Option<Instant>,
     divisor_down_since: Option<Instant>,
+    /// Anti-ping-pong backoff when dropping out of interpolation repeatedly on 60 Hz GPUs.
+    divisor_backoff: Duration,
+    divisor_recovered_at: Option<Instant>,
     /// The monitor's refresh interval, and when it was last looked up.
     refresh_interval: Duration,
     refresh_checked: Option<Instant>,
@@ -1486,6 +1489,8 @@ impl MainWindow {
                     self.draw_divisor = 1;
                     self.divisor_up_since = None;
                     self.divisor_down_since = None;
+                    self.divisor_backoff = Duration::ZERO;
+                    self.divisor_recovered_at = None;
                     self.pipeline_limit = None;
                     self.saturated_since = None;
                 }
@@ -1650,6 +1655,8 @@ impl MainWindow {
         self.repeats_since_picture = 0;
         self.divisor_up_since = None;
         self.divisor_down_since = None;
+        self.divisor_backoff = Duration::ZERO;
+        self.divisor_recovered_at = None;
         self.pipeline_limit = None;
         self.limit_trial = None;
         self.limit_quiet = Duration::ZERO;
@@ -2082,9 +2089,9 @@ impl MainWindow {
             }
             now.duration_since(*since.get_or_insert(now)).as_secs_f64() >= secs
         };
-        // Use gentler hysteresis (1.12x) when recovering out of once_per_frame so 60 Hz laptops
-        // don't stay permanently trapped at 24 FPS after a temporary loading/translation spike.
-        let recovery_margin = if once_per_frame { 1.12 } else { 1.3 };
+        // Require a consistent 1.3x headroom even when recovering out of once_per_frame so
+        // 60 Hz integrated GPUs don't bounce 60 -> 24 -> 60 -> 24 every few seconds.
+        let recovery_margin = 1.3;
         let affordable = divisor_for(
             self.draw_cost_ms * recovery_margin,
             effective_between_ms * recovery_margin,
@@ -2092,6 +2099,13 @@ impl MainWindow {
             pipeline,
         );
         let big_step = once_per_frame || affordable * 2 <= self.draw_divisor;
+        let down_wait_secs = if once_per_frame {
+            self.divisor_backoff.max(Duration::from_secs(4)).as_secs_f64()
+        } else if big_step {
+            1.0
+        } else {
+            3.0
+        };
         // With the render thread: the pictures follow each other slower than aimed for, and
         // this thread spends much of the time between them waiting for the render thread
         // (see `PipelineLimit`). Much of it: 50-70 % where the later stages were the limit
@@ -2227,18 +2241,29 @@ impl MainWindow {
                 self.divisor_up_since = None;
                 self.divisor_down_since = None;
             }
-        } else if lasted(&mut self.divisor_up_since, needed > self.draw_divisor, 0.5) {
+        } else if lasted(&mut self.divisor_up_since, needed > self.draw_divisor, 1.2) {
+            if self
+                .divisor_recovered_at
+                .is_some_and(|at| now.duration_since(at) < Duration::from_secs(20))
+            {
+                self.divisor_backoff = (self.divisor_backoff * 2)
+                    .clamp(Duration::from_secs(8), Duration::from_secs(30));
+            } else {
+                self.divisor_backoff = Duration::from_secs(4);
+            }
+            self.divisor_recovered_at = None;
             self.draw_divisor = needed;
             self.divisor_up_since = None;
             self.divisor_down_since = None;
         } else if lasted(
             &mut self.divisor_down_since,
             affordable < self.draw_divisor,
-            if big_step { 1.0 } else { 3.0 },
+            down_wait_secs,
         ) {
             // (`fitting` is `needed` unless a limit found behind the render thread is
             // believed; it is never above `affordable`.)
             self.draw_divisor = fitting;
+            self.divisor_recovered_at = Some(now);
             self.divisor_up_since = None;
             self.divisor_down_since = None;
         }
@@ -2946,6 +2971,8 @@ impl ApplicationHandler<RuffleEvent> for App {
                 uncapped_interval: None,
                 divisor_up_since: None,
                 divisor_down_since: None,
+                divisor_backoff: Duration::ZERO,
+                divisor_recovered_at: None,
                 refresh_interval: Duration::from_secs_f64(1.0 / 60.0),
                 refresh_checked: None,
                 grim_ipc,
@@ -3323,6 +3350,10 @@ impl ApplicationHandler<RuffleEvent> for App {
         let shapes = ruffle_core::shutdown_deferred_shapes();
         let segments = ruffle_render_wgpu::segments::clear();
         crate::grimcodex::release_video_memory_adapter();
+        let parent_hwnd = self
+            .main_window
+            .as_ref()
+            .and_then(|mw| mw.preferences.cli.parent_hwnd);
         // `MainWindow` needs a tokio context to properly drop.
         // Drop any pop-out child windows first so their surfaces release before the shared device.
         {
@@ -3357,6 +3388,10 @@ impl ApplicationHandler<RuffleEvent> for App {
         tracing::info!("closing: done after {} ms", started.elapsed().as_millis());
         if crate::grimcodex::should_start_again() {
             crate::grimcodex::start_again_now();
+            #[cfg(windows)]
+            if let Some(parent) = parent_hwnd {
+                crate::windows::close_embedded_parent(parent);
+            }
         }
     }
 }

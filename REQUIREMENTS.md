@@ -39,7 +39,7 @@ The system consists of six primary components:
 - **FR-CLI-01 (HiDPI Awareness):** The application shall enable `PerMonitorV2` DPI awareness at startup (`Program.cs` & `GrimCodex Ruffle.exe.config`) so both WinForms controls and the embedded Ruffle surface render crisply on high-DPI and multi-monitor displays.
 - **FR-CLI-02 (Initial Geometry & Embedded Host):** The main window (`Root`) shall initialize at AQW's `960:550` aspect ratio (clamped to `72% × 74%` of screen work area), paint the dark shell before bootstrapping the engine (`InitFlashMovie`), and host the engine's `WS_CHILD` HWND inside `gameContainer`.
 - **FR-CLI-03 (System Tray & Minimize State):** The client shall provide a system tray icon (`nTray`) to hide/restore the main window and open tool forms, forwarding minimized/hidden state to the engine (`grim_engine_set_minimized`) so GPU rendering pauses cleanly (`~0%` GPU).
-- **FR-CLI-04 (Launcher Skin Masquerade):** The client shall support toggling window title/icon masquerading as *"Artix Game Launcher"* while hiding the top menu bar (`ToggleLauncherSkin`).
+- **FR-CLI-04 (Launcher Skin Masquerade):** The client shall support toggling window title/icon masquerading as *"AQWorlds"* while hiding the top menu bar (`ToggleLauncherSkin`).
 - **FR-CLI-05 (Graceful Shutdown):** On exit, the client shall stop `MaidCodexForm` workers, disconnect `VoiceChatManager`, deactivate `SuperLagKillerOverlay`, call `grim_engine_shutdown`, unhook `KeyboardHook`, persist `MapItemLog.txt`, unload plugins, and stop `Proxy`.
 
 ### 2.2 Menu Navigation & Quick Toolbar

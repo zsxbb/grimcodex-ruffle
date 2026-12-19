@@ -73,14 +73,9 @@ impl Prompt {
 
     pub fn interpolation_restart() -> Self {
         Self {
-            title: "Restart Engine for full speed?".to_string(),
-            body: "Frame interpolation is on. In crowded rooms it gets much smoother after a \
-                   restart: GrimCodex Ruffle then does its drawing on a second processor thread."
-                .to_string(),
-            hint: Some(
-                "It works without a restart too, only slower. Restarting means logging in \
-                 again.",
-            ),
+            title: "Want full speed? Restart the Engine".to_string(),
+            body: "With frame interpolation active, restarting moves GrimCodex Ruffle's rendering to a second processor thread making crowded rooms much smoother. It still runs fine without a restart, just a bit slower, and restarting will log you out".to_string(),
+            hint: None,
             buttons: vec![("Restart", Some(Action::Restart)), ("Later", None)],
             links: Vec::new(),
             asked: false,

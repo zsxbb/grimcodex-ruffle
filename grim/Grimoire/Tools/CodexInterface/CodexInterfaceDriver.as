@@ -236,7 +236,7 @@ package {
 
         // --- Boss Combat Notification System (Tapered Ribbon Banners replacing plain mcUpdates yellow text) ---
         private static const BOSS_NOTIF_LAYER_NAME:String = "__grimCodexBossNotifLayer";
-        private static const BOSS_NOTIF_W:Number = 390;
+        private static const BOSS_NOTIF_W:Number = 415;
         private static const BOSS_NOTIF_MTX:Matrix = new Matrix();
         private var _bossHookedSfc:Object = null;
         private var _bossHookedUpdates:DisplayObjectContainer = null;
@@ -10068,22 +10068,26 @@ package {
 
             var layer:Sprite = null;
             var gen:int = ++_hpSeenGen;
+            var myAvSeen:Boolean = false;
+            var pollMask:int = (_hpOverlayList.length > 10) ? 3 : 1;
 
             if (avatarsObj != null) {
                 for (var key:String in avatarsObj) {
                     var av:Object = avatarsObj[key];
                     if (av != null) {
+                        var isMine:Boolean = (av == myAv);
+                        if (isMine) myAvSeen = true;
                         if (layer == null) layer = ensureHpLayerOnce(world, charsCont, layerParent);
                         if (layer != null) {
-                            syncAvatarHpOverlay(av, av == myAv, uoTree, gen, charsCont, layerParent, layer);
+                            syncAvatarHpOverlay(av, isMine, uoTree, gen, pollMask, charsCont, layerParent, layer);
                         }
                     }
                 }
             }
-            if (myAv != null) {
+            if (myAv != null && !myAvSeen) {
                 if (layer == null) layer = ensureHpLayerOnce(world, charsCont, layerParent);
                 if (layer != null) {
-                    syncAvatarHpOverlay(myAv, true, uoTree, gen, charsCont, layerParent, layer);
+                    syncAvatarHpOverlay(myAv, true, uoTree, gen, pollMask, charsCont, layerParent, layer);
                 }
             }
 
@@ -10104,7 +10108,7 @@ package {
             }
         }
 
-        private function syncAvatarHpOverlay(av:Object, isMyAv:Boolean, uoTree:Object, gen:int, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer, layer:Sprite):void {
+        private function syncAvatarHpOverlay(av:Object, isMyAv:Boolean, uoTree:Object, gen:int, pollMask:int, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer, layer:Sprite):void {
             var pMC:DisplayObjectContainer = null;
             try { pMC = av.pMC as DisplayObjectContainer; } catch (e0:*) {}
             if (pMC == null || !pMC.visible || pMC.stage == null) return;
@@ -10141,12 +10145,13 @@ package {
                     box: box,
                     barShape: barShape,
                     seenGen: gen,
-                    phase: (++_hpPhaseSeq) & 1,
+                    phase: (++_hpPhaseSeq) & 3,
                     lcUname: null,
                     barLocalY: NaN,
                     lastNativeHpY: NaN,
                     lastCharScale: NaN,
-                    lastBarSig: "",
+                    lastFillW: -1,
+                    lastFillTier: -1,
                     lastX: NaN,
                     lastY: NaN,
                     lastSx: NaN,
@@ -10252,8 +10257,8 @@ package {
                 box.y = targetY;
             }
 
-            // Stagger non-local avatar HP value/color polling every 2nd frame while keeping position 100% locked
-            if (!isMyAv && entry.lastBarSig != "" && ((_frameCounter + int(entry.phase)) & 1) != 0) {
+            // Stagger non-local avatar HP value/color polling (2 frames normal, 4 frames crowded) while keeping position 100% locked
+            if (!isMyAv && int(entry.lastFillW) >= 0 && ((_frameCounter + int(entry.phase)) & pollMask) != 0) {
                 return;
             }
 
@@ -10328,18 +10333,22 @@ package {
             var fillW:int = Math.round(OVERHEAD_HP_W * ratio);
             if (ratio > 0 && fillW < 2) fillW = 2;
 
+            var fillTier:int = 0;
             var fillColor:uint = 0x00FF66;
             if (ratio < 0.15) {
+                fillTier = 3;
                 fillColor = 0xFF1A2A;
             } else if (ratio < 0.40) {
+                fillTier = 2;
                 fillColor = 0xFF6B00;
             } else if (ratio < 0.75) {
+                fillTier = 1;
                 fillColor = 0xFFE600;
             }
 
-            var barSig:String = fillW + "|" + fillColor;
-            if (entry.lastBarSig != barSig) {
-                entry.lastBarSig = barSig;
+            if (int(entry.lastFillW) != fillW || int(entry.lastFillTier) != fillTier) {
+                entry.lastFillW = fillW;
+                entry.lastFillTier = fillTier;
                 drawOverheadHpBar(barShape.graphics, fillW, fillColor);
             }
         }
@@ -10351,18 +10360,17 @@ package {
             var x0:Number = -w * 0.5;
             var y0:Number = -h * 0.5;
 
-            // Crisp 0.5px dark border & empty track
-            g.lineStyle(0.5, 0x090C12, 1.0, false);
+            // Crisp flat border & track using drawRect (zero rounded-corner curves)
+            g.beginFill(0x090C12, 1.0);
+            g.drawRect(x0 - 1.0, y0 - 1.0, w + 2.0, h + 2.0);
             g.beginFill(0x181C24, 0.90);
-            g.drawRoundRect(x0 - 0.5, y0 - 0.5, w + 1.0, h + 1.0, 2, 2);
-            g.endFill();
+            g.drawRect(x0, y0, w, h);
 
             if (fillW > 0) {
-                g.lineStyle(0, 0, 0);
                 g.beginFill(fillColor, 1.0);
-                g.drawRoundRect(x0, y0, fillW, h, 1.5, 1.5);
-                g.endFill();
+                g.drawRect(x0, y0, fillW, h);
             }
+            g.endFill();
         }
 
         private function cleanupAllHpOverlays():void {
@@ -10621,9 +10629,9 @@ package {
             msgShadowTf.selectable = false;
             msgShadowTf.wordWrap = true;
             msgShadowTf.multiline = true;
-            msgShadowTf.width = 276;
+            msgShadowTf.width = 294;
             msgShadowTf.autoSize = "center";
-            msgShadowTf.defaultTextFormat = new TextFormat("Arial", 11, 0x000000, true, false, false, null, null, TextFormatAlign.CENTER);
+            msgShadowTf.defaultTextFormat = new TextFormat("Arial", 12, 0x000000, true, false, false, null, null, TextFormatAlign.CENTER);
             msgShadowTf.alpha = 0.85;
             msgShadowTf.text = msg;
             wrap.addChild(msgShadowTf);
@@ -10633,9 +10641,9 @@ package {
             msgTf.selectable = false;
             msgTf.wordWrap = true;
             msgTf.multiline = true;
-            msgTf.width = 276;
+            msgTf.width = 294;
             msgTf.autoSize = "center";
-            var msgFmt:TextFormat = new TextFormat("Arial", 11, uint(st.text), true, false, false, null, null, TextFormatAlign.CENTER);
+            var msgFmt:TextFormat = new TextFormat("Arial", 12, uint(st.text), true, false, false, null, null, TextFormatAlign.CENTER);
             msgTf.defaultTextFormat = msgFmt;
             msgTf.text = msg;
             wrap.addChild(msgTf);
@@ -10643,8 +10651,8 @@ package {
             var timerShadowTf:TextField = new TextField();
             timerShadowTf.mouseEnabled = false;
             timerShadowTf.selectable = false;
-            timerShadowTf.width = 40;
-            timerShadowTf.height = 16;
+            timerShadowTf.width = 42;
+            timerShadowTf.height = 17;
             timerShadowTf.defaultTextFormat = new TextFormat("Arial", 10, 0x000000, true, false, false, null, null, TextFormatAlign.RIGHT);
             timerShadowTf.alpha = 0.85;
             wrap.addChild(timerShadowTf);
@@ -10652,26 +10660,26 @@ package {
             var timerTf:TextField = new TextField();
             timerTf.mouseEnabled = false;
             timerTf.selectable = false;
-            timerTf.width = 40;
-            timerTf.height = 16;
+            timerTf.width = 42;
+            timerTf.height = 17;
             var tFmt:TextFormat = new TextFormat("Arial", 10, uint(st.line), true, false, false, null, null, TextFormatAlign.RIGHT);
             timerTf.defaultTextFormat = tFmt;
             wrap.addChild(timerTf);
 
-            var textH:Number = Math.max(15, Math.ceil(msgTf.textHeight));
-            var h:Number = Math.max(21, textH + 6);
+            var textH:Number = Math.max(16, Math.ceil(msgTf.textHeight));
+            var h:Number = Math.max(23, textH + 7);
             var w:Number = BOSS_NOTIF_W;
 
             msgTf.x = -Math.round(msgTf.width * 0.5);
             msgTf.y = Math.round((h - textH) * 0.5) - 1;
             msgShadowTf.x = msgTf.x + 1;
             msgShadowTf.y = msgTf.y + 1;
-            timerTf.x = Math.round(w * 0.5 - 74);
-            timerTf.y = Math.round((h - 15) * 0.5);
+            timerTf.x = Math.round(w * 0.5 - 78);
+            timerTf.y = Math.round((h - 16) * 0.5);
             timerShadowTf.x = timerTf.x + 1;
             timerShadowTf.y = timerTf.y + 1;
-            emblemShape.scaleX = 0.85;
-            emblemShape.scaleY = 0.85;
+            emblemShape.scaleX = 0.90;
+            emblemShape.scaleY = 0.90;
             emblemShape.x = 0;
             emblemShape.y = 0;
 
