@@ -1,0 +1,10 @@
+target/
+bin/
+obj/
+node_modules/
+.venv/
+.git/
+dist/
+*.json
+*.lock
+*.log
