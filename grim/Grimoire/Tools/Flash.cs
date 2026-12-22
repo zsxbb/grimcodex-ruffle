@@ -401,10 +401,27 @@ namespace Grimoire.Tools
             if (array == null || array.Length == 0)
                 return;
 
-            try { ServersLoaded?.Invoke(array); } catch { }
+            Server[] snapshot = (Server[])array.Clone();
+            Root root = Root.Instance;
+            if (root != null && root.IsHandleCreated && !root.IsDisposed)
+            {
+                try
+                {
+                    root.BeginInvoke(new Action(() =>
+                    {
+                        if (root.IsDisposed)
+                            return;
 
-            try { BotManager.Instance.OnServersLoaded(array); } catch { }
-            try { PacketInterceptor.Instance.OnServersLoaded(array); } catch { }
+                        try { ServersLoaded?.Invoke(snapshot); } catch { }
+                        try { BotManager.Instance.OnServersLoaded(snapshot); } catch { }
+                        try { PacketInterceptor.Instance.OnServersLoaded(snapshot); } catch { }
+                    }));
+                    return;
+                }
+                catch { }
+            }
+
+            try { ServersLoaded?.Invoke(snapshot); } catch { }
         }
 
         public static object FromFlashXml(XElement el)

@@ -668,8 +668,8 @@ namespace Grimoire.UI
                     if (!isTargetPotion && totalBrews >= targetVal)
                         break;
 
-                    // Cooldown 2 seconds before next mix if more remain
-                    for (int cd = 2; cd > 0; cd--)
+                    // Cooldown 4 seconds before next mix if more remain
+                    for (int cd = 4; cd > 0; cd--)
                     {
                         if (token.IsCancellationRequested) break;
                         int remainingCd = cd;

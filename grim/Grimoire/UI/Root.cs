@@ -2668,6 +2668,8 @@ namespace Grimoire.UI
                                                 break;
 
                                             int remaining = unchecked(waitUntil - Environment.TickCount);
+                                            if (remaining <= 0)
+                                                break;
                                             await Task.Delay(remaining > 250 ? 250 : remaining, ct).ConfigureAwait(false);
                                         }
                                         if (!Player.IsAlive ||

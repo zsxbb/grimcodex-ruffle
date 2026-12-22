@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.4.7\nNew:\n1. Default F1 hotkey for Change Launcher Skin when no hotkeys.json exists\n2. Updated Launcher Skin masquerade title to AQWorlds with custom icon\nPatch:\n1. Fixed frame interpolation 60 <-> 24 FPS ping-pong on 60 Hz GPUs with 1.2s step-down delay, 1.3x recovery margin, and adaptive backoff\n2. Fixed in-process Restart leaving the old WinForms window open by posting WM_CLOSE to the host root window after spawning the new process\n3. Updated Smooth Motion restart prompt wording\n4. Simplified overhead Health Bar rendering to flat drawRect on a single Shape (no rounded corners, no ColorTransform, integer caching, deduplicated local avatar, adaptive crowd polling)\n5. Slightly enlarged Boss Notification banners (415 px width, font 12) for better readability",
+  "changelog": "GrimCodex Ruffle v1.4.8\nPatch:\n1. Fixed ArgumentOutOfRangeException crash in Auto-Attack skill cooldown Task.Delay when TickCount advances past waitUntil\n2. Increased Alchemist cooldown before starting a new mix packet from 2s to 4s\n3. Fixed initial login Not Responding freeze by marshaling Flash.NotifyServersLoaded asynchronously to the UI thread instead of running on the Rust engine thread, and prevented duplicate server entries in changeServerList\n4. Fixed Maid Codex window failing to reopen after being closed from the Windows taskbar (handle CloseReason.TaskManagerClosing, guard Instance/IsAnyWorkerRunning against IsDisposed, and sync tabs on re-show)",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",

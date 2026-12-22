@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -52,8 +52,11 @@ namespace Grimoire.UI
             {
                 cbServers.Items.AddRange(servers);
                 cbServers.SelectedIndex = 0;
-                Root.Instance.changeServerList.Items.AddRange(servers);
-                Root.Instance.changeServerList.SelectedIndex = 0;
+                if (Root.Instance?.changeServerList != null && Root.Instance.changeServerList.Items.Count <= 1)
+                {
+                    Root.Instance.changeServerList.Items.AddRange(servers);
+                    Root.Instance.changeServerList.SelectedIndex = 0;
+                }
             }
         }
 

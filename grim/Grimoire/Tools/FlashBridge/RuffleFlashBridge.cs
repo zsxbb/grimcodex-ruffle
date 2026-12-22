@@ -643,14 +643,10 @@ namespace Grimoire.Tools.FlashBridge
                             ? new JArray()
                             : JArray.Parse(item.ArgsJson);
                         object[] args = BuildExternalCallArgs(rawArgs);
-                        // Only server-list population touches WinForms controls without InvokeRequired.
-                        // High-frequency gameplay calls (packetFromServer, packetFromClient, pext, etc.)
-                        // must stay on this worker thread so they never flood the WinForms UI message queue
-                        // or stall the top bar / window buttons behind FFI calls during long sessions.
-                        bool needsUiThread =
-                            string.Equals(item.Name, "getServers", StringComparison.Ordinal) ||
-                            string.Equals(item.Name, "getServers2", StringComparison.Ordinal);
-                        InvokeExternalCallHandler(item.Name, args, marshalToUi: needsUiThread);
+                        // NotifyServersLoaded marshals server-list UI updates onto the UI thread via
+                        // BeginInvoke, so keep JSON parsing and high-frequency external calls on this
+                        // worker thread to avoid blocking the WinForms message loop.
+                        InvokeExternalCallHandler(item.Name, args, marshalToUi: false);
                     }
                     catch (Exception ex)
                     {

@@ -17,7 +17,7 @@ namespace Grimoire.UI.Maid
     public class MaidCodexForm : GrimDarkForm
     {
         private static MaidCodexForm _instance;
-        public static MaidCodexForm Instance => _instance ?? (_instance = new MaidCodexForm());
+        public static MaidCodexForm Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new MaidCodexForm()) : _instance;
 
         private readonly List<MaidCodexAccountPane> _panes = new List<MaidCodexAccountPane>();
 
@@ -35,7 +35,7 @@ namespace Grimoire.UI.Maid
             {
                 try
                 {
-                    return _instance != null && _instance._panes.Any(p => p.IsRunning);
+                    return _instance != null && !_instance.IsDisposed && _instance._panes.Any(p => p.IsRunning);
                 }
                 catch
                 {
@@ -147,6 +147,8 @@ namespace Grimoire.UI.Maid
             base.OnVisibleChanged(e);
             if (this.Visible)
             {
+                if (_tabAccounts != null && !_tabAccounts.IsDisposed)
+                    _tabAccounts.SyncTabPages();
                 foreach (var pane in _panes)
                 {
                     pane.RefreshDetectedServer();
@@ -156,7 +158,9 @@ namespace Grimoire.UI.Maid
 
         private void MaidCodexForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            // Closing from the Windows taskbar thumbnail sends WM_CLOSE directly, which
+            // WinForms reports as CloseReason.TaskManagerClosing rather than UserClosing.
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
             {
                 SaveAccounts();
                 e.Cancel = true;
