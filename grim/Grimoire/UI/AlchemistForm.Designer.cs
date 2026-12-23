@@ -39,8 +39,10 @@ namespace Grimoire.UI
             this.chkStopIfOut = new DarkUI.Controls.DarkCheckBox();
             this.btnStartStop = new DarkUI.Controls.DarkButton();
             this.progressBar = new System.Windows.Forms.ProgressBar();
+            this.pnlStatus = new System.Windows.Forms.Panel();
             this.lblStatus = new DarkUI.Controls.DarkLabel();
             this.pnlMaterials.SuspendLayout();
+            this.pnlStatus.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numTarget)).BeginInit();
             this.SuspendLayout();
             // 
@@ -290,14 +292,27 @@ namespace Grimoire.UI
             this.progressBar.Style = System.Windows.Forms.ProgressBarStyle.Continuous;
             this.progressBar.TabIndex = 13;
             // 
+            // pnlStatus
+            // 
+            this.pnlStatus.AutoScroll = true;
+            this.pnlStatus.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(30)))), ((int)(((byte)(30)))), ((int)(((byte)(36)))));
+            this.pnlStatus.Controls.Add(this.lblStatus);
+            this.pnlStatus.Location = new System.Drawing.Point(12, 366);
+            this.pnlStatus.Name = "pnlStatus";
+            this.pnlStatus.Size = new System.Drawing.Size(320, 72);
+            this.pnlStatus.TabIndex = 14;
+            this.pnlStatus.SizeChanged += new System.EventHandler(this.pnlStatus_SizeChanged);
+            // 
             // lblStatus
             // 
+            this.lblStatus.AutoSize = true;
             this.lblStatus.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(220)))), ((int)(((byte)(220)))), ((int)(((byte)(220)))));
-            this.lblStatus.Location = new System.Drawing.Point(12, 366);
+            this.lblStatus.Location = new System.Drawing.Point(0, 0);
             this.lblStatus.Name = "lblStatus";
-            this.lblStatus.Size = new System.Drawing.Size(320, 72);
-            this.lblStatus.TabIndex = 14;
+            this.lblStatus.Size = new System.Drawing.Size(60, 13);
+            this.lblStatus.TabIndex = 0;
             this.lblStatus.Text = "Status: Idle";
+            this.lblStatus.Click += new System.EventHandler(this.lblStatus_Click);
             // 
             // AlchemistForm
             // 
@@ -305,7 +320,7 @@ namespace Grimoire.UI
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(30)))), ((int)(((byte)(30)))), ((int)(((byte)(36)))));
             this.ClientSize = new System.Drawing.Size(344, 446);
-            this.Controls.Add(this.lblStatus);
+            this.Controls.Add(this.pnlStatus);
             this.Controls.Add(this.progressBar);
             this.Controls.Add(this.btnStartStop);
             this.Controls.Add(this.chkStopIfOut);
@@ -335,6 +350,8 @@ namespace Grimoire.UI
             this.Load += new System.EventHandler(this.AlchemistForm_Load);
             this.pnlMaterials.ResumeLayout(false);
             this.pnlMaterials.PerformLayout();
+            this.pnlStatus.ResumeLayout(false);
+            this.pnlStatus.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numTarget)).EndInit();
             this.ResumeLayout(false);
             this.PerformLayout();
@@ -365,6 +382,7 @@ namespace Grimoire.UI
         private DarkUI.Controls.DarkCheckBox chkStopIfOut;
         private DarkUI.Controls.DarkButton btnStartStop;
         private System.Windows.Forms.ProgressBar progressBar;
+        private System.Windows.Forms.Panel pnlStatus;
         private DarkUI.Controls.DarkLabel lblStatus;
     }
 }

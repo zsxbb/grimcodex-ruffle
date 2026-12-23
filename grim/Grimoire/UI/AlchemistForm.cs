@@ -31,7 +31,27 @@ namespace Grimoire.UI
         private void AlchemistForm_Load(object sender, EventArgs e)
         {
             ApplyBoxDefaultDarkTheme();
+            UpdateStatusLabelMaxWidth();
             InitRecipeList();
+        }
+
+        private void pnlStatus_SizeChanged(object sender, EventArgs e)
+        {
+            UpdateStatusLabelMaxWidth();
+        }
+
+        private void lblStatus_Click(object sender, EventArgs e)
+        {
+            pnlStatus?.Focus();
+        }
+
+        private void UpdateStatusLabelMaxWidth()
+        {
+            if (pnlStatus == null || lblStatus == null || pnlStatus.IsDisposed || lblStatus.IsDisposed)
+                return;
+            int maxWidth = Math.Max(80, pnlStatus.ClientSize.Width - 4);
+            if (lblStatus.MaximumSize.Width != maxWidth)
+                lblStatus.MaximumSize = new Size(maxWidth, 0);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -46,7 +66,7 @@ namespace Grimoire.UI
 
         private void AlchemistForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
             {
                 StopBrewing();
                 e.Cancel = true;
@@ -101,6 +121,7 @@ namespace Grimoire.UI
         private void ApplyBoxDefaultDarkTheme()
         {
             pnlMaterials.BackColor = Color.FromArgb(30, 30, 36);
+            pnlStatus.BackColor = UISkinManager.BaseColor;
             lblBoxHeader.ForeColor = Color.White;
             lblCatalystTitle.ForeColor = Color.White;
             lblReagent1Title.ForeColor = Color.White;
@@ -456,6 +477,7 @@ namespace Grimoire.UI
 
             _cts = new CancellationTokenSource();
             CancellationToken token = _cts.Token;
+            pnlStatus.AutoScrollPosition = new Point(0, 0);
 
             Task.Run(() => RunBrewLoop(recipe, targetCount, isTargetPotion, token));
         }
@@ -542,8 +564,8 @@ namespace Grimoire.UI
 
                     await Proxy.Instance.SendToServer(recipe.GetPacketStart());
 
-                    // Wait 18 seconds with live countdown
-                    for (int sec = 18; sec > 0; sec--)
+                    // Wait 19 seconds with live countdown
+                    for (int sec = 19; sec > 0; sec--)
                     {
                         if (token.IsCancellationRequested) break;
                         int remainingSec = sec;
@@ -668,8 +690,8 @@ namespace Grimoire.UI
                     if (!isTargetPotion && totalBrews >= targetVal)
                         break;
 
-                    // Cooldown 4 seconds before next mix if more remain
-                    for (int cd = 4; cd > 0; cd--)
+                    // Cooldown 3 seconds before next mix if more remain
+                    for (int cd = 3; cd > 0; cd--)
                     {
                         if (token.IsCancellationRequested) break;
                         int remainingCd = cd;
@@ -713,6 +735,8 @@ namespace Grimoire.UI
                     UpdateMaterialStatus();
 
                     lblStatus.Text = BuildDoneSummary(stopReason, sessionGained, totalBrews);
+                    UpdateStatusLabelMaxWidth();
+                    pnlStatus.AutoScrollPosition = new Point(0, 0);
                 });
             }
         }

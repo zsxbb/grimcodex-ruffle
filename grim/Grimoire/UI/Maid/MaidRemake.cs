@@ -106,7 +106,7 @@ namespace Grimoire.UI.Maid
 
         private void Main_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
             {
                 e.Cancel = true;
                 Hide();
@@ -1355,14 +1355,16 @@ namespace Grimoire.UI.Maid
 
         private void lblLockedMapSetting_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            if (LockedMapForm.Instance.Visible || LockedMapForm.Instance.WindowState == FormWindowState.Minimized)
+            if (LockedMapForm.Instance.Visible && LockedMapForm.Instance.WindowState != FormWindowState.Minimized)
             {
-                LockedMapForm.Instance.WindowState = FormWindowState.Normal;
                 LockedMapForm.Instance.Hide();
             }
-            else if (!LockedMapForm.Instance.Visible)
+            else
             {
                 LockedMapForm.Instance.Show(this);
+                if (LockedMapForm.Instance.WindowState == FormWindowState.Minimized)
+                    LockedMapForm.Instance.WindowState = FormWindowState.Normal;
+                LockedMapForm.Instance.Activate();
             }
         }
         #region configSave_Load
@@ -1554,14 +1556,16 @@ namespace Grimoire.UI.Maid
 
         private void lblWhitelistMap_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            if (WhitelistMapForm.Instance.Visible || WhitelistMapForm.Instance.WindowState == FormWindowState.Minimized)
+            if (WhitelistMapForm.Instance.Visible && WhitelistMapForm.Instance.WindowState != FormWindowState.Minimized)
             {
-                WhitelistMapForm.Instance.WindowState = FormWindowState.Normal;
                 WhitelistMapForm.Instance.Hide();
             }
-            else if (!WhitelistMapForm.Instance.Visible)
+            else
             {
                 WhitelistMapForm.Instance.Show(this);
+                if (WhitelistMapForm.Instance.WindowState == FormWindowState.Minimized)
+                    WhitelistMapForm.Instance.WindowState = FormWindowState.Normal;
+                WhitelistMapForm.Instance.Activate();
             }
         }
 

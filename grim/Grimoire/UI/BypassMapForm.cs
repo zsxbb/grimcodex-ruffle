@@ -23,7 +23,7 @@ namespace Grimoire.UI
 
         private void BypassMapForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
             {
                 e.Cancel = true;
                 Hide();

@@ -286,10 +286,11 @@ package {
         private var _lastSavedMapFile:String = "";
 
         // --- Enhanced /who Area User List (OFrameMC userListA: Live HP + Tonic/Elixir Icons & Hover Tooltip) ---
-        private static const WHO_EXTRA_W:int = 114;
-        private static const WHO_HP_COL_X:int = 290;
+        private static const WHO_LEFT_TRIM:int = 22;
+        private static const WHO_EXTRA_W:int = 94;
+        private static const WHO_HP_COL_X:int = 268;
         private static const WHO_HP_COL_W:int = 44;
-        private static const WHO_POT_COL_X:int = 344;
+        private static const WHO_POT_COL_X:int = 318;
         private static const WHO_ICON_W:int = 17;
         private static const WHO_ICON_H:int = 16;
         private static const WHO_ICON_PITCH:int = 19;
@@ -319,6 +320,34 @@ package {
         private var _whoLastRosterSig:String = "";
         private var _whoDirty:Boolean = false;
         private var _whoInUpdate:Boolean = false;
+
+        // --- Adaptive Party-Style Area Stats HUD (toggled by "Codex Stats" in /who) ---
+        private static const WHO_BTN_STATS_NAME:String = "__grimWhoBtnStats";
+        private static const WHO_BTN_STATS_W:int = 80;
+        private static const ASTAT_CARD_W:int = 122;
+        private static const ASTAT_CARD_H:int = 32;
+        private static const ASTAT_CARD_GAP:int = 3;
+        private static const ASTAT_BAR_H:int = 8;
+        private static const ASTAT_MAX_CARDS:int = 20;
+        private var _whoStatsBtn:Sprite = null;
+        private var _whoStatsBtnTf:TextField = null;
+        private var _areaStatsOpen:Boolean = false;
+        private var _areaStatsLayer:Sprite = null;
+        private var _areaStatsBg:Shape = null;
+        private var _areaStatsHeader:Sprite = null;
+        private var _areaStatsTitleTf:TextField = null;
+        private var _areaStatsCloseBtn:Sprite = null;
+        private var _areaStatsCardsHolder:Sprite = null;
+        private var _areaStatsCards:Array = [];
+        private var _areaStatsCardTarget:Dictionary = new Dictionary(false);
+        private var _areaStatsX:Number = 12;
+        private var _areaStatsY:Number = 118;
+        private var _areaStatsLastW:Number = -1;
+        private var _areaStatsLastH:Number = -1;
+        private var _areaStatsLastCount:int = -1;
+        private var _areaStatsDragOffX:Number = 0;
+        private var _areaStatsDragOffY:Number = 0;
+        private var _areaStatsDragStage:Stage = null;
 
         public function CodexInterfaceDriver() {
             super();
@@ -481,6 +510,7 @@ package {
                             cleanupAllHpOverlays();
                             cleanupAllBossNotifs();
                             cleanupWhoUserList();
+                            cleanupAreaStatsOverlay();
                             disposeLoginScene();
                             removeEventListener(Event.ENTER_FRAME, onEnterFrame);
                             return;
@@ -5512,6 +5542,9 @@ package {
             // 1. Pre-render Inventory / Preview / Consumable / Options Codex tab updates (0-frame seamless, O(1) when closed)
             checkOptionsPreRender();
             tickWhoUserList();
+            if (_areaStatsOpen && (_frameCounter & 7) == 0) {
+                syncAreaStatsOverlay(false);
+            }
             updatePopupsBeforeRender();
             updateOverheadHpOverlays();
             tickBossNotifications();
@@ -10922,7 +10955,6 @@ package {
                                 pri = 1;
                             } else {
                                 if (!(hasCat || hasVal || hasMsgOn)) continue;
-                                if (hasCat) {
                                     kind = "CC_ALERT";
                                     pri = 1;
                                 } else if (hasVal) {
@@ -12587,10 +12619,12 @@ package {
             } catch (eBg:*) {}
 
             _whoExpanded = true;
+            ensureWhoStatsButton(oframe);
         }
 
         private function restoreWhoFrame():void {
             disposeWhoRowStates();
+            removeWhoStatsButton();
             if (_whoActiveCnt != null) {
                 try {
                     var h1:DisplayObject = _whoActiveCnt.getChildByName(WHO_HDR_HP_NAME);
@@ -12689,6 +12723,20 @@ package {
             }
 
             if (cnt.getChildByName(WHO_HDR_HP_NAME) == null) {
+                // Trim unused horizontal gap between Name and Class by shifting Class & Lvl headers left
+                try {
+                    for (var hi:int = 0; hi < cnt.numChildren; hi++) {
+                        var hObj:TextField = cnt.getChildAt(hi) as TextField;
+                        if (hObj == null) continue;
+                        var hNm:String = hObj.name;
+                        var hTx:String = (hObj.text != null) ? hObj.text.toLowerCase() : "";
+                        if (hNm == "strMeta" || hNm == "strLevel" || hNm == "strLvl"
+                            || hTx == "class" || hTx == "lvl" || hTx == "level") {
+                            hObj.x = hObj.x - WHO_LEFT_TRIM;
+                        }
+                    }
+                } catch (eSh:*) {}
+
                 var hdrHp:TextField = new TextField();
                 hdrHp.name = WHO_HDR_HP_NAME;
                 hdrHp.selectable = false;
@@ -12717,7 +12765,7 @@ package {
                 hdrPot.text = "Potion";
                 hdrPot.x = WHO_POT_COL_X;
                 hdrPot.y = (strMetaTf != null) ? strMetaTf.y : 2;
-                hdrPot.width = 72;
+                hdrPot.width = 58;
                 hdrPot.height = 18;
                 cnt.addChild(hdrPot);
             }
@@ -12756,6 +12804,14 @@ package {
 
                 var hpTf:TextField = row.getChildByName(WHO_ROW_HP_NAME) as TextField;
                 if (hpTf == null) {
+                    // Shift native Class & Lvl columns left to match trimmed headers (idempotent via hpTf check)
+                    try {
+                        var rowMetaShift:TextField = ("txtMeta" in row) ? (row["txtMeta"] as TextField) : null;
+                        if (rowMetaShift != null) rowMetaShift.x = rowMetaShift.x - WHO_LEFT_TRIM;
+                        var rowLvlShift:TextField = ("txtLevel" in row) ? (row["txtLevel"] as TextField) : null;
+                        if (rowLvlShift != null) rowLvlShift.x = rowLvlShift.x - WHO_LEFT_TRIM;
+                    } catch (eRs:*) {}
+
                     hpTf = new TextField();
                     hpTf.name = WHO_ROW_HP_NAME;
                     hpTf.selectable = false;
@@ -12775,7 +12831,7 @@ package {
                 if (potBox == null) {
                     potBox = new Sprite();
                     potBox.name = WHO_ROW_POT_NAME;
-                    potBox.x = WHO_POT_COL_X - 4;
+                    potBox.x = WHO_POT_COL_X - 2;
                     potBox.y = 2;
                     potBox.mouseEnabled = false;
                     potBox.mouseChildren = true;
@@ -13321,16 +13377,12 @@ package {
         private function classifyWhoPotionKind(auraName:String, icon:String, persist:Boolean, dur:Number, explicitPotionType:String):int {
             if (explicitPotionType == "tonic") return 1;
             if (explicitPotionType == "elixir") return 2;
-            if (explicitPotionType == "potion") return 3;
 
             var low:String = (auraName != null) ? auraName.toLowerCase() : "";
             if (low.length == 0) return 0;
 
             if (low.indexOf("tonic") >= 0) return 1;
             if (low.indexOf("elixir") >= 0) return 2;
-            if (low.indexOf("philtre") >= 0 || low.indexOf("potion") >= 0 || low.indexOf("salve") >= 0 || low.indexOf("antitoxin") >= 0) {
-                return 3;
-            }
 
             var isLongBuff:Boolean = persist || dur >= 300;
             if (isLongBuff) {
@@ -13344,7 +13396,6 @@ package {
                 var icLow:String = (icon != null) ? icon.toLowerCase() : "";
                 if (icLow.indexOf("tonic") >= 0) return 1;
                 if (icLow.indexOf("elixir") >= 0) return 2;
-                if (icLow.indexOf("potion") >= 0) return 3;
             }
             return 0;
         }
@@ -13454,10 +13505,8 @@ package {
             }
             if (int(pInfo.kind) == 1) {
                 candidates.push("imr2", "iitonic", "iipotion", "isp2");
-            } else if (int(pInfo.kind) == 2) {
-                candidates.push("imr1", "iielixir", "iipotion", "isp2");
             } else {
-                candidates.push("iipotion", "isp2");
+                candidates.push("imr1", "iielixir", "iipotion", "isp2");
             }
 
             for (var i:int = 0; i < candidates.length; i++) {
@@ -13470,10 +13519,10 @@ package {
                 }
             }
 
-            // Clean vector flask fallback (purple = Tonic, amber = Elixir, cyan = Potion)
+            // Clean vector flask fallback (purple = Tonic, amber = Elixir)
             var vec:Sprite = new Sprite();
             var vg:Graphics = vec.graphics;
-            var fillCol:uint = (int(pInfo.kind) == 1) ? 0xD946EF : ((int(pInfo.kind) == 2) ? 0xF59E0B : 0x38BDF8);
+            var fillCol:uint = (int(pInfo.kind) == 1) ? 0xD946EF : 0xF59E0B;
             vg.lineStyle(1.5, 0xE5E7EB, 0.95);
             vg.beginFill(fillCol, 0.95);
             vg.moveTo(12, 4);
@@ -13509,9 +13558,7 @@ package {
             if (pInfo == null) return;
             var kindTag:String = (int(pInfo.kind) == 1)
                 ? "<font color='#7E22CE'>Tonic</font>"
-                : ((int(pInfo.kind) == 2)
-                    ? "<font color='#B45309'>Elixir</font>"
-                    : "<font color='#0369A1'>Potion</font>");
+                : "<font color='#B45309'>Elixir</font>";
             var title:String = "<b>" + whoEscapeHtml(String(pInfo.name))
                 + (int(pInfo.stacks) > 1 ? ("  x" + int(pInfo.stacks)) : "")
                 + "</b>";
@@ -13546,6 +13593,643 @@ package {
         private function whoEscapeHtml(s:String):String {
             if (s == null || s.length == 0) return "";
             return s.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
+        }
+
+        // =========================================================================
+        // SHOW STATS BUTTON (in /who) & ADAPTIVE PARTY-STYLE AREA STATS OVERLAY
+        // =========================================================================
+
+        private function ensureWhoStatsButton(oframe:MovieClip):void {
+            if (oframe == null) return;
+            var btn:Sprite = _whoStatsBtn;
+            if (btn == null) {
+                btn = new Sprite();
+                btn.name = WHO_BTN_STATS_NAME;
+                btn.mouseEnabled = true;
+                btn.mouseChildren = false;
+                btn.buttonMode = true;
+
+                var tf:TextField = new TextField();
+                tf.selectable = false;
+                tf.mouseEnabled = false;
+                tf.embedFonts = false;
+                tf.width = WHO_BTN_STATS_W;
+                tf.height = 18;
+                tf.x = 0;
+                tf.y = 1;
+                var fmt:TextFormat = new TextFormat("Arial", 10.5, 0xE5E7EB, true);
+                fmt.align = "center";
+                tf.defaultTextFormat = fmt;
+                tf.text = "Codex Stats";
+                btn.addChild(tf);
+
+                btn.addEventListener(MouseEvent.CLICK, onWhoStatsBtnClick, false, 0, false);
+                _whoStatsBtn = btn;
+                _whoStatsBtnTf = tf;
+            }
+            paintWhoStatsButton();
+
+            if (btn.parent != oframe) {
+                oframe.addChild(btn);
+            }
+
+            // Position cleanly to the right of "Users in your area" title, clear of the X close button
+            var bx:Number = 178;
+            var by:Number = 22;
+            var maxRightX:Number = 360;
+            try {
+                var titleTf:TextField = null;
+                var searchRoots:Array = [oframe];
+                var bgObj:DisplayObjectContainer = ("bg" in oframe) ? (oframe["bg"] as DisplayObjectContainer) : null;
+                if (bgObj != null) searchRoots.push(bgObj);
+                for (var ri:int = 0; ri < searchRoots.length && titleTf == null; ri++) {
+                    var sr:DisplayObjectContainer = searchRoots[ri] as DisplayObjectContainer;
+                    var nCh:int = sr.numChildren;
+                    for (var ci:int = 0; ci < nCh; ci++) {
+                        var tfCand:TextField = sr.getChildAt(ci) as TextField;
+                        if (tfCand == null || tfCand.text == null) continue;
+                        var txLow:String = tfCand.text.toLowerCase();
+                        if (txLow.indexOf("users in your") >= 0 || tfCand.name == "strTitle" || tfCand.name == "txtTitle") {
+                            titleTf = tfCand;
+                            break;
+                        }
+                    }
+                }
+                if (titleTf != null && titleTf.stage != null && oframe.stage != null) {
+                    var pt:Point = oframe.globalToLocal(titleTf.localToGlobal(new Point(0, 0)));
+                    var tW:Number = (titleTf.textWidth > 0) ? titleTf.textWidth : 122;
+                    bx = Math.round(pt.x + tW + 12);
+                    by = Math.round(pt.y + 1);
+                }
+                if (bgObj != null) {
+                    var btnCl:DisplayObject = ("btnClose" in bgObj) ? (bgObj["btnClose"] as DisplayObject) : bgObj.getChildByName("btnClose");
+                    if (btnCl != null && btnCl.stage != null && oframe.stage != null) {
+                        var clPt:Point = oframe.globalToLocal(btnCl.localToGlobal(new Point(0, 0)));
+                        maxRightX = clPt.x - 10;
+                    }
+                }
+            } catch (ePos:*) {}
+            if (bx + WHO_BTN_STATS_W > maxRightX) bx = Math.max(120, maxRightX - WHO_BTN_STATS_W);
+            btn.x = bx;
+            btn.y = by;
+            try {
+                if (oframe.getChildIndex(btn) < oframe.numChildren - 1) {
+                    oframe.setChildIndex(btn, oframe.numChildren - 1);
+                }
+            } catch (eIdx:*) {}
+        }
+
+        private function paintWhoStatsButton():void {
+            if (_whoStatsBtn == null || _whoStatsBtnTf == null) return;
+            var g:Graphics = _whoStatsBtn.graphics;
+            g.clear();
+            if (_areaStatsOpen) {
+                g.beginFill(0x3B2D10, 0.94);
+                g.lineStyle(1, 0xEAB308, 0.95);
+                g.drawRoundRect(0, 0, WHO_BTN_STATS_W, 19, 8, 8);
+                g.endFill();
+                _whoStatsBtnTf.textColor = 0xFDE047;
+                _whoStatsBtnTf.text = "Hide Stats";
+            } else {
+                g.beginFill(0x1E1E24, 0.92);
+                g.lineStyle(1, 0x71717A, 0.90);
+                g.drawRoundRect(0, 0, WHO_BTN_STATS_W, 19, 8, 8);
+                g.endFill();
+                _whoStatsBtnTf.textColor = 0xE5E7EB;
+                _whoStatsBtnTf.text = "Codex Stats";
+            }
+        }
+
+        private function removeWhoStatsButton():void {
+            if (_whoStatsBtn != null) {
+                try {
+                    if (_whoStatsBtn.parent != null) _whoStatsBtn.parent.removeChild(_whoStatsBtn);
+                } catch (eRm:*) {}
+            }
+        }
+
+        private function onWhoStatsBtnClick(ev:MouseEvent):void {
+            ev.stopPropagation();
+            _areaStatsOpen = !_areaStatsOpen;
+            paintWhoStatsButton();
+            if (_areaStatsOpen) {
+                syncAreaStatsOverlay(true);
+            } else {
+                hideAreaStatsOverlay();
+            }
+        }
+
+        private function ensureAreaStatsLayer():Sprite {
+            if (_gameRoot == null) return null;
+            var ui:DisplayObjectContainer = null;
+            try { ui = _gameRoot.ui as DisplayObjectContainer; } catch (eU:*) { return null; }
+            if (ui == null) return null;
+
+            if (_areaStatsLayer == null) {
+                var layer:Sprite = new Sprite();
+                layer.name = "__grimAreaStatsLayer";
+                layer.mouseEnabled = true;
+                layer.mouseChildren = true;
+
+                var bg:Shape = new Shape();
+                layer.addChild(bg);
+
+                var hdr:Sprite = new Sprite();
+                hdr.mouseEnabled = true;
+                hdr.mouseChildren = true;
+                hdr.buttonMode = true;
+                hdr.addEventListener(MouseEvent.MOUSE_DOWN, onAreaStatsDragStart, false, 0, false);
+
+                // Gold title with crisp 1px dark shadow (matches AQW "YOUR PARTY" style)
+                var titleShadow:TextField = new TextField();
+                titleShadow.selectable = false;
+                titleShadow.mouseEnabled = false;
+                titleShadow.embedFonts = false;
+                titleShadow.width = 104;
+                titleShadow.height = 15;
+                titleShadow.x = 6;
+                titleShadow.y = 4;
+                titleShadow.defaultTextFormat = new TextFormat("Arial", 9.5, 0x000000, true);
+                titleShadow.text = "AREA STATS";
+                hdr.addChild(titleShadow);
+
+                var titleTf:TextField = new TextField();
+                titleTf.selectable = false;
+                titleTf.mouseEnabled = false;
+                titleTf.embedFonts = false;
+                titleTf.width = 104;
+                titleTf.height = 15;
+                titleTf.x = 5;
+                titleTf.y = 3;
+                titleTf.defaultTextFormat = new TextFormat("Arial", 9.5, 0xFDE08D, true);
+                titleTf.text = "AREA STATS";
+                hdr.addChild(titleTf);
+
+                var closeBtn:Sprite = new Sprite();
+                closeBtn.mouseEnabled = true;
+                closeBtn.mouseChildren = false;
+                closeBtn.buttonMode = true;
+                var cg:Graphics = closeBtn.graphics;
+                cg.beginFill(0x27272A, 0.85);
+                cg.lineStyle(1, 0x71717A, 0.9);
+                cg.drawRoundRect(0, 0, 13, 13, 3, 3);
+                cg.endFill();
+                cg.lineStyle(1.4, 0xE5E7EB, 1.0);
+                cg.moveTo(3.5, 3.5);
+                cg.lineTo(9.5, 9.5);
+                cg.moveTo(9.5, 3.5);
+                cg.lineTo(3.5, 9.5);
+                closeBtn.y = 3;
+                closeBtn.addEventListener(MouseEvent.CLICK, onAreaStatsCloseClick, false, 0, false);
+                hdr.addChild(closeBtn);
+
+                layer.addChild(hdr);
+
+                var holder:Sprite = new Sprite();
+                holder.x = 5;
+                holder.y = 19;
+                holder.mouseEnabled = false;
+                holder.mouseChildren = true;
+                layer.addChild(holder);
+
+                _areaStatsLayer = layer;
+                _areaStatsBg = bg;
+                _areaStatsHeader = hdr;
+                _areaStatsTitleTf = titleTf;
+                _areaStatsCloseBtn = closeBtn;
+                _areaStatsCardsHolder = holder;
+            }
+
+            if (_areaStatsLayer.parent != ui) {
+                ui.addChild(_areaStatsLayer);
+            }
+            _areaStatsLayer.x = _areaStatsX;
+            _areaStatsLayer.y = _areaStatsY;
+            _areaStatsLayer.visible = true;
+            return _areaStatsLayer;
+        }
+
+        private function onAreaStatsCloseClick(ev:MouseEvent):void {
+            ev.stopPropagation();
+            _areaStatsOpen = false;
+            paintWhoStatsButton();
+            hideAreaStatsOverlay();
+        }
+
+        private function onAreaStatsDragStart(ev:MouseEvent):void {
+            if (_areaStatsLayer == null) return;
+            var tgt:DisplayObject = ev.target as DisplayObject;
+            if (tgt == _areaStatsCloseBtn) return;
+            ev.stopPropagation();
+            _areaStatsDragOffX = ev.stageX - _areaStatsLayer.x;
+            _areaStatsDragOffY = ev.stageY - _areaStatsLayer.y;
+            var stg:Stage = getActiveStage();
+            if (stg != null) {
+                _areaStatsDragStage = stg;
+                stg.addEventListener(MouseEvent.MOUSE_MOVE, onAreaStatsDragMove, false, 0, false);
+                stg.addEventListener(MouseEvent.MOUSE_UP, onAreaStatsDragEnd, false, 0, false);
+            }
+        }
+
+        private function onAreaStatsDragMove(ev:MouseEvent):void {
+            if (_areaStatsLayer == null) return;
+            var nx:Number = Math.round(ev.stageX - _areaStatsDragOffX);
+            var ny:Number = Math.round(ev.stageY - _areaStatsDragOffY);
+            if (nx < 0) nx = 0;
+            if (ny < 0) ny = 0;
+            var stg:Stage = _areaStatsDragStage;
+            if (stg != null) {
+                var maxX:Number = Math.max(0, stg.stageWidth - Math.max(40, _areaStatsLastW));
+                var maxY:Number = Math.max(0, stg.stageHeight - 28);
+                if (nx > maxX) nx = maxX;
+                if (ny > maxY) ny = maxY;
+            }
+            _areaStatsX = nx;
+            _areaStatsY = ny;
+            _areaStatsLayer.x = nx;
+            _areaStatsLayer.y = ny;
+        }
+
+        private function onAreaStatsDragEnd(ev:MouseEvent):void {
+            if (_areaStatsDragStage != null) {
+                try {
+                    _areaStatsDragStage.removeEventListener(MouseEvent.MOUSE_MOVE, onAreaStatsDragMove);
+                    _areaStatsDragStage.removeEventListener(MouseEvent.MOUSE_UP, onAreaStatsDragEnd);
+                } catch (e:*) {}
+                _areaStatsDragStage = null;
+            }
+        }
+
+        private function hideAreaStatsOverlay():void {
+            onAreaStatsDragEnd(null);
+            if (_areaStatsLayer != null) {
+                _areaStatsLayer.visible = false;
+            }
+        }
+
+        private function cleanupAreaStatsOverlay():void {
+            hideAreaStatsOverlay();
+            removeWhoStatsButton();
+            if (_whoStatsBtn != null) {
+                try { _whoStatsBtn.removeEventListener(MouseEvent.CLICK, onWhoStatsBtnClick); } catch (eB:*) {}
+                _whoStatsBtn = null;
+                _whoStatsBtnTf = null;
+            }
+            if (_areaStatsHeader != null) {
+                try { _areaStatsHeader.removeEventListener(MouseEvent.MOUSE_DOWN, onAreaStatsDragStart); } catch (eH:*) {}
+            }
+            if (_areaStatsCloseBtn != null) {
+                try { _areaStatsCloseBtn.removeEventListener(MouseEvent.CLICK, onAreaStatsCloseClick); } catch (eC:*) {}
+            }
+            for (var i:int = 0; i < _areaStatsCards.length; i++) {
+                var c:Object = _areaStatsCards[i];
+                if (c != null && c.root != null) {
+                    try { Sprite(c.root).removeEventListener(MouseEvent.CLICK, onAreaStatsCardClick); } catch (eCc:*) {}
+                    delete _areaStatsCardTarget[c.root];
+                }
+            }
+            _areaStatsCards.length = 0;
+            if (_areaStatsLayer != null && _areaStatsLayer.parent != null) {
+                try { _areaStatsLayer.parent.removeChild(_areaStatsLayer); } catch (eLp:*) {}
+            }
+            _areaStatsLayer = null;
+            _areaStatsBg = null;
+            _areaStatsHeader = null;
+            _areaStatsTitleTf = null;
+            _areaStatsCloseBtn = null;
+            _areaStatsCardsHolder = null;
+            _areaStatsLastW = -1;
+            _areaStatsLastH = -1;
+            _areaStatsLastCount = -1;
+        }
+
+        private function createAreaStatsCard():Object {
+            var root:Sprite = new Sprite();
+            root.mouseEnabled = true;
+            root.mouseChildren = false;
+            root.buttonMode = true;
+            root.addEventListener(MouseEvent.CLICK, onAreaStatsCardClick, false, 0, false);
+
+            var bg:Shape = new Shape();
+            root.addChild(bg);
+
+            var nameTf:TextField = new TextField();
+            nameTf.selectable = false;
+            nameTf.mouseEnabled = false;
+            nameTf.embedFonts = false;
+            nameTf.x = 5;
+            nameTf.y = 1;
+            nameTf.width = ASTAT_CARD_W - 10;
+            nameTf.height = 13;
+            nameTf.defaultTextFormat = new TextFormat("Arial", 7.8, 0xFFFFFF, true);
+            root.addChild(nameTf);
+
+            var barX:int = 5;
+            var barW:int = ASTAT_CARD_W - 10;
+            var hpY:int = 13;
+            var mpY:int = 22;
+
+            var hpFill:Shape = new Shape();
+            hpFill.x = barX;
+            hpFill.y = hpY;
+            root.addChild(hpFill);
+
+            var mpFill:Shape = new Shape();
+            mpFill.x = barX;
+            mpFill.y = mpY;
+            root.addChild(mpFill);
+
+            var hpTxtShadow:TextField = new TextField();
+            hpTxtShadow.selectable = false;
+            hpTxtShadow.mouseEnabled = false;
+            hpTxtShadow.embedFonts = false;
+            hpTxtShadow.x = barX + 1;
+            hpTxtShadow.y = hpY - 2;
+            hpTxtShadow.width = barW;
+            hpTxtShadow.height = 12;
+            var shFmt:TextFormat = new TextFormat("Arial", 7.2, 0x000000, true);
+            shFmt.align = "center";
+            hpTxtShadow.defaultTextFormat = shFmt;
+            root.addChild(hpTxtShadow);
+
+            var hpTxt:TextField = new TextField();
+            hpTxt.selectable = false;
+            hpTxt.mouseEnabled = false;
+            hpTxt.embedFonts = false;
+            hpTxt.x = barX;
+            hpTxt.y = hpY - 3;
+            hpTxt.width = barW;
+            hpTxt.height = 12;
+            var txFmt:TextFormat = new TextFormat("Arial", 7.2, 0xFFFFFF, true);
+            txFmt.align = "center";
+            hpTxt.defaultTextFormat = txFmt;
+            root.addChild(hpTxt);
+
+            var mpTxtShadow:TextField = new TextField();
+            mpTxtShadow.selectable = false;
+            mpTxtShadow.mouseEnabled = false;
+            mpTxtShadow.embedFonts = false;
+            mpTxtShadow.x = barX + 1;
+            mpTxtShadow.y = mpY - 2;
+            mpTxtShadow.width = barW;
+            mpTxtShadow.height = 12;
+            mpTxtShadow.defaultTextFormat = shFmt;
+            root.addChild(mpTxtShadow);
+
+            var mpTxt:TextField = new TextField();
+            mpTxt.selectable = false;
+            mpTxt.mouseEnabled = false;
+            mpTxt.embedFonts = false;
+            mpTxt.x = barX;
+            mpTxt.y = mpY - 3;
+            mpTxt.width = barW;
+            mpTxt.height = 12;
+            mpTxt.defaultTextFormat = txFmt;
+            root.addChild(mpTxt);
+
+            return {
+                root: root,
+                bg: bg,
+                nameTf: nameTf,
+                hpFill: hpFill,
+                mpFill: mpFill,
+                hpTxt: hpTxt,
+                hpTxtShadow: hpTxtShadow,
+                mpTxt: mpTxt,
+                mpTxtShadow: mpTxtShadow,
+                barW: barW,
+                lastSig: ""
+            };
+        }
+
+        private function onAreaStatsCardClick(ev:MouseEvent):void {
+            var card:Sprite = ev.currentTarget as Sprite;
+            if (card == null) return;
+            var info:Object = _areaStatsCardTarget[card];
+            if (info == null || _gameRoot == null) return;
+            try {
+                var world:Object = _gameRoot.world;
+                if (world != null && info.av != null && ("setTarget" in world)) {
+                    world.setTarget(info.av);
+                }
+            } catch (eT:*) {}
+        }
+
+        private function syncAreaStatsOverlay(force:Boolean):void {
+            if (!_areaStatsOpen || _gameRoot == null) return;
+            var world:Object = null;
+            try { world = _gameRoot.world; } catch (eW:*) { return; }
+            if (world == null) {
+                if (_areaStatsLayer != null) _areaStatsLayer.visible = false;
+                return;
+            }
+            var layer:Sprite = ensureAreaStatsLayer();
+            if (layer == null) return;
+
+            var uoTree:Object = null;
+            var avatars:Object = null;
+            var myAv:Object = null;
+            var myTarget:Object = null;
+            try { uoTree = world.uoTree; } catch (e1:*) {}
+            try { avatars = world.avatars; } catch (e2:*) {}
+            try { myAv = world.myAvatar; } catch (e3:*) {}
+            try { myTarget = (myAv != null && ("target" in myAv)) ? myAv.target : null; } catch (e4:*) {}
+            if (uoTree == null) return;
+
+            var entries:Array = [];
+            for (var k:String in uoTree) {
+                var leaf:Object = uoTree[k];
+                if (leaf == null) continue;
+                var nm:String = ("strUsername" in leaf && leaf.strUsername != null) ? String(leaf.strUsername) : k;
+                if (nm.length == 0) continue;
+                var low:String = nm.toLowerCase();
+                var uid:int = ("entID" in leaf && leaf.entID != null) ? int(leaf.entID) : 0;
+                var av:Object = resolveWhoAvatar(avatars, myAv, low, uid);
+
+                var hp:int = -1;
+                var hpMax:int = -1;
+                var mp:int = -1;
+                var mpMax:int = -1;
+                var isDead:Boolean = false;
+
+                var dl:Object = (av != null && av.dataLeaf != null) ? av.dataLeaf : null;
+                var od:Object = (av != null && av.objData != null) ? av.objData : null;
+
+                if ("intHP" in leaf && leaf.intHP != null) hp = int(leaf.intHP);
+                else if (dl != null && "intHP" in dl && dl.intHP != null) hp = int(dl.intHP);
+                else if (od != null && "intHP" in od && od.intHP != null) hp = int(od.intHP);
+
+                if ("intHPMax" in leaf && leaf.intHPMax != null) hpMax = int(leaf.intHPMax);
+                else if (dl != null && "intHPMax" in dl && dl.intHPMax != null) hpMax = int(dl.intHPMax);
+                else if (od != null && "intHPMax" in od && od.intHPMax != null) hpMax = int(od.intHPMax);
+
+                if ("intMP" in leaf && leaf.intMP != null) mp = int(leaf.intMP);
+                else if (dl != null && "intMP" in dl && dl.intMP != null) mp = int(dl.intMP);
+                else if (od != null && "intMP" in od && od.intMP != null) mp = int(od.intMP);
+
+                if ("intMPMax" in leaf && leaf.intMPMax != null) mpMax = int(leaf.intMPMax);
+                else if (dl != null && "intMPMax" in dl && dl.intMPMax != null) mpMax = int(dl.intMPMax);
+                else if (od != null && "intMPMax" in od && od.intMPMax != null) mpMax = int(od.intMPMax);
+
+                if (("intState" in leaf && leaf.intState != null && int(leaf.intState) == 0)
+                    || (dl != null && "intState" in dl && dl.intState != null && int(dl.intState) == 0)) {
+                    isDead = true;
+                }
+                if (isDead) hp = 0;
+
+                entries.push({
+                    name: nm.toUpperCase(),
+                    nameLower: low,
+                    av: av,
+                    isTarget: (myTarget != null && av != null && av == myTarget),
+                    hp: hp,
+                    hpMax: hpMax,
+                    mp: mp,
+                    mpMax: mpMax,
+                    isDead: isDead
+                });
+            }
+
+            if (entries.length > 1) {
+                entries.sortOn("nameLower", Array.CASEINSENSITIVE);
+            }
+            var totalPlayers:int = entries.length;
+            if (entries.length > ASTAT_MAX_CARDS) {
+                entries.length = ASTAT_MAX_CARDS;
+            }
+            var n:int = entries.length;
+            var cols:int = (n > 8) ? 2 : 1;
+            var rows:int = int((n + cols - 1) / cols);
+            if (rows < 1) rows = 1;
+
+            var holderW:Number = cols * ASTAT_CARD_W + (cols - 1) * ASTAT_CARD_GAP;
+            var holderH:Number = rows * ASTAT_CARD_H + (rows - 1) * ASTAT_CARD_GAP;
+            var panelW:Number = holderW + 10;
+            var panelH:Number = holderH + 24;
+
+            if (force || Math.abs(panelW - _areaStatsLastW) > 0.5 || Math.abs(panelH - _areaStatsLastH) > 0.5) {
+                _areaStatsLastW = panelW;
+                _areaStatsLastH = panelH;
+                var bgG:Graphics = _areaStatsBg.graphics;
+                bgG.clear();
+                bgG.beginFill(0x0E0E12, 0.62);
+                bgG.drawRoundRect(0, 0, panelW, panelH, 8, 8);
+                bgG.endFill();
+
+                var hdrG:Graphics = _areaStatsHeader.graphics;
+                hdrG.clear();
+                hdrG.beginFill(0x000000, 0.001);
+                hdrG.drawRect(0, 0, panelW, 19);
+                hdrG.endFill();
+                _areaStatsCloseBtn.x = panelW - 18;
+            }
+
+            if (force || totalPlayers != _areaStatsLastCount) {
+                _areaStatsLastCount = totalPlayers;
+                var hdrText:String = "AREA STATS (" + totalPlayers + ")";
+                _areaStatsTitleTf.text = hdrText;
+                try {
+                    var shTf:TextField = _areaStatsHeader.getChildAt(0) as TextField;
+                    if (shTf != null) shTf.text = hdrText;
+                } catch (eSh:*) {}
+            }
+
+            // Grow card pool lazily and reuse cards cleanly
+            while (_areaStatsCards.length < n) {
+                var newCard:Object = createAreaStatsCard();
+                _areaStatsCardsHolder.addChild(newCard.root as Sprite);
+                _areaStatsCards.push(newCard);
+            }
+
+            for (var i:int = 0; i < _areaStatsCards.length; i++) {
+                var c:Object = _areaStatsCards[i];
+                var cRoot:Sprite = c.root as Sprite;
+                if (i >= n) {
+                    if (cRoot.visible) cRoot.visible = false;
+                    delete _areaStatsCardTarget[cRoot];
+                    continue;
+                }
+                if (!cRoot.visible) cRoot.visible = true;
+                var col:int = (cols == 2) ? int(i / rows) : 0;
+                var rowIdx:int = (cols == 2) ? (i % rows) : i;
+                cRoot.x = col * (ASTAT_CARD_W + ASTAT_CARD_GAP);
+                cRoot.y = rowIdx * (ASTAT_CARD_H + ASTAT_CARD_GAP);
+
+                var ent:Object = entries[i];
+                _areaStatsCardTarget[cRoot] = ent;
+
+                var sig:String = ent.name + "|" + ent.hp + "|" + ent.hpMax + "|" + ent.mp + "|" + ent.mpMax + "|" + (ent.isDead ? "1" : "0") + "|" + (ent.isTarget ? "1" : "0");
+                if (!force && sig == c.lastSig) continue;
+                c.lastSig = sig;
+
+                // Card background + border (matches dark AQW party card style)
+                var cbg:Graphics = Shape(c.bg).graphics;
+                cbg.clear();
+                var borderCol:uint = ent.isTarget ? 0xEAB308 : (ent.isDead ? 0x52525B : 0x3F3F46);
+                cbg.beginFill(0x16161B, ent.isDead ? 0.65 : 0.90);
+                cbg.lineStyle(1.2, borderCol, 0.95);
+                cbg.drawRoundRect(0, 0, ASTAT_CARD_W, ASTAT_CARD_H, 6, 6);
+                cbg.endFill();
+
+                var nmTf:TextField = c.nameTf as TextField;
+                nmTf.text = String(ent.name);
+                nmTf.textColor = ent.isDead ? 0xA1A1AA : 0xFFFFFF;
+
+                var barW:Number = Number(c.barW);
+
+                // HP bar (two-tone glossy red like AQW Your Party)
+                var hpG:Graphics = Shape(c.hpFill).graphics;
+                hpG.clear();
+                hpG.beginFill(0x2B0909, 0.95);
+                hpG.drawRect(0, 0, barW, ASTAT_BAR_H);
+                hpG.endFill();
+                var hpRatio:Number = 0;
+                if (ent.hp >= 0) {
+                    hpRatio = (ent.hpMax > 0) ? Math.max(0, Math.min(1, Number(ent.hp) / Number(ent.hpMax))) : (ent.hp > 0 ? 1 : 0);
+                }
+                if (hpRatio > 0) {
+                    var hw:Number = barW * hpRatio;
+                    hpG.beginFill(0xEF2323, 1.0);
+                    hpG.drawRect(0, 0, hw, ASTAT_BAR_H * 0.5);
+                    hpG.endFill();
+                    hpG.beginFill(0x990F0F, 1.0);
+                    hpG.drawRect(0, ASTAT_BAR_H * 0.5, hw, ASTAT_BAR_H * 0.5);
+                    hpG.endFill();
+                    // Subtle glossy top highlight
+                    hpG.beginFill(0xFF8A8A, 0.35);
+                    hpG.drawRect(0, 0, hw, 2);
+                    hpG.endFill();
+                }
+                var hpLabel:String = (ent.hp >= 0) ? String(ent.hp) : "--";
+                TextField(c.hpTxt).text = hpLabel;
+                TextField(c.hpTxtShadow).text = hpLabel;
+
+                // MP bar (two-tone glossy blue like AQW Your Party)
+                var mpG:Graphics = Shape(c.mpFill).graphics;
+                mpG.clear();
+                mpG.beginFill(0x0B1936, 0.95);
+                mpG.drawRect(0, 0, barW, ASTAT_BAR_H);
+                mpG.endFill();
+                var mpRatio:Number = 0;
+                if (ent.mp >= 0) {
+                    mpRatio = (ent.mpMax > 0) ? Math.max(0, Math.min(1, Number(ent.mp) / Number(ent.mpMax))) : (ent.mp > 0 ? 1 : 0);
+                }
+                if (mpRatio > 0) {
+                    var mw:Number = barW * mpRatio;
+                    mpG.beginFill(0x3B82F6, 1.0);
+                    mpG.drawRect(0, 0, mw, ASTAT_BAR_H * 0.5);
+                    mpG.endFill();
+                    mpG.beginFill(0x1E40AF, 1.0);
+                    mpG.drawRect(0, ASTAT_BAR_H * 0.5, mw, ASTAT_BAR_H * 0.5);
+                    mpG.endFill();
+                    mpG.beginFill(0x93C5FD, 0.35);
+                    mpG.drawRect(0, 0, mw, 2);
+                    mpG.endFill();
+                }
+                var mpLabel:String = (ent.mp >= 0) ? String(ent.mp) : "--";
+                TextField(c.mpTxt).text = mpLabel;
+                TextField(c.mpTxtShadow).text = mpLabel;
+            }
         }
 
     }

@@ -273,8 +273,13 @@ fn graphics_options() -> (&'static [&'static str], &'static [Option<Graphics>]) 
     return (&["Auto", "Metal"], &[None, Some(Graphics::Metal)]);
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     return (
-        &["Auto", "Vulkan", "DX12"],
-        &[None, Some(Graphics::Vulkan), Some(Graphics::Dx12)],
+        &["Auto", "Vulkan", "DX12", "OpenGL"],
+        &[
+            None,
+            Some(Graphics::Vulkan),
+            Some(Graphics::Dx12),
+            Some(Graphics::Gl),
+        ],
     );
 }
 
@@ -711,22 +716,26 @@ fn ios_scale_row(
         .data(|data| data.get_temp::<String>(key))
         .unwrap_or_else(|| current_percent.to_string());
 
-    let edit_h = 16.0 * z;
-    let edit_top = center_rect.center().y - edit_h * 0.5 + 0.5 * z;
     let edit_rect = Rect::from_min_size(
-        pos2(center_rect.left() + 14.0 * z, edit_top),
-        vec2(center_rect.width() - 36.0 * z, edit_h),
+        pos2(center_rect.left() + 14.0 * z, center_rect.top()),
+        vec2((center_rect.width() - 36.0 * z).max(24.0), center_rect.height()),
     );
+    let edit_id = Id::new(("ios_scale_edit", id));
     let response = ui.put(
         edit_rect,
         egui::TextEdit::singleline(&mut text)
+            .id(edit_id)
             .frame(Frame::NONE)
             .char_limit(3)
+            .desired_width(edit_rect.width())
+            .min_size(edit_rect.size())
             .font(FontId::proportional(12.0 * z))
-            .horizontal_align(Align::Center),
+            .horizontal_align(Align::Center)
+            .vertical_align(Align::Center),
     );
 
-    if response.has_focus() {
+    let edit_has_focus = ui.memory(|mem| mem.has_focus(edit_id));
+    if edit_has_focus {
         ui.painter().rect_stroke(
             center_rect.shrink(1.5 * z),
             thumb_r,
@@ -770,7 +779,7 @@ fn ios_scale_row(
             } else {
                 ui.data_mut(|data| data.remove::<String>(key));
             }
-        } else if response.has_focus() || response.changed() {
+        } else if edit_has_focus || response.changed() {
             ui.data_mut(|data| data.insert_temp(key, text));
         } else {
             ui.data_mut(|data| data.remove::<String>(key));
@@ -798,7 +807,11 @@ fn ios_segmented_row(
         TEXT,
     );
 
-    let seg_w = 178.0 * z;
+    let seg_w = if options.len() >= 4 {
+        204.0 * z
+    } else {
+        178.0 * z
+    };
     let seg_rect = Rect::from_min_max(
         pos2(row.right() - seg_w, row.top() + 1.5 * z),
         pos2(row.right(), row.bottom() - 1.5 * z),
@@ -853,7 +866,7 @@ fn ios_segmented_control(
             cell.center(),
             Align2::CENTER_CENTER,
             *option,
-            FontId::proportional(12.0 * z),
+            FontId::proportional(if options.len() >= 4 { 11.2 * z } else { 12.0 * z }),
             if i == selected { TEXT } else { MUTED },
         );
 
@@ -993,10 +1006,10 @@ fn memory_limit_picker(
         None => None,
     };
     if selected == 4
-        && let Some(typed) =
+        && let Some((typed, entered)) =
             number_row(ui, z, width, id, "Custom (MB)", "Enter", current_mb, 512..=65536)
     {
-        picked = Some((typed, true));
+        picked = Some((typed, entered));
     }
     picked
 }
@@ -1063,9 +1076,10 @@ fn fps_limit_section(
         None => None,
     };
     if let (4, FpsLimit::Fixed(fps)) = (selected, current)
-        && let Some(typed) = number_row(ui, z, width, id, "Custom FPS", "Enter", fps, 45..=1000)
+        && let Some((typed, entered)) =
+            number_row(ui, z, width, id, "Custom FPS", "Enter", fps, 45..=1000)
     {
-        picked = Some((FpsLimit::Fixed(typed), true));
+        picked = Some((FpsLimit::Fixed(typed), entered));
     }
     picked
 }
@@ -1084,7 +1098,7 @@ fn number_row(
     hint: &str,
     current: u32,
     range: std::ops::RangeInclusive<u32>,
-) -> Option<u32> {
+) -> Option<(u32, bool)> {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0 * z), Sense::hover());
     ui.painter().text(
         pos2(rect.left() + 2.0 * z, rect.center().y),
@@ -1097,8 +1111,8 @@ fn number_row(
         pos2(rect.right() - 68.0 * z, rect.top() + 2.0 * z),
         vec2(68.0 * z, 24.0 * z),
     );
-    ui.painter()
-        .rect_filled(field, CornerRadius::same((6.0 * z) as u8), TRACK);
+    let field_r = CornerRadius::same((6.0 * z) as u8);
+    ui.painter().rect_filled(field, field_r, TRACK);
     ui.painter().text(
         pos2(field.left() - 8.0 * z, rect.center().y),
         Align2::RIGHT_CENTER,
@@ -1107,35 +1121,70 @@ fn number_row(
         MUTED,
     );
     let key = Id::new(("grimcodex_number", id));
+    let edit_id = Id::new(("grimcodex_number_edit", id));
+    let focus_key = Id::new(("grimcodex_number_focus", id));
+    let wants_focus = ui.data(|data| data.get_temp::<bool>(focus_key)).is_some();
+    if wants_focus {
+        ui.data_mut(|data| {
+            data.remove::<bool>(focus_key);
+            data.insert_temp(key, current.to_string());
+        });
+    }
     let mut text = ui
         .data(|data| data.get_temp::<String>(key))
         .unwrap_or_else(|| current.to_string());
     let response = ui.put(
         field,
         egui::TextEdit::singleline(&mut text)
+            .id(edit_id)
             .frame(Frame::NONE)
             .char_limit(5)
+            .desired_width(field.width())
+            .min_size(field.size())
             .font(FontId::proportional(12.5 * z))
-            .horizontal_align(Align::Center),
+            .horizontal_align(Align::Center)
+            .vertical_align(Align::Center),
     );
-    let focus_key = Id::new(("grimcodex_number_focus", id));
-    if ui.data(|data| data.get_temp::<bool>(focus_key)).is_some() {
-        ui.data_mut(|data| {
-            data.remove::<bool>(focus_key);
-            data.insert_temp(key, String::new());
-        });
+    let edit_has_focus = ui.memory(|mem| mem.has_focus(edit_id));
+    if edit_has_focus {
+        ui.painter()
+            .rect_stroke(field, field_r, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+    }
+    if wants_focus {
         response.request_focus();
+        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), edit_id) {
+            let end = egui::text::CCursor::new(text.chars().count());
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    end,
+                )));
+            state.store(ui.ctx(), edit_id);
+        }
+        ui.ctx().request_repaint();
         return None;
     }
     text.retain(|c| c.is_ascii_digit());
     let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-    let typed = text.parse::<u32>().ok().filter(|number| range.contains(number));
-    if response.has_focus() {
+    let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+    let blurred = response.lost_focus() && !escaped;
+    let typed = text
+        .parse::<u32>()
+        .ok()
+        .filter(|number| range.contains(number));
+    if edit_has_focus || response.changed() {
         ui.data_mut(|data| data.insert_temp(key, text));
     } else {
         ui.data_mut(|data| data.remove::<String>(key));
     }
-    if entered { typed } else { None }
+    if entered {
+        typed.map(|v| (v, true))
+    } else if blurred {
+        typed.filter(|&v| v != current).map(|v| (v, false))
+    } else {
+        None
+    }
 }
 
 pub(crate) fn panel_style(style: &mut Style) {

@@ -1035,6 +1035,20 @@ impl MainWindow {
             }
             self.gui.settle_present();
         }
+        // AQW build (embedded WinForms mode): grant Win32 keyboard focus to the child HWND on
+        // mouse press BEFORE `gui.handle_event` consumes clicks on egui's context menu / custom
+        // numeric TextEdits (FPS Cap, RAM Limit, Scale).
+        #[cfg(windows)]
+        if matches!(
+            event,
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+        ) && self.preferences.cli.parent_hwnd.is_some()
+        {
+            crate::windows::focus_embedded(self.gui.window());
+        }
         if self.gui.handle_event(&event) {
             if let WindowEvent::KeyboardInput {
                 event:

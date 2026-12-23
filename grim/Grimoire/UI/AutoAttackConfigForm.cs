@@ -196,7 +196,7 @@ namespace Grimoire.UI
 
             FormClosing += (s, e) =>
             {
-                if (e.CloseReason == CloseReason.UserClosing)
+                if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
                 {
                     e.Cancel = true;
                     Hide();

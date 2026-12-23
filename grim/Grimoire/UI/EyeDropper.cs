@@ -42,7 +42,7 @@ namespace Grimoire.UI
 
         private void EyeDropper_FormClosing(object sender, System.Windows.Forms.FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
             {
                 e.Cancel = true;
                 Hide();

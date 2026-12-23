@@ -59,6 +59,9 @@ thread_local! {
     /// AQW build: set by `grimcodex_args` when this start uses Vulkan because DirectX 12
     /// crashed while starting before (the crashed file), to log it once logging is set up.
     static DX12_CRASHED: RefCell<Option<std::path::PathBuf>> = RefCell::default();
+    /// AQW build: set by `grimcodex_args` when this start uses OpenGL because both DirectX 12
+    /// and Vulkan crashed while starting before.
+    static GL_FALLBACK: RefCell<Option<(std::path::PathBuf, std::path::PathBuf)>> = RefCell::default();
     static CALLSTACK: RefCell<Option<StaticCallstack>> = RefCell::default();
     static RENDER_INFO: RefCell<Option<String>> = RefCell::default();
     static SWF_INFO: RefCell<Option<String>> = RefCell::default();
@@ -311,22 +314,38 @@ pub(crate) fn grimcodex_args_from_vec(mut args: Vec<std::ffi::OsString>) -> Vec<
     } else if cfg!(target_os = "macos") {
         // Metal is the only graphics backend macOS offers (wgpu's Vulkan port needs MoltenVK).
         "metal"
-    } else if let Some(module) = grimcodex::vulkan_crashed_before() {
-        grimcodex::add_title_note("DirectX 12: Vulkan driver crashed on this PC");
-        VULKAN_CRASHED.with(|crashed| *crashed.borrow_mut() = Some(module));
-        "dx12"
-    } else if let Some(module) = grimcodex::dx12_crashed_before() {
-        // (Before the Intel rule: a DirectX 12 that crashes at start is no use there either.)
-        grimcodex::add_title_note("Vulkan: DirectX 12 crashed on this PC");
-        DX12_CRASHED.with(|crashed| *crashed.borrow_mut() = Some(module));
-        "vulkan"
-    } else if let Some(name) = grimcodex::intel_graphics(low_power) {
-        INTEL_DX12.with(|intel| *intel.borrow_mut() = Some(name));
-        "dx12"
-    } else if cfg!(windows) {
-        "dx12"
     } else {
-        "vulkan"
+        let vk_crash = grimcodex::vulkan_crashed_before();
+        let dx_crash = grimcodex::dx12_crashed_before();
+        let gl_crash = grimcodex::gl_crashed_before();
+        match (vk_crash, dx_crash, gl_crash) {
+            (Some(vk), Some(dx), None) => {
+                grimcodex::add_title_note("OpenGL: DirectX 12 and Vulkan crashed on this PC");
+                GL_FALLBACK.with(|f| *f.borrow_mut() = Some((vk, dx)));
+                "gl"
+            }
+            (Some(vk), None, _) => {
+                grimcodex::add_title_note("DirectX 12: Vulkan driver crashed on this PC");
+                VULKAN_CRASHED.with(|crashed| *crashed.borrow_mut() = Some(vk));
+                "dx12"
+            }
+            (None, Some(dx), _) => {
+                // (Before the Intel rule: a DirectX 12 that crashes at start is no use there either.)
+                grimcodex::add_title_note("Vulkan: DirectX 12 crashed on this PC");
+                DX12_CRASHED.with(|crashed| *crashed.borrow_mut() = Some(dx));
+                "vulkan"
+            }
+            _ => {
+                if let Some(name) = grimcodex::intel_graphics(low_power) {
+                    INTEL_DX12.with(|intel| *intel.borrow_mut() = Some(name));
+                    "dx12"
+                } else if cfg!(windows) {
+                    "dx12"
+                } else {
+                    "vulkan"
+                }
+            }
+        }
     };
     let has_swf = args.iter().skip(1).any(|a| {
         a.to_str()
@@ -487,6 +506,15 @@ pub fn run_standalone() -> Result<(), Error> {
             tracing::warn!(
                 "Using Vulkan: DirectX 12 crashed on this PC while starting before ({})",
                 module.display()
+            );
+        }
+    });
+    GL_FALLBACK.with(|fallback| {
+        if let Some((vk, dx)) = &*fallback.borrow() {
+            tracing::warn!(
+                "Using OpenGL: both DirectX 12 ({}) and Vulkan ({}) crashed while starting before",
+                dx.display(),
+                vk.display()
             );
         }
     });

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-pub const VERSION: &str = "1.4.8";
+pub const VERSION: &str = "1.4.9";
 
 // --- Window title -------------------------------------------------------------------------
 
@@ -81,21 +81,27 @@ const VULKAN_STARTUP_WINDOW: Duration = Duration::from_secs(10);
 static VULKAN_STARTING: AtomicBool = AtomicBool::new(false);
 /// The same while DirectX 12 is starting (see `save_dx12_crash`).
 static DX12_STARTING: AtomicBool = AtomicBool::new(false);
+/// The same while OpenGL is starting (see `save_gl_crash`).
+static GL_STARTING: AtomicBool = AtomicBool::new(false);
 static FIRST_PRESENT: OnceLock<Instant> = OnceLock::new();
 
 /// Called before the graphics API is started (again when another one is tried after it).
-pub fn graphics_startup_begin(vulkan_wanted: bool, dx12_wanted: bool) {
+pub fn graphics_startup_begin(vulkan_wanted: bool, dx12_wanted: bool, gl_wanted: bool) {
     VULKAN_STARTING.store(vulkan_wanted, Ordering::SeqCst);
     DX12_STARTING.store(dx12_wanted, Ordering::SeqCst);
+    GL_STARTING.store(gl_wanted, Ordering::SeqCst);
 }
 
 /// Called after every presented frame.
 pub fn frame_presented() {
-    if (VULKAN_STARTING.load(Ordering::Relaxed) || DX12_STARTING.load(Ordering::Relaxed))
+    if (VULKAN_STARTING.load(Ordering::Relaxed)
+        || DX12_STARTING.load(Ordering::Relaxed)
+        || GL_STARTING.load(Ordering::Relaxed))
         && FIRST_PRESENT.get_or_init(Instant::now).elapsed() > VULKAN_STARTUP_WINDOW
     {
         VULKAN_STARTING.store(false, Ordering::Relaxed);
         DX12_STARTING.store(false, Ordering::Relaxed);
+        GL_STARTING.store(false, Ordering::Relaxed);
     }
 }
 
@@ -107,6 +113,11 @@ pub fn vulkan_starting() -> bool {
 #[cfg(windows)]
 pub fn dx12_starting() -> bool {
     DX12_STARTING.load(Ordering::SeqCst)
+}
+
+#[cfg(windows)]
+pub fn gl_starting() -> bool {
+    GL_STARTING.load(Ordering::SeqCst)
 }
 
 /// When the driver file was last changed (installed), as seconds since 1970.
@@ -170,9 +181,42 @@ pub fn dx12_crashed_before() -> Option<PathBuf> {
     crash_marker(DX12_CRASH_MARKER)
 }
 
+// --- OpenGL crashes -------------------------------------------------------------------------
+
+const GL_CRASH_MARKER: &str = "grimcodex-gl-crashed.txt";
+
+/// Remembers that OpenGL crashed in `module` while GrimCodex was starting.
+#[cfg(windows)]
+pub fn save_gl_crash(module: &Path) {
+    if saved_graphics() == Some(Graphics::Gl) {
+        save_graphics(None);
+    }
+    write_crash_marker(GL_CRASH_MARKER, module);
+}
+
+/// The file OpenGL crashed in on this PC while starting, if that still applies.
+pub fn gl_crashed_before() -> Option<PathBuf> {
+    crash_marker(GL_CRASH_MARKER)
+}
+
+/// Returns the next healthy graphics backend to try after `failed` crashed during startup.
+#[cfg(windows)]
+pub fn next_fallback_after_crash(failed: Graphics) -> Option<Graphics> {
+    let candidates = match failed {
+        Graphics::Vulkan => [Graphics::Dx12, Graphics::Gl],
+        Graphics::Dx12 => [Graphics::Vulkan, Graphics::Gl],
+        Graphics::Gl => [Graphics::Dx12, Graphics::Vulkan],
+    };
+    candidates.into_iter().find(|&g| match g {
+        Graphics::Dx12 => dx12_crashed_before().is_none(),
+        Graphics::Vulkan => vulkan_crashed_before().is_none(),
+        Graphics::Gl => gl_crashed_before().is_none(),
+    })
+}
+
 /// The graphics API the player picked in the title-bar menu (`windows::add_graphics_menu`),
-/// saved in this file as "vulkan" or "dx12"; no file means automatic. On macOS the file holds
-/// "metal" (the only backend the AQW build offers there).
+/// saved in this file as "vulkan", "dx12", or "gl"; no file means automatic. On macOS the file
+/// holds "metal" (the only backend the AQW build offers there).
 const GRAPHICS_CHOICE_FILE: &str = "grimcodex-graphics.txt";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -181,7 +225,7 @@ pub enum Graphics {
     Vulkan,
     #[cfg(not(target_os = "macos"))]
     Dx12,
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     Gl,
     #[cfg(target_os = "macos")]
     Metal,
@@ -194,7 +238,7 @@ impl Graphics {
             Graphics::Vulkan => "vulkan",
             #[cfg(not(target_os = "macos"))]
             Graphics::Dx12 => "dx12",
-            #[cfg(target_os = "linux")]
+            #[cfg(not(target_os = "macos"))]
             Graphics::Gl => "gl",
             #[cfg(target_os = "macos")]
             Graphics::Metal => "metal",
@@ -207,7 +251,7 @@ impl Graphics {
             Graphics::Vulkan => "Vulkan",
             #[cfg(not(target_os = "macos"))]
             Graphics::Dx12 => "DirectX 12",
-            #[cfg(target_os = "linux")]
+            #[cfg(not(target_os = "macos"))]
             Graphics::Gl => "OpenGL",
             #[cfg(target_os = "macos")]
             Graphics::Metal => "Metal",
@@ -234,7 +278,7 @@ pub fn saved_graphics() -> Option<Graphics> {
         "vulkan" => Some(Graphics::Vulkan),
         #[cfg(not(target_os = "macos"))]
         "dx12" => Some(Graphics::Dx12),
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         "gl" => Some(Graphics::Gl),
         #[cfg(target_os = "macos")]
         "metal" => Some(Graphics::Metal),

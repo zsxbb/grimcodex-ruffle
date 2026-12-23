@@ -921,9 +921,11 @@ namespace Grimoire.UI
 
             if (form.WindowState == FormWindowState.Minimized)
             {
-                form.WindowState = FormWindowState.Normal;
                 UISkinManager.ApplyThemeIfNeeded(form);
+                // Show before restoring WindowState so WinForms clears the Win32 WS_MINIMIZE flag
+                // even when the form was hidden while minimized (e.g. closed from the taskbar).
                 form.Show();
+                form.WindowState = FormWindowState.Normal;
                 form.Activate();
                 return;
             }
@@ -935,6 +937,8 @@ namespace Grimoire.UI
 
             UISkinManager.ApplyThemeIfNeeded(form);
             form.Show();
+            if (form.WindowState == FormWindowState.Minimized)
+                form.WindowState = FormWindowState.Normal;
             if (!form.Focused)
                 form.Activate();
         }

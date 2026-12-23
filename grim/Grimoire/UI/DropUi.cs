@@ -576,7 +576,7 @@ namespace Grimoire.UI
 
         private void DropUi_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
             {
                 e.Cancel = true;
                 if (Root.Instance != null && !Root.Instance.IsDisposed && Root.Instance.Visible && Root.Instance.WindowState != FormWindowState.Minimized)

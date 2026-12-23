@@ -86,6 +86,9 @@ pub struct GuiController {
     ui_visible: bool,
     /// Cached cursor icon while skipping idle egui passes so pointer changes still apply.
     last_idle_cursor: Option<egui::CursorIcon>,
+    /// True when running as a Win32 `WS_CHILD` embedded inside the WinForms host.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    embedded: bool,
     theme_controller: ThemeController,
     #[cfg(feature = "tracy_images")]
     tracy_frame_captures: crate::tracy::FrameCapturesHolder,
@@ -104,51 +107,8 @@ impl GuiController {
         codex_top_bar_height: u32,
     ) -> anyhow::Result<Self> {
         let wanted: wgpu::Backends = preferences.graphics_backends().into();
-        // AQW build: a driver crash from here until shortly after the first frame counts as
-        // the Vulkan driver crashing at startup (see `grimcodex`).
-        crate::grimcodex::graphics_startup_begin(
-            wanted.contains(wgpu::Backends::VULKAN),
-            wanted.contains(wgpu::Backends::DX12),
-        );
-        let open = |wanted: wgpu::Backends| -> anyhow::Result<_> {
-            let (instance, backend) = select_wgpu_backend(wanted, &window)?;
-            // (The one that is really being started: another one is used where the wanted
-            // one is not there at all.)
-            crate::grimcodex::graphics_startup_begin(
-                backend.contains(wgpu::Backends::VULKAN),
-                backend.contains(wgpu::Backends::DX12),
-            );
-            #[cfg(windows)]
-            crate::windows::test_native_crash();
-            let surface = instance.create_surface(window.clone())?;
-            let (adapter, device, queue) =
-                futures::executor::block_on(request_adapter_and_device(
-                    backend,
-                    &instance,
-                    Some(&surface),
-                    preferences.graphics_power_preference().into(),
-                ))
-                .map_err(|e| anyhow!(e.to_string()))?;
-            Ok((instance, surface, adapter, device, queue))
-        };
-        // AQW build: DirectX 12 is the default on Windows. Where it is there but cannot be
-        // started (an old graphics chip or driver), Vulkan is tried before giving up.
-        // (`RUFFLE_TEST_DX12_FAILS`, testing: DirectX 12 is taken as not startable.)
-        let first = if wanted == wgpu::Backends::DX12
-            && std::env::var_os("RUFFLE_TEST_DX12_FAILS").is_some()
-        {
-            Err(anyhow!("RUFFLE_TEST_DX12_FAILS is set"))
-        } else {
-            open(wanted)
-        };
-        let (instance, surface, adapter, device, queue) = match first {
-            Err(error) if wanted == wgpu::Backends::DX12 => {
-                tracing::warn!("DirectX 12 could not be started ({error}); trying Vulkan");
-                crate::grimcodex::graphics_startup_begin(true, false);
-                open(wgpu::Backends::VULKAN)?
-            }
-            opened => opened?,
-        };
+        let (instance, surface, adapter, device, queue) =
+            open_compatible_wgpu_backend(wanted, &window, &preferences)?;
         let adapter_info = adapter.get_info();
         crate::grimcodex::set_adapter_ids(adapter_info.vendor, adapter_info.device);
         crate::grimcodex::set_active_backend_label(match adapter_info.backend {
@@ -174,7 +134,9 @@ impl GuiController {
             adapter_info.name,
             adapter_info.device_type
         );
-        if wanted.contains(wgpu::Backends::VULKAN) && adapter_info.backend != wgpu::Backend::Vulkan
+        if wanted.contains(wgpu::Backends::VULKAN)
+            && !wanted.contains(wgpu::Backends::DX12)
+            && adapter_info.backend != wgpu::Backend::Vulkan
         {
             aqw_warn_vulkan_fallback(&preferences, adapter_info.backend, &window, &event_loop);
         } else if wanted == wgpu::Backends::DX12 && adapter_info.backend != wgpu::Backend::Dx12 {
@@ -186,6 +148,15 @@ impl GuiController {
             };
             tracing::warn!("DirectX 12 is not available; using {name}");
             crate::grimcodex::add_title_note(format!("{name}: DirectX 12 not available"));
+            window.set_title(&crate::window_title());
+        } else if wanted == wgpu::Backends::GL && adapter_info.backend != wgpu::Backend::Gl {
+            let name = match adapter_info.backend {
+                wgpu::Backend::Dx12 => "DirectX 12",
+                wgpu::Backend::Vulkan => "Vulkan",
+                other => other.to_str(),
+            };
+            tracing::warn!("OpenGL is not available; using {name}");
+            crate::grimcodex::add_title_note(format!("{name}: OpenGL not available"));
             window.set_title(&crate::window_title());
         }
         crate::grimcodex::check_gpu_choice(
@@ -336,6 +307,7 @@ impl GuiController {
             surface_format,
             ui_visible: true,
             last_idle_cursor: None,
+            embedded: preferences.cli.parent_hwnd.is_some(),
             theme_controller,
             #[cfg(feature = "tracy_images")]
             tracy_frame_captures,
@@ -594,7 +566,14 @@ impl GuiController {
                 .set_target(&self.descriptors.device, None);
         }
 
-        let raw_input = self.egui_winit.take_egui_input(&self.window);
+        let mut raw_input = self.egui_winit.take_egui_input(&self.window);
+        // AQW build (embedded WinForms mode): winit does not always deliver `Focused(true)` to
+        // a `WS_CHILD` HWND, leaving `egui`'s `input.focused` false (which makes
+        // `Response::has_focus()` return false, hiding the cursor and resetting custom inputs).
+        #[cfg(windows)]
+        if self.embedded {
+            raw_input.focused = crate::windows::is_embedded_focused(&self.window);
+        }
         let has_codex_host = self.has_codex_host();
         let show_menu = self.window.fullscreen().is_none() && !self.no_gui && !has_codex_host;
         let show_fps = !self.gui.is_low_resource() && crate::grimcodex::show_fps();
@@ -898,55 +877,124 @@ impl GuiController {
     }
 }
 
-fn select_wgpu_backend(
+fn open_compatible_wgpu_backend(
     preferred_backends: wgpu::Backends,
     window: &Arc<Window>,
-) -> anyhow::Result<(wgpu::Instance, wgpu::Backends)> {
-    for backend in preferred_backends.iter() {
-        if let Some(instance) = try_wgpu_backend(backend, window.clone()) {
-            tracing::info!(
-                "Using preferred backend {}",
-                format_list(&get_backend_names(backend), "and")
-            );
-            return Ok((instance, backend));
+    preferences: &GlobalPreferences,
+) -> anyhow::Result<(
+    wgpu::Instance,
+    wgpu::Surface<'static>,
+    wgpu::Adapter,
+    wgpu::Device,
+    wgpu::Queue,
+)> {
+    let is_crashed = |backend: wgpu::Backends| -> bool {
+        (backend == wgpu::Backends::DX12 && crate::grimcodex::dx12_crashed_before().is_some())
+            || (backend == wgpu::Backends::VULKAN
+                && crate::grimcodex::vulkan_crashed_before().is_some())
+            || (backend == wgpu::Backends::GL && crate::grimcodex::gl_crashed_before().is_some())
+    };
+
+    let native_order = if cfg!(target_os = "macos") {
+        vec![wgpu::Backends::METAL]
+    } else if cfg!(windows) {
+        vec![
+            wgpu::Backends::DX12,
+            wgpu::Backends::VULKAN,
+            wgpu::Backends::GL,
+        ]
+    } else {
+        vec![
+            wgpu::Backends::VULKAN,
+            wgpu::Backends::GL,
+            wgpu::Backends::DX12,
+        ]
+    };
+
+    // Order: preferred backends first, then healthy fallback backends, then any crash-marked
+    // or remaining backends only if nothing healthier can start.
+    let mut candidates: Vec<wgpu::Backends> = Vec::new();
+    let push_unique = |list: &mut Vec<wgpu::Backends>, b: wgpu::Backends| {
+        if !list.contains(&b) {
+            list.push(b);
+        }
+    };
+    for b in preferred_backends.iter() {
+        push_unique(&mut candidates, b);
+    }
+    for &b in &native_order {
+        if !is_crashed(b) {
+            push_unique(&mut candidates, b);
+        }
+    }
+    for &b in &native_order {
+        push_unique(&mut candidates, b);
+    }
+    for b in wgpu::Backends::all().iter() {
+        if b != wgpu::Backends::NOOP && b != wgpu::Backends::BROWSER_WEBGPU {
+            push_unique(&mut candidates, b);
         }
     }
 
-    tracing::warn!(
-        "Preferred backend(s) of {} not available; falling back to any",
-        format_list(&get_backend_names(preferred_backends), "or")
-    );
-
-    // AQW build: try the native APIs before OpenGL (plain bit order tried GL before DX12,
-    // and wgpu's GL backend is much slower on Windows). Vulkan too: it is what DirectX 12,
-    // the default on Windows, falls back to.
-    let remaining = wgpu::Backends::all() - preferred_backends;
-    let native = [
-        wgpu::Backends::DX12,
-        wgpu::Backends::VULKAN,
-        wgpu::Backends::METAL,
-        wgpu::Backends::GL,
-    ];
-    let rest = native
-        .iter()
-        .fold(remaining, |rest, backend| rest - *backend);
-    let ordered = native
-        .into_iter()
-        .filter(|b| remaining.contains(*b))
-        .chain(rest.iter());
-    for backend in ordered {
-        if let Some(instance) = try_wgpu_backend(backend, window.clone()) {
-            tracing::info!(
-                "Using fallback backend {}",
+    let mut last_err: Option<anyhow::Error> = None;
+    for backend in candidates {
+        if backend == wgpu::Backends::DX12 && std::env::var_os("RUFFLE_TEST_DX12_FAILS").is_some() {
+            let err = anyhow!("RUFFLE_TEST_DX12_FAILS is set");
+            tracing::warn!("DirectX 12 could not be started ({err}); trying next backend");
+            last_err = Some(err);
+            continue;
+        }
+        crate::grimcodex::graphics_startup_begin(
+            backend.contains(wgpu::Backends::VULKAN),
+            backend.contains(wgpu::Backends::DX12),
+            backend.contains(wgpu::Backends::GL),
+        );
+        let Some(instance) = try_wgpu_backend(backend, window.clone()) else {
+            tracing::debug!(
+                "Backend {} has no compatible adapters",
                 format_list(&get_backend_names(backend), "and")
             );
-            return Ok((instance, backend));
+            continue;
+        };
+        #[cfg(windows)]
+        crate::windows::test_native_crash();
+        let surface = match instance.create_surface(window.clone()) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to create surface on {} ({e}); trying next backend",
+                    format_list(&get_backend_names(backend), "and")
+                );
+                last_err = Some(e.into());
+                continue;
+            }
+        };
+        match futures::executor::block_on(request_adapter_and_device(
+            backend,
+            &instance,
+            Some(&surface),
+            preferences.graphics_power_preference().into(),
+        )) {
+            Ok((adapter, device, queue)) => {
+                tracing::info!(
+                    "Initialized graphics backend {}",
+                    format_list(&get_backend_names(backend), "and")
+                );
+                return Ok((instance, surface, adapter, device, queue));
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "Graphics backend {} could not be started ({e}); trying next backend",
+                    format_list(&get_backend_names(backend), "and")
+                );
+                last_err = Some(anyhow!(e.to_string()));
+            }
         }
     }
 
-    Err(anyhow!(
-        "No compatible graphics backends of any kind were available"
-    ))
+    Err(last_err.unwrap_or_else(|| {
+        anyhow!("No compatible graphics backends of any kind were available")
+    }))
 }
 
 fn try_wgpu_backend(backend: wgpu::Backends, window: Arc<Window>) -> Option<wgpu::Instance> {

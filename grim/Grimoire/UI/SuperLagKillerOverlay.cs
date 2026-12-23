@@ -5,11 +5,13 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Grimoire.Game;
 using Grimoire.Game.Data;
+using Grimoire.Networking;
 using Grimoire.Tools;
 
 namespace Grimoire.UI
@@ -33,6 +35,38 @@ namespace Grimoire.UI
             public string TargetName = "No Target";
             public int TargetHp;
             public int TargetHpMax;
+        }
+
+        private sealed class RoomPlayerItem : IEquatable<RoomPlayerItem>
+        {
+            public string Name;
+            public bool IsSelf;
+
+            public bool Equals(RoomPlayerItem other)
+            {
+                if (other == null) return false;
+                return IsSelf == other.IsSelf && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            }
+        }
+
+        private enum ChatKind
+        {
+            Zone,
+            Party,
+            Guild,
+            Whisper,
+            Mod,
+            System
+        }
+
+        private sealed class ChatEntry
+        {
+            public DateTime Time;
+            public ChatKind Kind;
+            public string Sender;
+            public string Text;
+            public bool IsSelf;
+            public string Tag;
         }
 
         private sealed class TrackedItem : IEquatable<TrackedItem>
@@ -66,10 +100,54 @@ namespace Grimoire.UI
         }
 
         private const string SearchPlaceholder = "Search inventory or temp item...";
+        private const string ChatPlaceholder = "Type a message to room...";
+        private const int MaxChatEntries = 150;
+        private const int MaxChatLength = 200;
+
+        private const int SB_VERT = 1;
+        private const int WM_USER = 0x0400;
+        private const int EM_GETSCROLLPOS = WM_USER + 221;
+        private const int EM_SETSCROLLPOS = WM_USER + 222;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SCROLLINFO
+        {
+            public uint cbSize;
+            public uint fMask;
+            public int nMin;
+            public int nMax;
+            public uint nPage;
+            public int nPos;
+            public int nTrackPos;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetScrollInfo(IntPtr hwnd, int nBar, ref SCROLLINFO lpsi);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, ref NativePoint lParam);
 
         private volatile HudSnapshot _snapshot = new HudSnapshot();
         private volatile List<TrackedItem> _allItems = new List<TrackedItem>();
         private List<TrackedItem> _displayedItems = new List<TrackedItem>();
+        private volatile List<RoomPlayerItem> _roomPlayers = new List<RoomPlayerItem>();
+        private List<RoomPlayerItem> _displayedPlayers = new List<RoomPlayerItem>();
+        private string _roomPlayersSummaryText = "0 in room";
+
+        private readonly object _chatLock = new object();
+        private readonly Queue<ChatEntry> _pendingChat = new Queue<ChatEntry>();
+        private readonly List<ChatEntry> _chatHistory = new List<ChatEntry>();
+        private int _chatFlushPending;
+        private bool _chatHooked;
+        private bool _chatNeedsRebuild;
+
         private CancellationTokenSource _pollCts;
         private readonly SemaphoreSlim _wakeSignal = new SemaphoreSlim(0, 1);
         private volatile bool _pausedByWindow;
@@ -81,16 +159,36 @@ namespace Grimoire.UI
         private readonly Button _btnClearSearch;
         private readonly SmoothItemListBox _lstItems;
 
+        private readonly SmoothItemListBox _lstPlayers;
+        private readonly RichTextBox _rtbChat;
+        private readonly Panel _chatInputHost;
+        private readonly TextBox _txtChat;
+        private readonly Button _btnSendChat;
+        private readonly Button _btnClearChat;
+
         private bool _isPlaceholderActive = true;
+        private bool _isChatPlaceholderActive = true;
         private volatile string _searchQuery = "";
         private string _inventorySummaryText = "Idle";
+
+        private bool _isTwoColumnLayout;
+        private int _layoutHeaderTopY;
+        private Rectangle _playerCardRect;
+        private Rectangle _targetCardRect;
         private Rectangle _inventoryCardRect;
         private Rectangle _searchBoxRect;
+        private Rectangle _playersCardRect;
+        private Rectangle _chatCardRect;
+        private Rectangle _chatViewportRect;
+        private Rectangle _chatInputRect;
 
         private Font _rowNameFont;
         private Font _rowQtyFont;
         private Font _rowTagFont;
         private Font _searchFont;
+        private Font _chatFont;
+        private Font _chatBoldFont;
+        private Font _miniBtnFont;
 
         public SuperLagKillerOverlay()
         {
@@ -168,6 +266,85 @@ namespace Grimoire.UI
             };
             _lstItems.DrawItem += LstItems_DrawItem;
 
+            _lstPlayers = new SmoothItemListBox
+            {
+                BorderStyle = BorderStyle.None,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                IntegralHeight = false,
+                SelectionMode = SelectionMode.None,
+                TabStop = false,
+                Visible = false,
+                BackColor = CodexThemeEngine.GetCardSurfaceColor(),
+                ForeColor = UISkinManager.TextColor
+            };
+            _lstPlayers.DrawItem += LstPlayers_DrawItem;
+
+            _rtbChat = new RichTextBox
+            {
+                BorderStyle = BorderStyle.None,
+                ReadOnly = true,
+                WordWrap = true,
+                DetectUrls = false,
+                ScrollBars = RichTextBoxScrollBars.Vertical,
+                ShortcutsEnabled = true,
+                TabStop = false,
+                Visible = false,
+                BackColor = CodexThemeEngine.GetCardSurfaceColor(),
+                ForeColor = UISkinManager.TextColor
+            };
+
+            _chatInputHost = new Panel
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = UISkinManager.NormalColor,
+                Cursor = Cursors.IBeam
+            };
+
+            _txtChat = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = UISkinManager.NormalColor,
+                ForeColor = UISkinManager.SecondaryTextColor,
+                Text = ChatPlaceholder,
+                MaxLength = MaxChatLength,
+                TabStop = true
+            };
+            _txtChat.GotFocus += TxtChat_GotFocus;
+            _txtChat.LostFocus += TxtChat_LostFocus;
+            _txtChat.KeyDown += TxtChat_KeyDown;
+
+            _chatInputHost.Controls.Add(_txtChat);
+            _chatInputHost.Click += (s, e) => _txtChat.Focus();
+
+            _btnSendChat = new Button
+            {
+                Text = "Send",
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+                BackColor = UISkinManager.NormalColor,
+                ForeColor = UISkinManager.TextColor
+            };
+            _btnSendChat.FlatAppearance.BorderColor = UISkinManager.BorderColor;
+            _btnSendChat.FlatAppearance.BorderSize = 1;
+            _btnSendChat.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
+            _btnSendChat.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
+            _btnSendChat.Click += (s, e) => SendChatMessage();
+
+            _btnClearChat = new Button
+            {
+                Text = "Clear",
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+                BackColor = CodexThemeEngine.GetCardSurfaceColor(),
+                ForeColor = UISkinManager.SecondaryTextColor
+            };
+            _btnClearChat.FlatAppearance.BorderSize = 0;
+            _btnClearChat.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
+            _btnClearChat.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
+            _btnClearChat.Click += (s, e) => ClearChatHistory();
+
             _btnDisable = new Button
             {
                 Text = "Disable Super Lag Killer",
@@ -185,6 +362,11 @@ namespace Grimoire.UI
 
             Controls.Add(_searchHost);
             Controls.Add(_lstItems);
+            Controls.Add(_lstPlayers);
+            Controls.Add(_rtbChat);
+            Controls.Add(_chatInputHost);
+            Controls.Add(_btnSendChat);
+            Controls.Add(_btnClearChat);
             Controls.Add(_btnDisable);
 
             Resize += (s, e) => LayoutOverlayControls();
@@ -250,6 +432,40 @@ namespace Grimoire.UI
             }
         }
 
+        private void TxtChat_GotFocus(object sender, EventArgs e)
+        {
+            if (_isChatPlaceholderActive)
+            {
+                _isChatPlaceholderActive = false;
+                _txtChat.Text = "";
+                _txtChat.ForeColor = UISkinManager.TextColor;
+            }
+        }
+
+        private void TxtChat_LostFocus(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(_txtChat.Text))
+            {
+                _isChatPlaceholderActive = true;
+                _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
+                _txtChat.Text = ChatPlaceholder;
+            }
+        }
+
+        private void TxtChat_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                SendChatMessage();
+            }
+            else if (e.KeyCode == Keys.Escape && !_isChatPlaceholderActive && _txtChat.Text.Length > 0)
+            {
+                _txtChat.Text = "";
+                e.SuppressKeyPress = true;
+            }
+        }
+
         public void SetWindowPaused(bool paused)
         {
             bool wasPaused = _pausedByWindow;
@@ -258,6 +474,7 @@ namespace Grimoire.UI
             {
                 if (!string.IsNullOrEmpty(_searchQuery))
                     _inventoryFetchRequested = true;
+                ScheduleChatFlush();
                 SignalPollWake();
             }
         }
@@ -275,6 +492,7 @@ namespace Grimoire.UI
         public void Activate()
         {
             StopPolling();
+            HookChat();
             BackColor = UISkinManager.BaseColor;
             ApplyControlThemes();
             Visible = true;
@@ -283,6 +501,8 @@ namespace Grimoire.UI
             if (!string.IsNullOrEmpty(_searchQuery))
                 _inventoryFetchRequested = true;
             RefreshFilteredList(forceRedraw: true);
+            RefreshRoomPlayersList(forceRedraw: true);
+            ScheduleChatFlush();
             Invalidate();
 
             _pollCts = new CancellationTokenSource();
@@ -293,7 +513,32 @@ namespace Grimoire.UI
         public void Deactivate()
         {
             StopPolling();
+            UnhookChat();
             Visible = false;
+        }
+
+        private void HookChat()
+        {
+            if (_chatHooked)
+                return;
+            try
+            {
+                Proxy.Instance.ReceivedFromServer += OnServerMessage;
+                _chatHooked = true;
+            }
+            catch { }
+        }
+
+        private void UnhookChat()
+        {
+            if (!_chatHooked)
+                return;
+            _chatHooked = false;
+            try
+            {
+                Proxy.Instance.ReceivedFromServer -= OnServerMessage;
+            }
+            catch { }
         }
 
         private void StopPolling()
@@ -336,11 +581,17 @@ namespace Grimoire.UI
             _rowQtyFont?.Dispose();
             _rowTagFont?.Dispose();
             _searchFont?.Dispose();
+            _chatFont?.Dispose();
+            _chatBoldFont?.Dispose();
+            _miniBtnFont?.Dispose();
 
             _rowNameFont = new Font(HudFontFamily, 8.25f, FontStyle.Regular);
             _rowQtyFont = new Font(HudFontFamily, 8.25f, FontStyle.Bold);
             _rowTagFont = new Font(HudFontFamily, 6.75f, FontStyle.Bold);
             _searchFont = new Font(HudFontFamily, 8.5f, FontStyle.Regular);
+            _chatFont = new Font(HudFontFamily, 8.25f, FontStyle.Regular);
+            _chatBoldFont = new Font(HudFontFamily, 8.25f, FontStyle.Bold);
+            _miniBtnFont = new Font(HudFontFamily, 7.25f, FontStyle.Bold);
         }
 
         private void ApplyControlThemes()
@@ -373,35 +624,32 @@ namespace Grimoire.UI
             _lstItems.BackColor = cardBg;
             _lstItems.ForeColor = UISkinManager.TextColor;
             _lstItems.ItemHeight = Math.Max(20, (int)Math.Round(22f * dpi));
-        }
 
-        private int ComputeInventoryCardHeight(float dpi)
-        {
-            int headerH = (int)Math.Round(20f * dpi);
-            int gap = (int)Math.Round(8f * dpi);
-            int playerCardH = (int)Math.Round(104f * dpi);
-            int targetCardH = (int)Math.Round(70f * dpi);
-            int btnGap = (int)Math.Round(12f * dpi);
-            int btnH = (int)Math.Round(26f * dpi);
-            int verticalMargin = (int)Math.Round(28f * dpi);
+            _lstPlayers.BackColor = cardBg;
+            _lstPlayers.ForeColor = UISkinManager.TextColor;
+            _lstPlayers.ItemHeight = Math.Max(19, (int)Math.Round(20f * dpi));
 
-            int fixedH = headerH + gap + playerCardH + gap + targetCardH + gap + btnGap + btnH + verticalMargin;
-            int available = ClientSize.Height - fixedH;
-            int minH = (int)Math.Round(116f * dpi);
-            int maxH = (int)Math.Round(210f * dpi);
-            return Math.Max(minH, Math.Min(maxH, available));
-        }
+            _rtbChat.BackColor = cardBg;
+            _rtbChat.ForeColor = UISkinManager.TextColor;
+            _rtbChat.Font = _chatFont;
 
-        private int GetContentHeight(float dpi, out int invCardH)
-        {
-            int headerH = (int)Math.Round(20f * dpi);
-            int gap = (int)Math.Round(8f * dpi);
-            int playerCardH = (int)Math.Round(104f * dpi);
-            int targetCardH = (int)Math.Round(70f * dpi);
-            invCardH = ComputeInventoryCardHeight(dpi);
-            int btnGap = (int)Math.Round(12f * dpi);
-            int btnH = (int)Math.Round(26f * dpi);
-            return headerH + gap + playerCardH + gap + targetCardH + gap + invCardH + btnGap + btnH;
+            _chatInputHost.BackColor = inputBg;
+            _txtChat.BackColor = inputBg;
+            _txtChat.ForeColor = _isChatPlaceholderActive ? UISkinManager.SecondaryTextColor : UISkinManager.TextColor;
+            _txtChat.Font = _searchFont;
+
+            _btnSendChat.BackColor = inputBg;
+            _btnSendChat.ForeColor = UISkinManager.TextColor;
+            _btnSendChat.FlatAppearance.BorderColor = UISkinManager.BorderColor;
+            _btnSendChat.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
+            _btnSendChat.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
+            _btnSendChat.Font = _rowQtyFont;
+
+            _btnClearChat.BackColor = cardBg;
+            _btnClearChat.ForeColor = UISkinManager.SecondaryTextColor;
+            _btnClearChat.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
+            _btnClearChat.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
+            _btnClearChat.Font = _miniBtnFont;
         }
 
         private void LayoutOverlayControls()
@@ -410,26 +658,97 @@ namespace Grimoire.UI
                 return;
 
             float dpi = CodexThemeEngine.GetDpiScale(this);
-            int cardW = Math.Min(ClientSize.Width - (int)Math.Round(28f * dpi), (int)Math.Round(380f * dpi));
-            if (cardW < 240) cardW = Math.Max(190, ClientSize.Width - 16);
-
-            int totalH = GetContentHeight(dpi, out int invCardH);
-            int startX = (ClientSize.Width - cardW) / 2;
-            int topY = Math.Max((int)Math.Round(10f * dpi), (ClientSize.Height - totalH) / 2);
-
             int headerH = (int)Math.Round(20f * dpi);
             int gap = (int)Math.Round(8f * dpi);
+            int btnGap = (int)Math.Round(12f * dpi);
+            int btnH = _btnDisable.Height;
+            int topBottomMargin = (int)Math.Round(24f * dpi);
+            int pad = (int)Math.Round(11f * dpi);
+
             int playerCardH = (int)Math.Round(104f * dpi);
             int targetCardH = (int)Math.Round(70f * dpi);
 
-            int invY = topY + headerH + gap + playerCardH + gap + targetCardH + gap;
-            _inventoryCardRect = new Rectangle(startX, invY, cardW, invCardH);
+            int twoColThreshold = (int)Math.Round(600f * dpi);
+            _isTwoColumnLayout = ClientSize.Width >= twoColThreshold;
 
-            int pad = (int)Math.Round(11f * dpi);
-            int innerW = Math.Max(80, cardW - pad * 2);
-            int searchY = invY + (int)Math.Round(26f * dpi);
+            if (_isTwoColumnLayout)
+            {
+                int sideMargin = (int)Math.Round(20f * dpi);
+                int colGap = (int)Math.Round(10f * dpi);
+                int maxColW = (int)Math.Round(390f * dpi);
+                int colW = Math.Min(maxColW, (ClientSize.Width - sideMargin * 2 - colGap) / 2);
+                if (colW < 240) colW = Math.Max(200, (ClientSize.Width - sideMargin * 2 - colGap) / 2);
+
+                int totalW = colW * 2 + colGap;
+                int leftX = (ClientSize.Width - totalW) / 2;
+                int rightX = leftX + colW + colGap;
+
+                int fixedOuterH = headerH + gap + btnGap + btnH + topBottomMargin;
+                int availBodyH = ClientSize.Height - fixedOuterH;
+                int minBodyH = playerCardH + gap + targetCardH + gap + (int)Math.Round(116f * dpi);
+                int maxBodyH = (int)Math.Round(450f * dpi);
+                int bodyH = Math.Max(minBodyH, Math.Min(maxBodyH, availBodyH));
+
+                int totalH = headerH + gap + bodyH + btnGap + btnH;
+                _layoutHeaderTopY = Math.Max((int)Math.Round(10f * dpi), (ClientSize.Height - totalH) / 2);
+                int bodyY = _layoutHeaderTopY + headerH + gap;
+
+                _playerCardRect = new Rectangle(leftX, bodyY, colW, playerCardH);
+                _targetCardRect = new Rectangle(leftX, _playerCardRect.Bottom + gap, colW, targetCardH);
+                int invY = _targetCardRect.Bottom + gap;
+                int invH = Math.Max((int)Math.Round(110f * dpi), bodyY + bodyH - invY);
+                _inventoryCardRect = new Rectangle(leftX, invY, colW, invH);
+
+                int playersH = (int)Math.Round(bodyH * 0.36f);
+                int minPlayersH = (int)Math.Round(118f * dpi);
+                int maxPlayersH = (int)Math.Round(176f * dpi);
+                playersH = Math.Max(minPlayersH, Math.Min(maxPlayersH, playersH));
+                _playersCardRect = new Rectangle(rightX, bodyY, colW, playersH);
+
+                int chatY = _playersCardRect.Bottom + gap;
+                int chatH = Math.Max((int)Math.Round(150f * dpi), bodyY + bodyH - chatY);
+                _chatCardRect = new Rectangle(rightX, chatY, colW, chatH);
+
+                int btnY = bodyY + bodyH + btnGap;
+                int btnX = (ClientSize.Width - _btnDisable.Width) / 2;
+                _btnDisable.Location = new Point(Math.Max(8, btnX), Math.Max(8, btnY));
+            }
+            else
+            {
+                int cardW = Math.Min(ClientSize.Width - (int)Math.Round(28f * dpi), (int)Math.Round(380f * dpi));
+                if (cardW < 240) cardW = Math.Max(190, ClientSize.Width - 16);
+                int startX = (ClientSize.Width - cardW) / 2;
+
+                int fixedH = headerH + gap + playerCardH + gap + targetCardH + gap + gap + gap + btnGap + btnH + topBottomMargin;
+                int rem = Math.Max(220, ClientSize.Height - fixedH);
+                int invH = Math.Max((int)Math.Round(76f * dpi), Math.Min((int)Math.Round(120f * dpi), rem / 3));
+                int playersH = Math.Max((int)Math.Round(66f * dpi), Math.Min((int)Math.Round(96f * dpi), rem / 4));
+                int chatH = Math.Max((int)Math.Round(96f * dpi), rem - invH - playersH);
+
+                int totalH = headerH + gap + playerCardH + gap + targetCardH + gap + invH + gap + playersH + gap + chatH + btnGap + btnH;
+                _layoutHeaderTopY = Math.Max((int)Math.Round(8f * dpi), (ClientSize.Height - totalH) / 2);
+                int y = _layoutHeaderTopY + headerH + gap;
+
+                _playerCardRect = new Rectangle(startX, y, cardW, playerCardH);
+                y += playerCardH + gap;
+                _targetCardRect = new Rectangle(startX, y, cardW, targetCardH);
+                y += targetCardH + gap;
+                _inventoryCardRect = new Rectangle(startX, y, cardW, invH);
+                y += invH + gap;
+                _playersCardRect = new Rectangle(startX, y, cardW, playersH);
+                y += playersH + gap;
+                _chatCardRect = new Rectangle(startX, y, cardW, chatH);
+                y += chatH + btnGap;
+
+                int btnX = (ClientSize.Width - _btnDisable.Width) / 2;
+                _btnDisable.Location = new Point(Math.Max(8, btnX), Math.Max(8, y));
+            }
+
+            // Inventory card internals
+            int invInnerW = Math.Max(80, _inventoryCardRect.Width - pad * 2);
+            int searchY = _inventoryCardRect.Y + (int)Math.Round(26f * dpi);
             int searchH = (int)Math.Round(24f * dpi);
-            _searchBoxRect = new Rectangle(startX + pad, searchY, innerW, searchH);
+            _searchBoxRect = new Rectangle(_inventoryCardRect.X + pad, searchY, invInnerW, searchH);
 
             _searchHost.SetBounds(
                 _searchBoxRect.X + 1,
@@ -439,12 +758,66 @@ namespace Grimoire.UI
             LayoutSearchInnerControls();
 
             int listY = _searchBoxRect.Bottom + (int)Math.Round(6f * dpi);
-            int listH = Math.Max(36, _inventoryCardRect.Bottom - listY - (int)Math.Round(8f * dpi));
-            _lstItems.SetBounds(startX + pad, listY, innerW, listH);
+            int listH = Math.Max(28, _inventoryCardRect.Bottom - listY - (int)Math.Round(8f * dpi));
+            _lstItems.SetBounds(_inventoryCardRect.X + pad, listY, invInnerW, listH);
 
-            int btnY = topY + totalH - _btnDisable.Height;
-            int btnX = (ClientSize.Width - _btnDisable.Width) / 2;
-            _btnDisable.Location = new Point(Math.Max(8, btnX), Math.Max(8, btnY));
+            // Room Players card internals
+            int pInnerW = Math.Max(80, _playersCardRect.Width - pad * 2);
+            int pListY = _playersCardRect.Y + (int)Math.Round(26f * dpi);
+            int pListH = Math.Max(24, _playersCardRect.Bottom - pListY - (int)Math.Round(8f * dpi));
+            _lstPlayers.SetBounds(_playersCardRect.X + pad, pListY, pInnerW, pListH);
+
+            // Room Chat card internals
+            int cInnerW = Math.Max(80, _chatCardRect.Width - pad * 2);
+            int clearW = (int)Math.Round(40f * dpi);
+            int clearH = (int)Math.Round(16f * dpi);
+            _btnClearChat.SetBounds(
+                _chatCardRect.Right - pad - clearW,
+                _chatCardRect.Y + (int)Math.Round(6f * dpi),
+                clearW,
+                clearH);
+
+            int sendW = (int)Math.Round(54f * dpi);
+            int sendGap = (int)Math.Round(6f * dpi);
+            int inputH = (int)Math.Round(24f * dpi);
+            int inputY = _chatCardRect.Bottom - pad - inputH;
+            int inputW = Math.Max(40, cInnerW - sendW - sendGap);
+
+            _chatInputRect = new Rectangle(_chatCardRect.X + pad, inputY, inputW, inputH);
+            _chatInputHost.SetBounds(
+                _chatInputRect.X + 1,
+                _chatInputRect.Y + 1,
+                Math.Max(30, _chatInputRect.Width - 2),
+                Math.Max(16, _chatInputRect.Height - 2));
+            LayoutChatInnerControls();
+
+            _btnSendChat.SetBounds(
+                _chatInputRect.Right + sendGap,
+                inputY,
+                sendW,
+                inputH);
+
+            int chatTopY = _chatCardRect.Y + (int)Math.Round(26f * dpi);
+            int chatViewH = Math.Max(24, _chatInputRect.Top - chatTopY - (int)Math.Round(6f * dpi));
+            _chatViewportRect = new Rectangle(_chatCardRect.X + pad, chatTopY, cInnerW, chatViewH);
+            _rtbChat.SetBounds(_chatViewportRect.X, _chatViewportRect.Y, _chatViewportRect.Width, _chatViewportRect.Height);
+        }
+
+        private void LayoutChatInnerControls()
+        {
+            if (_chatInputHost == null || _chatInputHost.IsDisposed)
+                return;
+
+            float dpi = CodexThemeEngine.GetDpiScale(this);
+            int hPad = (int)Math.Round(6f * dpi);
+            int txtH = _txtChat.PreferredHeight;
+            int txtY = Math.Max(1, (_chatInputHost.Height - txtH) / 2);
+
+            _txtChat.SetBounds(
+                hPad,
+                txtY,
+                Math.Max(24, _chatInputHost.Width - hPad * 2),
+                txtH);
         }
 
         private void LayoutSearchInnerControls()
@@ -477,6 +850,10 @@ namespace Grimoire.UI
         private async Task PollLoopAsync(CancellationToken ct)
         {
             int invTick = 0;
+            int roomTick = 0;
+            string lastMap = null;
+            bool wasLoggedIn = false;
+
             while (!ct.IsCancellationRequested)
             {
                 if (_pausedByWindow)
@@ -500,6 +877,7 @@ namespace Grimoire.UI
 
                     bool hasQuery = !string.IsNullOrEmpty(_searchQuery);
                     bool inventoryUpdated = false;
+                    bool playersUpdated = false;
 
                     if (next.IsLoggedIn && hasQuery)
                     {
@@ -527,9 +905,37 @@ namespace Grimoire.UI
                         }
                     }
 
+                    if (next.IsLoggedIn)
+                    {
+                        bool mapChanged = !wasLoggedIn || !string.Equals(lastMap, next.Map, StringComparison.OrdinalIgnoreCase);
+                        if (mapChanged || roomTick % 2 == 0)
+                        {
+                            var players = ReadRoomPlayers(next.Username);
+                            if (players != null)
+                            {
+                                _roomPlayers = players;
+                                playersUpdated = true;
+                            }
+                        }
+                        lastMap = next.Map;
+                        roomTick++;
+                    }
+                    else
+                    {
+                        roomTick = 0;
+                        lastMap = null;
+                        if (_roomPlayers.Count > 0)
+                        {
+                            _roomPlayers = new List<RoomPlayerItem>();
+                            playersUpdated = true;
+                        }
+                    }
+                    wasLoggedIn = next.IsLoggedIn;
+
                     if (!IsDisposed && IsHandleCreated && Visible)
                     {
                         bool shouldUpdateList = inventoryUpdated;
+                        bool shouldUpdatePlayers = playersUpdated;
                         try
                         {
                             BeginInvoke(new Action(() =>
@@ -538,6 +944,8 @@ namespace Grimoire.UI
                                     return;
                                 if (shouldUpdateList)
                                     RefreshFilteredList(forceRedraw: false);
+                                if (shouldUpdatePlayers)
+                                    RefreshRoomPlayersList(forceRedraw: false);
                                 Invalidate();
                             }));
                         }
@@ -556,6 +964,539 @@ namespace Grimoire.UI
                 }
                 catch { }
             }
+        }
+
+        private static List<RoomPlayerItem> ReadRoomPlayers(string selfUsername)
+        {
+            var map = new Dictionary<string, RoomPlayerItem>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                List<string> rawPlayers = World.PlayersInMap;
+                if (rawPlayers != null)
+                {
+                    foreach (string p in rawPlayers)
+                    {
+                        if (string.IsNullOrWhiteSpace(p))
+                            continue;
+                        string name = p.Trim().Trim('"');
+                        if (name.Length == 0 || name.Equals("null", StringComparison.OrdinalIgnoreCase) || name.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (!map.ContainsKey(name))
+                        {
+                            map[name] = new RoomPlayerItem
+                            {
+                                Name = name,
+                                IsSelf = !string.IsNullOrEmpty(selfUsername) && name.Equals(selfUsername, StringComparison.OrdinalIgnoreCase)
+                            };
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+
+            if (map.Count == 0 && !string.IsNullOrEmpty(selfUsername) && !selfUsername.Equals("-", StringComparison.Ordinal))
+            {
+                return new List<RoomPlayerItem>();
+            }
+
+            return map.Values
+                .OrderByDescending(x => x.IsSelf)
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private void RefreshRoomPlayersList(bool forceRedraw)
+        {
+            if (_lstPlayers == null || _lstPlayers.IsDisposed)
+                return;
+
+            List<RoomPlayerItem> source = _roomPlayers ?? new List<RoomPlayerItem>();
+            string nextSummary = $"{source.Count} in room";
+
+            bool changed = forceRedraw
+                || !string.Equals(_roomPlayersSummaryText, nextSummary, StringComparison.Ordinal)
+                || source.Count != _displayedPlayers.Count;
+
+            if (!changed)
+            {
+                for (int i = 0; i < source.Count; i++)
+                {
+                    if (!source[i].Equals(_displayedPlayers[i]))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!changed)
+                return;
+
+            _roomPlayersSummaryText = nextSummary;
+            _displayedPlayers = new List<RoomPlayerItem>(source);
+
+            int prevTopIndex = _lstPlayers.TopIndex;
+            _lstPlayers.BeginUpdate();
+            try
+            {
+                _lstPlayers.Items.Clear();
+                foreach (var p in _displayedPlayers)
+                {
+                    _lstPlayers.Items.Add(p);
+                }
+
+                if (prevTopIndex >= 0 && prevTopIndex < _lstPlayers.Items.Count)
+                    _lstPlayers.TopIndex = prevTopIndex;
+            }
+            finally
+            {
+                _lstPlayers.EndUpdate();
+            }
+
+            _lstPlayers.Visible = _displayedPlayers.Count > 0;
+            Invalidate(_playersCardRect);
+        }
+
+        private void LstPlayers_DrawItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _lstPlayers.Items.Count)
+                return;
+
+            var player = _lstPlayers.Items[e.Index] as RoomPlayerItem;
+            if (player == null)
+                return;
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float dpi = CodexThemeEngine.GetDpiScale(this);
+
+            Color cardBg = CodexThemeEngine.GetCardSurfaceColor();
+            Color subColor = UISkinManager.SecondaryTextColor;
+            Color accent = UISkinManager.AccentColor;
+            Color textColor = player.IsSelf ? accent : UISkinManager.TextColor;
+
+            using (var bgBrush = new SolidBrush(cardBg))
+                g.FillRectangle(bgBrush, e.Bounds);
+
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            Font nameFont = player.IsSelf ? (_rowQtyFont ?? Font) : (_rowNameFont ?? Font);
+            Font tagFont = _rowTagFont ?? Font;
+
+            int padX = (int)Math.Round(6f * dpi);
+            int leftX = e.Bounds.X + padX;
+            int rightLimit = e.Bounds.Right - padX;
+
+            if (player.IsSelf)
+            {
+                const string tag = "YOU";
+                Size tagSize = TextRenderer.MeasureText(g, tag, tagFont, Size.Empty, flags);
+                int tw = tagSize.Width + (int)Math.Round(8f * dpi);
+                int th = Math.Min(e.Bounds.Height - 4, tagSize.Height + (int)Math.Round(2f * dpi));
+                Rectangle tagRect = new Rectangle(rightLimit - tw, e.Bounds.Y + (e.Bounds.Height - th) / 2, tw, th);
+                DrawRoundedFill(g, tagRect, Color.FromArgb(24, 52, 82), (int)Math.Round(3f * dpi));
+                TextRenderer.DrawText(g, tag, tagFont, tagRect, accent, flags | TextFormatFlags.HorizontalCenter);
+                rightLimit = tagRect.Left - (int)Math.Round(6f * dpi);
+            }
+
+            int dotSize = Math.Max(4, (int)Math.Round(5f * dpi));
+            Color dotColor = player.IsSelf ? accent : Color.FromArgb(72, 199, 116);
+            using (var dotBrush = new SolidBrush(dotColor))
+                g.FillEllipse(dotBrush, leftX, e.Bounds.Y + (e.Bounds.Height - dotSize) / 2f, dotSize, dotSize);
+            leftX += dotSize + (int)Math.Round(7f * dpi);
+
+            Rectangle nameRect = new Rectangle(leftX, e.Bounds.Y, Math.Max(20, rightLimit - leftX), e.Bounds.Height);
+            TextRenderer.DrawText(g, player.Name, nameFont, nameRect, textColor, flags | TextFormatFlags.EndEllipsis);
+
+            if (e.Index < _lstPlayers.Items.Count - 1)
+            {
+                using (var sepPen = new Pen(Color.FromArgb(28, subColor), 1f))
+                    g.DrawLine(sepPen, e.Bounds.X + padX, e.Bounds.Bottom - 1, e.Bounds.Right - padX, e.Bounds.Bottom - 1);
+            }
+        }
+
+        private void OnServerMessage(Networking.Message message)
+        {
+            if (!_chatHooked || IsDisposed)
+                return;
+
+            var xt = message as XtMessage;
+            if (xt == null || xt.Arguments == null || xt.Arguments.Length < 5)
+                return;
+
+            string cmd = xt.Command;
+            if (string.IsNullOrEmpty(cmd))
+                return;
+
+            string rawText = xt.Arguments[4] ?? "";
+            if (string.IsNullOrWhiteSpace(rawText))
+                return;
+
+            if (rawText.IndexOf("[CodexVoicePing:", StringComparison.Ordinal) >= 0 ||
+                rawText.IndexOf("[CodexVoiceReply:", StringComparison.Ordinal) >= 0 ||
+                rawText.IndexOf("[CodexVoiceDisconnect]", StringComparison.Ordinal) >= 0)
+            {
+                return;
+            }
+
+            string selfName = _snapshot?.Username;
+            ChatEntry entry = null;
+
+            switch (cmd)
+            {
+                case "chatm":
+                    {
+                        ChatKind kind = ChatKind.Zone;
+                        string tag = null;
+                        string body = rawText;
+
+                        int tilde = rawText.IndexOf('~');
+                        if (tilde > 0)
+                        {
+                            string prefix = rawText.Substring(0, tilde).ToLowerInvariant();
+                            body = rawText.Substring(tilde + 1);
+                            if (prefix == "guild")
+                            {
+                                kind = ChatKind.Guild;
+                                tag = "GUILD";
+                            }
+                            else if (prefix == "party")
+                            {
+                                kind = ChatKind.Party;
+                                tag = "PARTY";
+                            }
+                            else if (prefix == "moderator" || prefix == "mod")
+                            {
+                                kind = ChatKind.Mod;
+                                tag = "MOD";
+                            }
+                            else if (prefix == "server" || prefix == "admin")
+                            {
+                                kind = ChatKind.System;
+                                tag = "SYS";
+                            }
+                        }
+
+                        string rawSender = xt.Arguments.Length > 5 ? (xt.Arguments[5] ?? "") : "";
+                        int senderTilde = rawSender.IndexOf('~');
+                        string sender = (senderTilde >= 0 ? rawSender.Substring(senderTilde + 1) : rawSender).Trim();
+
+                        entry = new ChatEntry
+                        {
+                            Time = DateTime.Now,
+                            Kind = kind,
+                            Tag = tag,
+                            Sender = sender,
+                            Text = body,
+                            IsSelf = !string.IsNullOrEmpty(selfName) && sender.Equals(selfName, StringComparison.OrdinalIgnoreCase)
+                        };
+                        break;
+                    }
+                case "whisper":
+                    {
+                        string from = xt.Arguments.Length > 5 ? (xt.Arguments[5] ?? "").Trim() : "";
+                        string to = xt.Arguments.Length > 6 ? (xt.Arguments[6] ?? "").Trim() : "";
+                        bool fromMe = !string.IsNullOrEmpty(selfName) && from.Equals(selfName, StringComparison.OrdinalIgnoreCase);
+                        entry = new ChatEntry
+                        {
+                            Time = DateTime.Now,
+                            Kind = ChatKind.Whisper,
+                            Tag = fromMe ? "TO" : "FROM",
+                            Sender = fromMe ? to : from,
+                            Text = rawText,
+                            IsSelf = fromMe
+                        };
+                        break;
+                    }
+                case "warning":
+                case "message":
+                    {
+                        entry = new ChatEntry
+                        {
+                            Time = DateTime.Now,
+                            Kind = ChatKind.System,
+                            Tag = "SYS",
+                            Sender = "",
+                            Text = rawText,
+                            IsSelf = false
+                        };
+                        break;
+                    }
+            }
+
+            if (entry != null)
+            {
+                EnqueueChatEntry(entry);
+            }
+        }
+
+        private void EnqueueChatEntry(ChatEntry entry)
+        {
+            lock (_chatLock)
+            {
+                _pendingChat.Enqueue(entry);
+                while (_pendingChat.Count > MaxChatEntries)
+                    _pendingChat.Dequeue();
+            }
+            ScheduleChatFlush();
+        }
+
+        private void ScheduleChatFlush()
+        {
+            if (_pausedByWindow || IsDisposed || !IsHandleCreated || !Visible)
+                return;
+
+            if (Interlocked.CompareExchange(ref _chatFlushPending, 1, 0) != 0)
+                return;
+
+            try
+            {
+                BeginInvoke(new Action(FlushPendingChatOnUi));
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _chatFlushPending, 0);
+            }
+        }
+
+        private void FlushPendingChatOnUi()
+        {
+            Interlocked.Exchange(ref _chatFlushPending, 0);
+            if (IsDisposed || _rtbChat == null || _rtbChat.IsDisposed)
+                return;
+
+            List<ChatEntry> incoming = null;
+            lock (_chatLock)
+            {
+                if (_pendingChat.Count > 0)
+                {
+                    incoming = new List<ChatEntry>(_pendingChat.Count);
+                    while (_pendingChat.Count > 0)
+                        incoming.Add(_pendingChat.Dequeue());
+                }
+            }
+
+            if ((incoming == null || incoming.Count == 0) && !_chatNeedsRebuild)
+                return;
+
+            bool scrollToEnd = IsChatNearBottom();
+            bool addedAny = false;
+
+            if (incoming != null && incoming.Count > 0)
+            {
+                foreach (var entry in incoming)
+                {
+                    _chatHistory.Add(entry);
+                    if (entry.IsSelf)
+                        scrollToEnd = true;
+                }
+                addedAny = true;
+            }
+
+            if (_chatHistory.Count > MaxChatEntries)
+            {
+                _chatHistory.RemoveRange(0, _chatHistory.Count - MaxChatEntries);
+                _chatNeedsRebuild = true;
+            }
+
+            if (_chatHistory.Count == 0)
+            {
+                _chatNeedsRebuild = false;
+                _rtbChat.Clear();
+                _rtbChat.Visible = false;
+                Invalidate(_chatCardRect);
+                return;
+            }
+
+            if (!_rtbChat.Visible)
+            {
+                _rtbChat.Visible = true;
+                Invalidate(_chatCardRect);
+            }
+
+            NativePoint savedScroll = default;
+            if (!scrollToEnd)
+                SendMessage(_rtbChat.Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref savedScroll);
+
+            if (_chatNeedsRebuild)
+            {
+                _chatNeedsRebuild = false;
+                _rtbChat.Clear();
+                foreach (var entry in _chatHistory)
+                    AppendChatEntryToBox(entry);
+            }
+            else if (addedAny)
+            {
+                foreach (var entry in incoming)
+                    AppendChatEntryToBox(entry);
+            }
+
+            if (scrollToEnd)
+            {
+                _rtbChat.SelectionStart = _rtbChat.TextLength;
+                _rtbChat.ScrollToCaret();
+            }
+            else
+            {
+                SendMessage(_rtbChat.Handle, EM_SETSCROLLPOS, IntPtr.Zero, ref savedScroll);
+            }
+        }
+
+        private bool IsChatNearBottom()
+        {
+            if (!_rtbChat.IsHandleCreated || _rtbChat.TextLength == 0)
+                return true;
+
+            try
+            {
+                var si = new SCROLLINFO
+                {
+                    cbSize = (uint)Marshal.SizeOf(typeof(SCROLLINFO)),
+                    fMask = 0x17 // SIF_ALL
+                };
+                if (!GetScrollInfo(_rtbChat.Handle, SB_VERT, ref si))
+                    return true;
+                if (si.nMax <= (int)si.nPage)
+                    return true;
+                return (si.nPos + (int)si.nPage) >= (si.nMax - 12);
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private void AppendChatEntryToBox(ChatEntry entry)
+        {
+            if (_rtbChat.TextLength > 0)
+                _rtbChat.AppendText("\n");
+
+            Font regular = _chatFont ?? Font;
+            Font bold = _chatBoldFont ?? Font;
+            Color muted = Color.FromArgb(138, 138, 148);
+            Color bodyColor = Color.FromArgb(242, 242, 246);
+            Color accent = UISkinManager.AccentColor;
+
+            AppendColoredSegment($"[{entry.Time:HH:mm}] ", muted, regular);
+
+            if (!string.IsNullOrEmpty(entry.Tag))
+            {
+                Color tagColor;
+                switch (entry.Kind)
+                {
+                    case ChatKind.Guild:
+                        tagColor = Color.FromArgb(72, 199, 116);
+                        break;
+                    case ChatKind.Party:
+                        tagColor = Color.FromArgb(86, 204, 242);
+                        break;
+                    case ChatKind.Whisper:
+                        tagColor = Color.FromArgb(199, 125, 255);
+                        break;
+                    case ChatKind.Mod:
+                        tagColor = Color.FromArgb(242, 201, 76);
+                        break;
+                    default:
+                        tagColor = Color.FromArgb(242, 170, 76);
+                        break;
+                }
+                AppendColoredSegment($"[{entry.Tag}] ", tagColor, bold);
+            }
+
+            if (!string.IsNullOrEmpty(entry.Sender))
+            {
+                Color senderColor = entry.Kind == ChatKind.Whisper
+                    ? Color.FromArgb(215, 165, 255)
+                    : entry.IsSelf
+                        ? accent
+                        : Color.FromArgb(228, 228, 236);
+                AppendColoredSegment($"{entry.Sender}: ", senderColor, bold);
+            }
+
+            AppendColoredSegment(entry.Text ?? "", entry.Kind == ChatKind.System ? Color.FromArgb(242, 201, 76) : bodyColor, regular);
+        }
+
+        private void AppendColoredSegment(string text, Color color, Font font)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            _rtbChat.SelectionStart = _rtbChat.TextLength;
+            _rtbChat.SelectionLength = 0;
+            _rtbChat.SelectionColor = color;
+            _rtbChat.SelectionFont = font;
+            _rtbChat.AppendText(text);
+        }
+
+        private void ClearChatHistory()
+        {
+            lock (_chatLock)
+            {
+                _pendingChat.Clear();
+            }
+            _chatHistory.Clear();
+            _chatNeedsRebuild = false;
+            _rtbChat.Clear();
+            _rtbChat.Visible = false;
+            Invalidate(_chatCardRect);
+        }
+
+        private void SendChatMessage()
+        {
+            if (_isChatPlaceholderActive)
+                return;
+
+            string raw = (_txtChat.Text ?? "").Replace("\r", " ").Replace("\n", " ").Replace("%", " ").Trim();
+            if (raw.Length == 0)
+                return;
+
+            if (raw.Length > MaxChatLength)
+                raw = raw.Substring(0, MaxChatLength);
+
+            if (!_snapshot.IsLoggedIn)
+            {
+                EnqueueChatEntry(new ChatEntry
+                {
+                    Time = DateTime.Now,
+                    Kind = ChatKind.System,
+                    Tag = "SYS",
+                    Sender = "",
+                    Text = "Login first to send chat messages."
+                });
+                return;
+            }
+
+            _txtChat.Text = "";
+            _txtChat.Focus();
+
+            string msg = raw;
+            Task.Run(async () =>
+            {
+                try
+                {
+                    int roomId = 1;
+                    try
+                    {
+                        int cur = World.RoomId;
+                        if (cur > 0) roomId = cur;
+                    }
+                    catch { }
+
+                    await Proxy.Instance.SendToServer($"%xt%zm%message%{roomId}%{msg}%zone%").ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    EnqueueChatEntry(new ChatEntry
+                    {
+                        Time = DateTime.Now,
+                        Kind = ChatKind.System,
+                        Tag = "SYS",
+                        Sender = "",
+                        Text = $"Send failed: {ex.Message}"
+                    });
+                }
+            });
         }
 
         private static List<TrackedItem> ReadTrackedItems()
@@ -857,12 +1798,11 @@ namespace Grimoire.UI
                 g.FillRectangle(bgBrush, ClientRectangle);
 
             float dpi = CodexThemeEngine.GetDpiScale(this);
-            int cardW = Math.Min(ClientSize.Width - (int)Math.Round(28f * dpi), (int)Math.Round(380f * dpi));
-            if (cardW < 240) cardW = Math.Max(190, ClientSize.Width - 16);
+            if (_playerCardRect.Width <= 0)
+                LayoutOverlayControls();
 
-            int totalH = GetContentHeight(dpi, out int invCardH);
-            int startX = (ClientSize.Width - cardW) / 2;
-            int y = Math.Max((int)Math.Round(10f * dpi), (ClientSize.Height - totalH) / 2);
+            int pad = (int)Math.Round(11f * dpi);
+            int innerW = Math.Max(40, _playerCardRect.Width - pad * 2);
 
             string fontFamily = HudFontFamily;
             HudSnapshot snap = _snapshot;
@@ -882,22 +1822,17 @@ namespace Grimoire.UI
                 int dotSize = (int)Math.Round(7f * dpi);
                 int dotGap = (int)Math.Round(6f * dpi);
                 int headerTotalW = dotSize + dotGap + headerSize.Width;
-                int hx = startX + (cardW - headerTotalW) / 2;
-                int hy = y + ((int)Math.Round(20f * dpi) - headerSize.Height) / 2;
+                int hx = (ClientSize.Width - headerTotalW) / 2;
+                int hy = _layoutHeaderTopY + ((int)Math.Round(20f * dpi) - headerSize.Height) / 2;
 
                 using (var dotBrush = new SolidBrush(accent))
                     g.FillEllipse(dotBrush, hx, hy + (headerSize.Height - dotSize) / 2f, dotSize, dotSize);
                 TextRenderer.DrawText(g, headerText, headerFont, new Point(hx + dotSize + dotGap, hy), text, textFlags);
 
-                y += (int)Math.Round(20f * dpi) + (int)Math.Round(8f * dpi);
-
                 // Player Card
-                int playerCardH = (int)Math.Round(104f * dpi);
-                Rectangle playerRect = new Rectangle(startX, y, cardW, playerCardH);
+                Rectangle playerRect = _playerCardRect;
                 DrawRoundedCard(g, playerRect, cardBg, border, (int)Math.Round(7f * dpi));
 
-                int pad = (int)Math.Round(11f * dpi);
-                int innerW = cardW - pad * 2;
                 int py = playerRect.Y + (int)Math.Round(8f * dpi);
 
                 TextRenderer.DrawText(g, "PLAYER", sectionFont, new Point(playerRect.X + pad, py), subText, textFlags);
@@ -945,11 +1880,8 @@ namespace Grimoire.UI
                     : snap.Mp.ToString("N0", CultureInfo.InvariantCulture);
                 DrawStatBar(g, playerRect.X + pad, py, innerW, dpi, "MP", mpVal, mpRatio, accent, text, subText, barLabelFont, barValueFont);
 
-                y += playerCardH + (int)Math.Round(8f * dpi);
-
                 // Target Card
-                int targetCardH = (int)Math.Round(70f * dpi);
-                Rectangle targetRect = new Rectangle(startX, y, cardW, targetCardH);
+                Rectangle targetRect = _targetCardRect;
                 DrawRoundedCard(g, targetRect, cardBg, border, (int)Math.Round(7f * dpi));
 
                 int ty = targetRect.Y + (int)Math.Round(8f * dpi);
@@ -980,10 +1912,8 @@ namespace Grimoire.UI
 
                 DrawStatBar(g, targetRect.X + pad, ty, innerW, dpi, "HP", targetHpText, targetRatio, targetColor, text, subText, barLabelFont, barValueFont);
 
-                y += targetCardH + (int)Math.Round(8f * dpi);
-
                 // Inventory Search + Live Qty Card
-                Rectangle invRect = new Rectangle(startX, y, cardW, invCardH);
+                Rectangle invRect = _inventoryCardRect;
                 DrawRoundedCard(g, invRect, cardBg, border, (int)Math.Round(7f * dpi));
 
                 int iy = invRect.Y + (int)Math.Round(8f * dpi);
@@ -1014,6 +1944,54 @@ namespace Grimoire.UI
                         emptyText,
                         subFont,
                         _lstItems.Bounds,
+                        subText,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
+
+                // Room Players Card
+                Rectangle pRect = _playersCardRect;
+                DrawRoundedCard(g, pRect, cardBg, border, (int)Math.Round(7f * dpi));
+
+                int riy = pRect.Y + (int)Math.Round(8f * dpi);
+                TextRenderer.DrawText(g, "ROOM PLAYERS", sectionFont, new Point(pRect.X + pad, riy), subText, textFlags);
+
+                string pSummary = snap.IsLoggedIn ? _roomPlayersSummaryText : "Offline";
+                Size pSumSz = TextRenderer.MeasureText(g, pSummary, sectionFont, Size.Empty, textFlags);
+                Color pSumColor = snap.IsLoggedIn && _displayedPlayers.Count > 0 ? accent : subText;
+                TextRenderer.DrawText(g, pSummary, sectionFont, new Point(pRect.Right - pad - pSumSz.Width, riy), pSumColor, textFlags);
+
+                if (_lstPlayers.Items.Count == 0 && _lstPlayers.Height > 18)
+                {
+                    string emptyPlayers = !snap.IsLoggedIn ? "Login to see players in room" : "No players detected";
+                    TextRenderer.DrawText(
+                        g,
+                        emptyPlayers,
+                        subFont,
+                        _lstPlayers.Bounds,
+                        subText,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
+
+                // Room Chat Card
+                Rectangle cRect = _chatCardRect;
+                DrawRoundedCard(g, cRect, cardBg, border, (int)Math.Round(7f * dpi));
+
+                int ciy = cRect.Y + (int)Math.Round(8f * dpi);
+                TextRenderer.DrawText(g, "ROOM CHAT", sectionFont, new Point(cRect.X + pad, ciy), subText, textFlags);
+
+                if (_chatInputRect.Width > 0 && _chatInputRect.Height > 0)
+                {
+                    DrawRoundedCard(g, _chatInputRect, UISkinManager.NormalColor, border, (int)Math.Round(5f * dpi));
+                }
+
+                if (!_rtbChat.Visible && _chatViewportRect.Height > 18)
+                {
+                    string emptyChat = !snap.IsLoggedIn ? "Login to read and send room chat" : "No messages yet";
+                    TextRenderer.DrawText(
+                        g,
+                        emptyChat,
+                        subFont,
+                        _chatViewportRect,
                         subText,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
@@ -1102,11 +2080,15 @@ namespace Grimoire.UI
             if (disposing)
             {
                 StopPolling();
+                UnhookChat();
                 try { _wakeSignal.Dispose(); } catch { }
                 _rowNameFont?.Dispose();
                 _rowQtyFont?.Dispose();
                 _rowTagFont?.Dispose();
                 _searchFont?.Dispose();
+                _chatFont?.Dispose();
+                _chatBoldFont?.Dispose();
+                _miniBtnFont?.Dispose();
             }
             base.Dispose(disposing);
         }

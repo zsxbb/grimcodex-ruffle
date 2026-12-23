@@ -174,11 +174,12 @@ unsafe extern "system" fn crash_filter(
     );
     let vulkan_starting = crate::grimcodex::vulkan_starting();
     let dx12_starting = crate::grimcodex::dx12_starting();
+    let gl_starting = crate::grimcodex::gl_starting();
     // SAFETY: plain query.
     let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     let record = format!(
         "fatal native crash: exception 0x{code:08X} in {} at offset 0x{:X} (thread {thread}, \
-        {}, Vulkan starting: {vulkan_starting}, DirectX 12 starting: {dx12_starting})",
+        {}, Vulkan starting: {vulkan_starting}, DirectX 12 starting: {dx12_starting}, OpenGL starting: {gl_starting})",
         module
             .as_ref()
             .map_or_else(|| "an unknown module".to_string(), |m| m.path.display().to_string()),
@@ -222,14 +223,17 @@ unsafe extern "system" fn crash_filter(
             false,
         );
     } else if vulkan_starting
+        && !crate::grimcodex::exiting()
         && let Some(module) = module.as_ref().filter(|module| module.is_graphics_driver())
+        && let Some(next) = crate::grimcodex::next_fallback_after_crash(crate::grimcodex::Graphics::Vulkan)
     {
         crate::grimcodex::save_vulkan_crash(&module.path);
         let restart = message_box(
             &format!(
                 "The graphics driver crashed while GrimCodex Ruffle was starting Vulkan (in {file_name}).\n\n\
-                GrimCodex Ruffle will use DirectX 12 on this PC instead.\n\n\
-                Click OK to start again."
+                GrimCodex Ruffle will use {} on this PC instead.\n\n\
+                Click OK to start again.",
+                next.name()
             ),
             true,
         );
@@ -238,17 +242,38 @@ unsafe extern "system" fn crash_filter(
         }
     } else if dx12_starting
         && !crate::grimcodex::exiting()
-        && crate::grimcodex::vulkan_crashed_before().is_none()
         && let Some(module) = module
             .as_ref()
             .filter(|module| module.is_graphics_driver() || module.is_direct3d())
+        && let Some(next) = crate::grimcodex::next_fallback_after_crash(crate::grimcodex::Graphics::Dx12)
     {
         crate::grimcodex::save_dx12_crash(&module.path);
         let restart = message_box(
             &format!(
                 "The graphics driver crashed while GrimCodex Ruffle was starting DirectX 12 (in {file_name}).\n\n\
-                GrimCodex Ruffle will use Vulkan on this PC instead.\n\n\
-                Click OK to start again."
+                GrimCodex Ruffle will use {} on this PC instead.\n\n\
+                Click OK to start again.",
+                next.name()
+            ),
+            true,
+        );
+        if restart {
+            start_again();
+        }
+    } else if gl_starting
+        && !crate::grimcodex::exiting()
+        && let Some(module) = module
+            .as_ref()
+            .filter(|module| module.is_graphics_driver() || module.is_opengl())
+        && let Some(next) = crate::grimcodex::next_fallback_after_crash(crate::grimcodex::Graphics::Gl)
+    {
+        crate::grimcodex::save_gl_crash(&module.path);
+        let restart = message_box(
+            &format!(
+                "The graphics driver crashed while GrimCodex Ruffle was starting OpenGL (in {file_name}).\n\n\
+                GrimCodex Ruffle will use {} on this PC instead.\n\n\
+                Click OK to start again.",
+                next.name()
             ),
             true,
         );
@@ -378,6 +403,27 @@ impl CrashModule {
         let path = self.path.to_string_lossy().to_ascii_lowercase();
         let file = path.rsplit('\\').next().unwrap_or_default();
         ["d3d12core.dll", "d3d12.dll"].contains(&file)
+    }
+
+    /// Windows/driver OpenGL or EGL libraries: a crash in one of them while OpenGL is starting
+    /// counts as OpenGL not working on this PC (see `grimcodex::save_gl_crash`).
+    fn is_opengl(&self) -> bool {
+        let path = self.path.to_string_lossy().to_ascii_lowercase();
+        let file = path.rsplit('\\').next().unwrap_or_default();
+        [
+            "opengl32.dll",
+            "libegl.dll",
+            "libglesv2.dll",
+            "nvoglv64.dll",
+            "ig9icd64.dll",
+            "ig75icd64.dll",
+            "ig8icd64.dll",
+            "ig4icd64.dll",
+            "igxelpicd64.dll",
+            "atio6axx.dll",
+            "atioglxx.dll",
+        ]
+        .contains(&file)
     }
 }
 
@@ -511,6 +557,7 @@ mod graphics_menu {
     const AUTOMATIC: usize = 0x1000;
     const VULKAN: usize = 0x1010;
     const DX12: usize = 0x1020;
+    const OPENGL: usize = 0x1030;
     const MORE: usize = 0x1040;
 
     static PREVIOUS_PROC: AtomicIsize = AtomicIsize::new(0);
@@ -536,6 +583,7 @@ mod graphics_menu {
             (AUTOMATIC, "Graphics: Automatic (recommended)", current.is_none()),
             (VULKAN, "Graphics: Vulkan", current == Some(Graphics::Vulkan)),
             (DX12, "Graphics: DirectX 12", current == Some(Graphics::Dx12)),
+            (OPENGL, "Graphics: OpenGL", current == Some(Graphics::Gl)),
         ];
         // SAFETY: `hwnd` is our live window, on its own thread; the strings outlive the calls.
         // The replaced window procedure is kept and called for everything else.
@@ -568,6 +616,7 @@ mod graphics_menu {
                 AUTOMATIC => Some(None),
                 VULKAN => Some(Some(Graphics::Vulkan)),
                 DX12 => Some(Some(Graphics::Dx12)),
+                OPENGL => Some(Some(Graphics::Gl)),
                 _ => None,
             };
             if let Some(choice) = choice {
@@ -597,6 +646,7 @@ mod graphics_menu {
                     (AUTOMATIC, current.is_none()),
                     (VULKAN, current == Some(Graphics::Vulkan)),
                     (DX12, current == Some(Graphics::Dx12)),
+                    (OPENGL, current == Some(Graphics::Gl)),
                 ] {
                     let state = if checked { MF_CHECKED } else { MF_UNCHECKED };
                     CheckMenuItem(menu, id as u32, MF_BYCOMMAND | state);
@@ -786,6 +836,22 @@ pub fn close_embedded_parent(parent_hwnd: u64) {
         let target = if !root.is_null() { root } else { parent };
         let _ = PostMessageW(target, WM_CLOSE, 0, 0);
     }
+}
+
+/// Returns true when the embedded `WS_CHILD` HWND currently holds Win32 keyboard focus.
+pub fn is_embedded_focused(window: &winit::window::Window) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetFocus() -> HWND;
+    }
+
+    let Some(child) = hwnd_of(window) else {
+        return false;
+    };
+    // SAFETY: `child` is our live WS_CHILD HWND owned by this thread.
+    unsafe { GetFocus() == child }
 }
 
 /// Gives Win32 keyboard focus to the embedded child HWND so typing works inside the host WinForms
