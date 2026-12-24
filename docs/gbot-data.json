@@ -1,0 +1,3529 @@
+﻿{
+    "meta":  {
+                 "title":  "GrimCodex .gbot Specification",
+                 "format":  "Newtonsoft.Json with TypeNameHandling.All \u0026 GrimoireSerializationBinder",
+                 "generatedFrom":  "grim/Grimoire/Botting/",
+                 "totalCommands":  153,
+                 "actionCount":  66,
+                 "statementCount":  87
+             },
+    "configProps":  [
+                        {
+                            "name":  "Commands",
+                            "type":  "List\u003cIBotCommand\u003e",
+                            "default":  "[]",
+                            "desc":  "Sequential list of bot commands executed in a loop (wraps back to index 0 after the end)."
+                        },
+                        {
+                            "name":  "Skills",
+                            "type":  "List\u003cSkill\u003e",
+                            "default":  "[]",
+                            "desc":  "Skill rotation used during combat (Attack/Kill/Hunt commands)."
+                        },
+                        {
+                            "name":  "Quests",
+                            "type":  "List\u003cQuest\u003e",
+                            "default":  "[]",
+                            "desc":  "Auto-quest list accepted/turned in by the background quest loop."
+                        },
+                        {
+                            "name":  "Author",
+                            "type":  "string",
+                            "default":  "null",
+                            "desc":  "Bot author display name."
+                        },
+                        {
+                            "name":  "Description",
+                            "type":  "string",
+                            "default":  "null",
+                            "desc":  "Bot description shown in Bot Manager."
+                        },
+                        {
+                            "name":  "Boosts",
+                            "type":  "List\u003cInventoryItem\u003e",
+                            "default":  "[]",
+                            "desc":  "Boosts automatically consumed every 10s when not active."
+                        },
+                        {
+                            "name":  "Drops",
+                            "type":  "List\u003cstring\u003e",
+                            "default":  "[]",
+                            "desc":  "Drop whitelist (item names or numeric IDs)."
+                        },
+                        {
+                            "name":  "NotifyUponDrop",
+                            "type":  "List\u003cstring\u003e",
+                            "default":  "[]",
+                            "desc":  "Item names that trigger a notification when dropped."
+                        },
+                        {
+                            "name":  "Items",
+                            "type":  "List\u003cstring\u003e",
+                            "default":  "[]",
+                            "desc":  "Saved item list metadata."
+                        },
+                        {
+                            "name":  "Server",
+                            "type":  "Server",
+                            "default":  "null",
+                            "desc":  "Target server object used by AutoRelogin (sName, sIP, iPort)."
+                        },
+                        {
+                            "name":  "SkillDelay",
+                            "type":  "int",
+                            "default":  "150",
+                            "desc":  "Delay between skill casts in milliseconds."
+                        },
+                        {
+                            "name":  "BotDelay",
+                            "type":  "int",
+                            "default":  "0",
+                            "desc":  "Delay between commands in milliseconds."
+                        },
+                        {
+                            "name":  "optionDelay",
+                            "type":  "int",
+                            "default":  "500",
+                            "desc":  "Polling interval (ms) for background option checks."
+                        },
+                        {
+                            "name":  "WalkSpeed",
+                            "type":  "int",
+                            "default":  "0",
+                            "desc":  "Custom player walk speed (0 = default game speed)."
+                        },
+                        {
+                            "name":  "RestHp",
+                            "type":  "int",
+                            "default":  "0",
+                            "desc":  "HP% threshold to trigger auto-rest when RestIfHp=true."
+                        },
+                        {
+                            "name":  "RestMp",
+                            "type":  "int",
+                            "default":  "0",
+                            "desc":  "MP% threshold to trigger auto-rest when RestIfMp=true."
+                        },
+                        {
+                            "name":  "RelogDelay",
+                            "type":  "int",
+                            "default":  "0",
+                            "desc":  "Wait time (ms) before reconnecting when disconnected."
+                        },
+                        {
+                            "name":  "EnablePickup",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Pick up items listed in Drops."
+                        },
+                        {
+                            "name":  "EnablePickupAll",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Pick up every dropped item regardless of Drops list."
+                        },
+                        {
+                            "name":  "EnablePickupAcTagged",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Automatically pick up AC-tagged drops."
+                        },
+                        {
+                            "name":  "EnableRejection",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Automatically reject drops not whitelisted."
+                        },
+                        {
+                            "name":  "ExitCombatBeforeRest",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Refresh cell and wait 2s before resting."
+                        },
+                        {
+                            "name":  "ExitCombatBeforeQuest",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Exit combat before completing quests."
+                        },
+                        {
+                            "name":  "RestIfHp",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Enable auto-rest when HP \u003c= RestHp%."
+                        },
+                        {
+                            "name":  "RestIfMp",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Enable auto-rest when MP \u003c= RestMp%."
+                        },
+                        {
+                            "name":  "AutoRelogin",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Automatically relogin to Server on disconnect."
+                        },
+                        {
+                            "name":  "RelogRetryUponFailure",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Keep retrying relogin if a login attempt fails."
+                        },
+                        {
+                            "name":  "RelogUponItemBuyFailure",
+                            "type":  "string",
+                            "default":  "null",
+                            "desc":  "Behavior/flag when item buy fails."
+                        },
+                        {
+                            "name":  "WaitForAllSkills",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Wait for all skills in rotation to come off cooldown."
+                        },
+                        {
+                            "name":  "WaitForSkill",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Wait for the next skill cooldown before casting."
+                        },
+                        {
+                            "name":  "SkipDelayIndexIf",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Skip BotDelay after StatementCommand (IF) lines."
+                        },
+                        {
+                            "name":  "InfiniteAttackRange",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Allow attacking monsters from anywhere in the cell."
+                        },
+                        {
+                            "name":  "ProvokeMonsters",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Continuously provoke monsters in the current cell."
+                        },
+                        {
+                            "name":  "respawnProvoke",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Re-provoke monsters on respawn."
+                        },
+                        {
+                            "name":  "EnemyMagnet",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Pull monsters closer to player position."
+                        },
+                        {
+                            "name":  "UseSkillZeroAutomatically",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Automatically weave skill 0 (auto-attack)."
+                        },
+                        {
+                            "name":  "LagKiller",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Hide game rendering/graphics to reduce CPU/RAM usage."
+                        },
+                        {
+                            "name":  "keepLagKiller",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Keep LagKiller enabled after bot stops."
+                        },
+                        {
+                            "name":  "HidePlayers",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Hide other players in the room."
+                        },
+                        {
+                            "name":  "SkipCutscenes",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Automatically skip cutscenes."
+                        },
+                        {
+                            "name":  "DisableAnimations",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Disable combat/skill animations."
+                        },
+                        {
+                            "name":  "RestartUponDeath",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Restart bot from index 0 if player dies."
+                        },
+                        {
+                            "name":  "RestartOnAFK",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Restart bot if player goes AFK."
+                        },
+                        {
+                            "name":  "AFK",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Enable AFK handling."
+                        },
+                        {
+                            "name":  "AntiCounter",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Pause attacks during enemy counter-attack phases."
+                        },
+                        {
+                            "name":  "SkipAttack",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Skip auto-attacking in specific loops."
+                        },
+                        {
+                            "name":  "Packet",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Enable packet mode flag."
+                        },
+                        {
+                            "name":  "BankOnStop",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Bank non-equipped items when stopping."
+                        },
+                        {
+                            "name":  "FollowCheck",
+                            "type":  "bool",
+                            "default":  "false",
+                            "desc":  "Enable follow-player check."
+                        },
+                        {
+                            "name":  "FollowName",
+                            "type":  "string",
+                            "default":  "null",
+                            "desc":  "Target player name for FollowCheck."
+                        },
+                        {
+                            "name":  "AutoZone",
+                            "type":  "string",
+                            "default":  "null",
+                            "desc":  "Zone identifier for automatic zone handler."
+                        }
+                    ],
+    "enums":  [
+                  {
+                      "name":  "ItemType",
+                      "fullName":  "Grimoire.Botting.Commands.ItemType",
+                      "values":  [
+                                     "0 = Items (permanent inventory)",
+                                     "1 = TempItems (temporary quest drop)"
+                                 ]
+                  },
+                  {
+                      "name":  "EquipType",
+                      "fullName":  "Grimoire.Botting.EquipType",
+                      "values":  [
+                                     "0 = None",
+                                     "1 = Helm",
+                                     "2 = Cape",
+                                     "3 = Armor",
+                                     "4 = Class",
+                                     "5 = Pet",
+                                     "6 = Weapon",
+                                     "7 = Offhand",
+                                     "8 = Ground"
+                                 ]
+                  },
+                  {
+                      "name":  "Skill.SkillType",
+                      "fullName":  "Grimoire.Game.Data.Skill+SkillType",
+                      "values":  [
+                                     "0 = Normal",
+                                     "1 = Safe (triggers only when HP/MP meets SafeValue condition)",
+                                     "2 = Label (visual label row)"
+                                 ]
+                  },
+                  {
+                      "name":  "Skill.SafeType",
+                      "fullName":  "Grimoire.Game.Data.Skill+SafeType",
+                      "values":  [
+                                     "0 = LowerThan (\u003c=)",
+                                     "1 = GreaterThan (\u003e=)",
+                                     "2 = Equals (==)"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdWhitelist.State",
+                      "fullName":  "Grimoire.Botting.Commands.Item.CmdWhitelist+State",
+                      "values":  [
+                                     "0 = On",
+                                     "1 = Off",
+                                     "2 = Toggle",
+                                     "3 = Add",
+                                     "4 = Remove"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdBackgroundPacket.Action",
+                      "fullName":  "Grimoire.Botting.Commands.Misc.CmdBackgroundPacket+Action",
+                      "values":  [
+                                     "0 = ADD",
+                                     "1 = STOP"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdIndex.IndexCommand",
+                      "fullName":  "Grimoire.Botting.Commands.Misc.CmdIndex+IndexCommand",
+                      "values":  [
+                                     "0 = Up",
+                                     "1 = Down",
+                                     "2 = Goto"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdInt.Types",
+                      "fullName":  "Grimoire.Botting.Commands.Misc.CmdInt+Types",
+                      "values":  [
+                                     "0 = Set",
+                                     "1 = Upper (+Value)",
+                                     "2 = Lower (-Value)"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdPacketSpammer.CommandType",
+                      "fullName":  "Grimoire.Botting.Commands.Misc.CmdPacketSpammer+CommandType",
+                      "values":  [
+                                     "0 = Add",
+                                     "1 = Remove",
+                                     "2 = Start",
+                                     "3 = Stop",
+                                     "4 = Clear",
+                                     "5 = Restart",
+                                     "6 = SetDelay"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdSpecialHandler.SpecialMode",
+                      "fullName":  "Grimoire.Botting.Commands.Misc.CmdSpecialHandler+SpecialMode",
+                      "values":  [
+                                     "0 = Start",
+                                     "1 = Stop",
+                                     "2 = Switch"
+                                 ]
+                  },
+                  {
+                      "name":  "CmdTauntcycle.option",
+                      "fullName":  "Grimoire.Botting.Commands.Misc.CmdTauntcycle+option",
+                      "values":  [
+                                     "0 = Start",
+                                     "1 = Stop"
+                                 ]
+                  }
+              ],
+    "commands":  [
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdAttack",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdAttack, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Attacks target monster once (optionally using skill if UseSkill is true). Supports variables in Monster.",
+                         "props":  [
+                                       {
+                                           "name":  "Monster",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "UseSkill",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdCancelTarget",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdCancelTarget, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Cancels current target. Set LeaveCombat=true to exit combat cleanly.",
+                         "props":  [
+                                       {
+                                           "name":  "LeaveCombat",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdFollow",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdFollow, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Follows PlayerName across maps/cells and attacks monsters. MaxGotoTry limits retries; WaitForever keeps trying.",
+                         "props":  [
+                                       {
+                                           "name":  "PlayerName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "KillPriority",
+                                           "type":  "string",
+                                           "default":  "\"\""
+                                       },
+                                       {
+                                           "name":  "MaxGotoTry",
+                                           "type":  "int",
+                                           "default":  "5"
+                                       },
+                                       {
+                                           "name":  "WaitForever",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "AntiCounter",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdKill",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdKill, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Kills Monster (use \u0027*\u0027 for any monster in cell). KillPriority is comma-separated priority names.",
+                         "props":  [
+                                       {
+                                           "name":  "Monster",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "KillPriority",
+                                           "type":  "string",
+                                           "default":  "\"\""
+                                       },
+                                       {
+                                           "name":  "AntiCounter",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdKillFor",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdKillFor, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Repeatedly kills Monster until ItemName reaches Quantity. ItemType: 0 = Items (inventory), 1 = TempItems.",
+                         "props":  [
+                                       {
+                                           "name":  "Monster",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemType",
+                                           "type":  "ItemType",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Quantity",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "KillPriority",
+                                           "type":  "string",
+                                           "default":  "\"\""
+                                       },
+                                       {
+                                           "name":  "AntiCounter",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "QuestId",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "DelayAfterKill",
+                                           "type":  "int",
+                                           "default":  "500"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdQuestHunt",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdQuestHunt, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Auto-joins Map, hunts Monster for comma-separated ItemName/Quantity (optional Quest ID QID). Supports maxcell cycling and BlankFirst.",
+                         "props":  [
+                                       {
+                                           "name":  "Map",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Cell",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Pad",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Monster",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Quantity",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "QID",
+                                           "type":  "int",
+                                           "default":  "0"
+                                       },
+                                       {
+                                           "name":  "maxcell",
+                                           "type":  "int",
+                                           "default":  "10"
+                                       },
+                                       {
+                                           "name":  "BlankFirst",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdRest",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdRest, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Rests player. Set Full=true to wait until HP/MP are 100%.",
+                         "props":  [
+                                       {
+                                           "name":  "Full",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdShortHunt",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdShortHunt, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "All-in-one: skips if already collected; joins Map (supports -a private room), moves to Cell/Pad, kills Monster until ItemName/Quantity. ItemType: 0=Items, 1=TempItems.",
+                         "props":  [
+                                       {
+                                           "name":  "Map",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Cell",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Pad",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Monster",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemType",
+                                           "type":  "ItemType",
+                                           "default":  "0"
+                                       },
+                                       {
+                                           "name":  "Quantity",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "KillPriority",
+                                           "type":  "string",
+                                           "default":  "\"\""
+                                       },
+                                       {
+                                           "name":  "AntiCounter",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "QuestId",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "DelayAfterKill",
+                                           "type":  "int",
+                                           "default":  "50"
+                                       },
+                                       {
+                                           "name":  "BlankFirst",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdSkillSet",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdSkillSet, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Switches active skill preset by Name.",
+                         "props":  [
+                                       {
+                                           "name":  "Name",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Combat",
+                         "className":  "CmdUseSkill",
+                         "namespace":  "Grimoire.Botting.Commands.Combat",
+                         "dollarType":  "Grimoire.Botting.Commands.Combat.CmdUseSkill, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Casts skill at Index (\u00270\u0027-\u00274\u0027) on Monster. Wait=true waits for cooldown; Force=true bypasses checks.",
+                         "props":  [
+                                       {
+                                           "name":  "Monster",
+                                           "type":  "string",
+                                           "default":  "\"*\""
+                                       },
+                                       {
+                                           "name":  "Index",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Wait",
+                                           "type":  "bool",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Force",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdBankSwap",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdBankSwap, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Swaps BankItemName (from bank) with InventoryItemName (in inventory).",
+                         "props":  [
+                                       {
+                                           "name":  "BankItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "InventoryItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdBankTransfer",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdBankTransfer, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Moves ItemName between inventory and bank. TransferFromBank=true pulls from bank to inventory.",
+                         "props":  [
+                                       {
+                                           "name":  "TransferFromBank",
+                                           "type":  "bool",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdBuy",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdBuy, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Buys item from ShopId. Set ByID=true to buy by ItemId/ShopItemId; SafeRelogin=true relogs if needed.",
+                         "props":  [
+                                       {
+                                           "name":  "ShopId",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemId",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ShopItemId",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Qty",
+                                           "type":  "int",
+                                           "default":  "1"
+                                       },
+                                       {
+                                           "name":  "ByID",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "SafeRelogin",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdBuyBack",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdBuyBack, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Attempts to buy back AC-tagged ItemName from AQW BuyBack page up to PageNumberCap.",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "PageNumberCap",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdBuyFast",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdBuyFast, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Fast-buys ItemName (Qty) from currently loaded shop.",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Qty",
+                                           "type":  "int",
+                                           "default":  "1"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdEquip",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdEquip, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Equips ItemName. Set Safe=true to exit combat / check ownership before equipping.",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Safe",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdEquipSet",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdEquipSet, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Equips a saved equipment set by ItemName.",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdGetDrop",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdGetDrop, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Picks up dropped item by ItemName (or \u0027*\u0027 / ID).",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdLoad",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdLoad, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Loads shop with ShopId.",
+                         "props":  [
+                                       {
+                                           "name":  "ShopId",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdLoadTravel",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdLoadTravel, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Loads shop with ShopId while moving/traveling (useful for non-combat shop triggers).",
+                         "props":  [
+                                       {
+                                           "name":  "ShopId",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdMapItem",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdMapItem, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Picks up a map item (quest ground pickup) by numeric ItemId.",
+                         "props":  [
+                                       {
+                                           "name":  "ItemId",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdSell",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdSell, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sells ItemName with quantity Qty (string, supports variables).",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Qty",
+                                           "type":  "string",
+                                           "default":  "\"1\""
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Item",
+                         "className":  "CmdWhitelist",
+                         "namespace":  "Grimoire.Botting.Commands.Item",
+                         "dollarType":  "Grimoire.Botting.Commands.Item.CmdWhitelist, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Modifies drop whitelist at runtime. state: 0=On, 1=Off, 2=Toggle, 3=Add, 4=Remove.",
+                         "props":  [
+                                       {
+                                           "name":  "ItemName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "state",
+                                           "type":  "State",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdJoin",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdJoin, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Joins AQW Map (e.g., \u0027battleon-1e99\u0027 or \u0027tercessuinotlim-a\u0027), then jumps to Cell/Pad. MapSwf optional for custom SWFs.",
+                         "props":  [
+                                       {
+                                           "name":  "Map",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Cell",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Pad",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Try",
+                                           "type":  "int",
+                                           "default":  "1"
+                                       },
+                                       {
+                                           "name":  "MapSwf",
+                                           "type":  "string",
+                                           "default":  "\"\""
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdMoveToCell",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdMoveToCell, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Moves instantly to Cell and Pad in current map.",
+                         "props":  [
+                                       {
+                                           "name":  "Cell",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Pad",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdMoveToCell2",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdMoveToCell2, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Smart cell move targeting monster or cycling up to maxcell cells.",
+                         "props":  [
+                                       {
+                                           "name":  "Cell",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Pad",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "target",
+                                           "type":  "string",
+                                           "default":  "\"*\""
+                                       },
+                                       {
+                                           "name":  "stop",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "maxcell",
+                                           "type":  "int",
+                                           "default":  "5"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdSetSpawn",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdSetSpawn, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sets current cell/pad as respawn point.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdTravel",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdTravel, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Fast-travels to Map, Cell, Pad.",
+                         "props":  [
+                                       {
+                                           "name":  "Map",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Cell",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Pad",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdWalk",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdWalk, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Walks player to X, Y coordinates (Wait ms). Type=\u0027Random\u0027 or coordinate mode.",
+                         "props":  [
+                                       {
+                                           "name":  "X",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Y",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Wait",
+                                           "type":  "int",
+                                           "default":  "5000"
+                                       },
+                                       {
+                                           "name":  "Type",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Map",
+                         "className":  "CmdYulgar",
+                         "namespace":  "Grimoire.Botting.Commands.Map",
+                         "dollarType":  "Grimoire.Botting.Commands.Map.CmdYulgar, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Quickly joins Yulgar\u0027s Inn.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBackgroundPacket",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBackgroundPacket, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  "",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Starts/stops a repeating background packet task. ActionW: 0=ADD, 1=STOP.",
+                         "props":  [
+                                       {
+                                           "name":  "ActionW",
+                                           "type":  "Action",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Label",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Packet",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Delay",
+                                           "type":  "int",
+                                           "default":  "500"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBankList",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBankList, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Loads/refreshes bank item list from server.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBeep",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBeep, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Plays system beep Times times.",
+                         "props":  [
+                                       {
+                                           "name":  "Times",
+                                           "type":  "int",
+                                           "default":  "10"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBlank",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBlank, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Empty visual spacer command (no-op).",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBlank2",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBlank2, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Text comment / divider line in command list (no-op).",
+                         "props":  [
+                                       {
+                                           "name":  "Text",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBlank3",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBlank3, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Styled comment/divider OR disabled command wrapper (IsDisabledCommand=true, stores JSON in DisabledCommandJson).",
+                         "props":  [
+                                       {
+                                           "name":  "Text",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Alpha",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "R",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "G",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "B",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "AlignLeft",
+                                           "type":  "bool",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "DisabledCommandJson",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "IsDisabledCommand",
+                                           "type":  "bool",
+                                           "default":  "\u003e !string.IsNullOrEmpty(DisabledCommandJson)"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdBotDelay",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdBotDelay, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Changes Configuration.BotDelay at runtime (ms).",
+                         "props":  [
+                                       {
+                                           "name":  "Delay",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdChange",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdChange, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Changes displayed player name (Guild=false) or guild name (Guild=true) client-side.",
+                         "props":  [
+                                       {
+                                           "name":  "Guild",
+                                           "type":  "bool",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Text",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdClearTemp",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdClearTemp, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Clears temporary runtime variables (Tempvalues / Tempvariable).",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdClientMessage",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdClientMessage, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Prints custom chat message in client UI.",
+                         "props":  [
+                                       {
+                                           "name":  "Messages",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "IsWarning",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "MsgType",
+                                           "type":  "string",
+                                           "default":  "\"server\""
+                                       },
+                                       {
+                                           "name":  "SenderName",
+                                           "type":  "string",
+                                           "default":  "\"SERVER\""
+                                       },
+                                       {
+                                           "name":  "HexColor",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdDelay",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdDelay, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Waits Delay milliseconds before executing next command.",
+                         "props":  [
+                                       {
+                                           "name":  "Delay",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdGotoLabel",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdGotoLabel, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Jumps execution index to the matching CmdLabel with Name == Label.",
+                         "props":  [
+                                       {
+                                           "name":  "Label",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdGotoPlayer",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdGotoPlayer, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Executes /goto PlayerName.",
+                         "props":  [
+                                       {
+                                           "name":  "PlayerName",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdIndex",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdIndex, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Modifies bot command index directly. Type: 0=Up, 1=Down, 2=Goto.",
+                         "props":  [
+                                       {
+                                           "name":  "Type",
+                                           "type":  "IndexCommand",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Index",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "IndexString",
+                                           "type":  "string",
+                                           "default":  "\"\""
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdInt",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdInt, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Modifies integer variable in Tempvalues. type: 0=Set, 1=Upper (+Value), 2=Lower (-Value).",
+                         "props":  [
+                                       {
+                                           "name":  "type",
+                                           "type":  "Types",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Int",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Value",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdInt2",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdInt2, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sets string/expression variable in Tempvariable (supports [var] interpolation and math).",
+                         "props":  [
+                                       {
+                                           "name":  "IntKey",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Value",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdLabel",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Jump target marker used by CmdGotoLabel.",
+                         "props":  [
+                                       {
+                                           "name":  "Name",
+                                           "type":  "string",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdLoadBot",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdLoadBot, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Loads and starts another .gbot file (BotFileName / BotFilePath). Can pass drop list \u0026 skill preset.",
+                         "props":  [
+                                       {
+                                           "name":  "BotFileName",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "BotFilePath",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "PassDropList",
+                                           "type":  "bool",
+                                           "default":  "true"
+                                       },
+                                       {
+                                           "name":  "PassSkillPreset",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdLog",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdLog, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Writes Text to bot log (Debug / ModMessage options).",
+                         "props":  [
+                                       {
+                                           "name":  "Text",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Debug",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "ModMessage",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdLogout",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdLogout, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Logs out current character.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdPacket",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdPacket, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  "{\\",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sends raw XT/server (or client) Packet SpamTimes times with Delay ms.",
+                         "props":  [
+                                       {
+                                           "name":  "Packet",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "SpamTimes",
+                                           "type":  "int",
+                                           "default":  "1"
+                                       },
+                                       {
+                                           "name":  "Delay",
+                                           "type":  "int",
+                                           "default":  "1000"
+                                       },
+                                       {
+                                           "name":  "ForClient",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "Client",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdPacketDelay",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdPacketDelay, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sends raw Packet after Delay ms (Client=true sends to client instead of server).",
+                         "props":  [
+                                       {
+                                           "name":  "Packet",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Client",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "Delay",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdPacketSpammer",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdPacketSpammer, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Controls built-in PacketSpammer (0=Add, 1=Remove, 2=Start, 3=Stop, 4=Clear, 5=Restart, 6=SetDelay).",
+                         "props":  [
+                                       {
+                                           "name":  "Packet",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Spammer",
+                                           "type":  "PacketSpammer",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "type",
+                                           "type":  "CommandType",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Delay",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdPing",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdPing, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Plays Count beeps and optionally shows a MessageBox (PopMsg=true).",
+                         "props":  [
+                                       {
+                                           "name":  "PopMsg",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "Count",
+                                           "type":  "int",
+                                           "default":  "10"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdProvoke",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdProvoke, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sets Configuration.ProvokeMonsters = Set.",
+                         "props":  [
+                                       {
+                                           "name":  "Set",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdRestart",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdRestart, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Restarts the bot from index 0.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdReturn",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdReturn, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Returns to previously stored return index/position.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdSetFPS",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdSetFPS, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Sets Flash/Ruffle target FPS.",
+                         "props":  [
+                                       {
+                                           "name":  "FPS",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdSpecialHandler",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdSpecialHandler, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Starts/stops/switches special boss handler for Zone (0=Start, 1=Stop, 2=Switch).",
+                         "props":  [
+                                       {
+                                           "name":  "Zone",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "Mode",
+                                           "type":  "SpecialMode",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdStop",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdStop, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Stops bot execution. KeepLagkiller=true preserves lag killer state.",
+                         "props":  [
+                                       {
+                                           "name":  "KeepLagkiller",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdTauntcycle",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdTauntcycle, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Starts/stops automated Loop Taunt cycle (type: 0=Start, 1=Stop).",
+                         "props":  [
+                                       {
+                                           "name":  "type",
+                                           "type":  "option",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "cycle",
+                                           "type":  "int",
+                                           "default":  "2"
+                                       },
+                                       {
+                                           "name":  "target",
+                                           "type":  "string",
+                                           "default":  "\"*\""
+                                       },
+                                       {
+                                           "name":  "second",
+                                           "type":  "int",
+                                           "default":  "14"
+                                       },
+                                       {
+                                           "name":  "order",
+                                           "type":  "int",
+                                           "default":  "-1"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc",
+                         "className":  "CmdToggleProvoke",
+                         "namespace":  "Grimoire.Botting.Commands.Misc",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.CmdToggleProvoke, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Toggles or sets provoke mode by Type int.",
+                         "props":  [
+                                       {
+                                           "name":  "Type",
+                                           "type":  "int",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdCellIs",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdCellIs, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Map",
+                         "text":  "Cell is",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdCellIsNot",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdCellIsNot, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Map",
+                         "text":  "Cell is not",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdDelayedAnims",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdDelayedAnims, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Delayed Anims",
+                         "desc1":  "Animation message (or messages, comma-separated)",
+                         "desc2":  "Skill to use (optional)",
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+                                       {
+                                           "name":  "delayPreskill",
+                                           "type":  "int",
+                                           "default":  "0"
+                                       },
+                                       {
+                                           "name":  "target",
+                                           "type":  "string",
+                                           "default":  "\"*\""
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdEquipped",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdEquipped, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is equipped",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdFactionRankGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdFactionRankGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Faction Rank is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdFactionRankLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdFactionRankLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Faction Rank is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdGoldGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdGoldGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Gold is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdGoldLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdGoldLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Gold is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdHasTarget",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdHasTarget, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Is has target",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdHealthGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdHealthGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Health is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdHealthLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdHealthLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Health is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdInBank",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdInBank, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is in bank",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdInBankOrInvent",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdInBankOrInvent, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is in bank or inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdInCombat",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdInCombat, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Is in combat",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdInHouse",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdInHouse, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is in house",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdInInventory",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is in inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdInTemp",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdInTemp, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is in temp inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIntEqualInt",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIntEqualInt, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Int is equal to Int",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIntGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIntGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Int Greater Than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIntIs",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIntIs, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Int is",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIntIsNot",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIntIsNot, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Int is not",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIntLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIntLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Int Lesser Than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIntNotEqualInt",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIntNotEqualInt, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Int is not equal to Int",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIsMaxStack",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIsMaxStack, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is max in inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIsMember",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Is Member",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIsNotMaxStack",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMaxStack, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not max in inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdIsNotMember",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Is Not Member",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdItemNotPickupable",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdItemNotPickupable, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Has not dropped",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdItemPickupable",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdItemPickupable, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Has dropped",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdLevelGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdLevelGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Level is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdLevelIs",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdLevelIs, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Level is",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdLevelLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdLevelLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Level is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdListInInv",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdListInInv, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "All in List is in inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdManaGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdManaGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Mana is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdManaLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdManaLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Mana is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMapIs",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMapIs, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Map",
+                         "text":  "Map is",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMapIsNot",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Map",
+                         "text":  "Map is not",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMonsterHealthGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMonsterHealthGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Monster HP greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMonsterHealthLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMonsterHealthLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Monster HP less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMonsterInRoom",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMonsterInRoom, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Is in room",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMonsterNotInRoom",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMonsterNotInRoom, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Is not in room",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMonstersGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMonstersGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Count is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdMonstersLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdMonstersLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Count is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNameEquals",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNameEquals, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Name equals",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotEquipped",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotEquipped, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not equipped",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotHasTarget",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotHasTarget, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Is not has target",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotInBank",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotInBank, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not in bank",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotInBankAndInvent",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotInBankAndInvent, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not in bank and inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotInCombat",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotInCombat, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Not in combat",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotInHouse",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotInHouse, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not in house",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotInInventory",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not in inventory",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdNotInTemp",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Item",
+                         "text":  "Is not in temp",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerAuraEquals",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraEquals, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Player aura value equals",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerAuraGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Player aura value greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerAuraLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Player aura value less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerInMyCellGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerInMyCellGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player count is greater than [cell]",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerInMyCellLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerInMyCellLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player count is less than [cell]",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerInRoom",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerInRoom, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player is in room",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerIsInCell",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerIsInCell, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player is in cell",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerIsInMyCell",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerIsInMyCell, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player is in my cell",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerIsNotInCell",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerIsNotInCell, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player is not in cell",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerIsNotInMyCell",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerIsNotInMyCell, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player is not in my cell",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayerNotInRoom",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayerNotInRoom, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Player is not in room",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayersGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayersGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Count is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayersHPGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayersHPGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Health is greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayersHPLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayersHPLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Health is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdPlayersLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdPlayersLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Player",
+                         "text":  "Count is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdQuestAvailable",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdQuestAvailable, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Quest",
+                         "text":  "Quest is available",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdQuestCompleted",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdQuestCompleted, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Quest",
+                         "text":  "Quest can be turned in",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdQuestInProgress",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdQuestInProgress, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Quest",
+                         "text":  "Quest is in progress",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdQuestNotAvailable",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdQuestNotAvailable, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Quest",
+                         "text":  "Quest is not available",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdQuestNotCompleted",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdQuestNotCompleted, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Quest",
+                         "text":  "Quest can not be turned in",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdQuestNotInProgress",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdQuestNotInProgress, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Quest",
+                         "text":  "Quest is not in progress",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdSetVar",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdSetVar, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Set Temporary Variable",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+                                       {
+                                           "name":  "skipScan",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdSpecialAnims",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdSpecialAnims, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Monster",
+                         "text":  "Special Anims",
+                         "desc1":  "Animation message (or messages, comma-separated)",
+                         "desc2":  "Skill index to use (optional)",
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetAuraDuration",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraDuration, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Monster (ID) Aura duration is less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+                                       {
+                                           "name":  "targetId",
+                                           "type":  "int",
+                                           "default":  "0"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetAuraEquals",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraEquals, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Target aura value equals",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetAuraGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Target aura value greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetAuraLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Aura",
+                         "text":  "Target aura value less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetHealthBetween",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetHealthBetween, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Target health between",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetHealthGreaterThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetHealthGreaterThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Target health greater than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdTargetHealthLessThan",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdTargetHealthLessThan, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "This player",
+                         "text":  "Target health less than",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdUpdateVar",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdUpdateVar, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Update Temporary Variable",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdVarEqualVar",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdVarEqualVar, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Var is equal to Var",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdVarIs",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdVarIs, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Var is",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdVarIsNot",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdVarIsNot, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Var is not",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Misc/Statements",
+                         "className":  "CmdVarNotEqualVar",
+                         "namespace":  "Grimoire.Botting.Commands.Misc.Statements",
+                         "dollarType":  "Grimoire.Botting.Commands.Misc.Statements.CmdVarNotEqualVar, Grimoire",
+                         "isStatement":  true,
+                         "tag":  "Misc",
+                         "text":  "Var is not equal to Var",
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "props":  [
+
+                                   ]
+                     },
+                     {
+                         "category":  "Quest",
+                         "className":  "CmdAcceptQuest",
+                         "namespace":  "Grimoire.Botting.Commands.Quest",
+                         "dollarType":  "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Accepts Quest (Quest.QuestID). ghostAccept=true sends acceptQuest XT packet directly.",
+                         "props":  [
+                                       {
+                                           "name":  "Quest",
+                                           "type":  "Game.Data.Quest",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ghostAccept",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Quest",
+                         "className":  "CmdAddQuestList",
+                         "namespace":  "Grimoire.Botting.Commands.Quest",
+                         "dollarType":  "Grimoire.Botting.Commands.Quest.CmdAddQuestList, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Adds quest Id (optional ItemId select reward, SafeRelogin) to active auto-quest list.",
+                         "props":  [
+                                       {
+                                           "name":  "Id",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemId",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "SafeRelogin",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Quest",
+                         "className":  "CmdCompleteQuest",
+                         "namespace":  "Grimoire.Botting.Commands.Quest",
+                         "dollarType":  "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Turns in Quest (CompleteTry times). ReAccept=true re-accepts after turn-in; InBlank=true jumps to blank cell first.",
+                         "props":  [
+                                       {
+                                           "name":  "Quest",
+                                           "type":  "Game.Data.Quest",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "CompleteTry",
+                                           "type":  "int",
+                                           "default":  "1"
+                                       },
+                                       {
+                                           "name":  "ReAccept",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       },
+                                       {
+                                           "name":  "InBlank",
+                                           "type":  "bool",
+                                           "default":  "false"
+                                       }
+                                   ]
+                     },
+                     {
+                         "category":  "Quest",
+                         "className":  "CmdRemoveQuestList",
+                         "namespace":  "Grimoire.Botting.Commands.Quest",
+                         "dollarType":  "Grimoire.Botting.Commands.Quest.CmdRemoveQuestList, Grimoire",
+                         "isStatement":  false,
+                         "tag":  null,
+                         "text":  null,
+                         "desc1":  null,
+                         "desc2":  null,
+                         "note":  "Removes quest Id from active auto-quest list.",
+                         "props":  [
+                                       {
+                                           "name":  "Id",
+                                           "type":  "int",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "ItemId",
+                                           "type":  "string",
+                                           "default":  null
+                                       },
+                                       {
+                                           "name":  "SafeRelogin",
+                                           "type":  "bool",
+                                           "default":  null
+                                       }
+                                   ]
+                     }
+                 ]
+}

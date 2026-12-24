@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description"
+    content="Complete AI-ready documentation for GrimCodex / Grimoire .gbot files: all 153 commands, 87 IF statements, configuration schema, enums, examples, and live validator.">
+  <meta name="theme-color" content="#0A0809">
+  <title>.gbot Documentation — GrimCodex Ruffle</title>
+  <link rel="icon" type="image/png" href="./assets/grimcodex-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <link rel="stylesheet" href="./gbot-docs.css?v=1">
+  <script src="./gbot-docs.js?v=1" defer></script>
+</head>
+
+<body class="gbot-body">
+  <header class="gbot-header">
+    <div class="gbot-header-inner">
+      <a href="./index.html" class="gbot-brand" aria-label="Back to GrimCodex Ruffle Home">
+        <img src="./assets/grimcodex-icon.png" alt="GrimCodex logo" width="34" height="34">
+        <span>
+          <span class="gbot-brand-title">GRIMCODEX</span><br>
+          <span class="gbot-brand-sub">.GBOT SPEC &amp; REFERENCE</span>
+        </span>
+      </a>
+      <div class="gbot-header-actions">
+        <a href="./index.html" class="gbot-btn">&larr; Home</a>
+        <a href="./gbot-spec.md" download="gbot-spec.md" class="gbot-btn">Download .md</a>
+        <button type="button" id="copy-full-spec" class="gbot-btn gbot-btn-primary">Copy Full AI Spec</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="gbot-shell">
+    <aside class="gbot-sidebar" aria-label="Documentation sections">
+      <p class="toc-group-label">Core Spec</p>
+      <a class="toc-link" href="#overview">Overview</a>
+      <a class="toc-link" href="#serialization">Serialization Rules</a>
+      <a class="toc-link" href="#execution">Execution &amp; Variables</a>
+      <a class="toc-link" href="#config-schema">Configuration <span class="toc-count" id="toc-config-count">51</span></a>
+      <a class="toc-link" href="#nested-objects">Skill, Quest, Server</a>
+      <a class="toc-link" href="#enums">Enums <span class="toc-count" id="toc-enums-count">11</span></a>
+
+      <p class="toc-group-label">Commands</p>
+      <a class="toc-link" href="#commands">All Commands <span class="toc-count" id="toc-actions-count">66</span></a>
+      <a class="toc-link" href="#commands" onclick="document.querySelector('[data-cat=&quot;Misc/Statements&quot;]')?.click()">IF Statements <span class="toc-count" id="toc-statements-count">87</span></a>
+
+      <p class="toc-group-label">Tools &amp; Examples</p>
+      <a class="toc-link" href="#examples">Ready Examples</a>
+      <a class="toc-link" href="#validator">Live .gbot Validator</a>
+      <a class="toc-link" href="#ai-checklist">AI Prompt Checklist</a>
+
+      <p class="toc-group-label">Raw AI Files</p>
+      <a class="toc-link" href="./gbot-spec.md" target="_blank" rel="noopener">gbot-spec.md</a>
+      <a class="toc-link" href="./gbot-data.json" target="_blank" rel="noopener">gbot-data.json</a>
+    </aside>
+
+    <main>
+      <section class="gbot-hero" id="overview">
+        <p class="gbot-eyebrow">Authoritative Source: grim/Grimoire/Botting/</p>
+        <h1>Complete .gbot Format Documentation</h1>
+        <p>
+          Everything an AI agent or human developer needs to build valid, full-featured <code>.gbot</code> files for
+          GrimCodex Ruffle and Grimoire. Click <strong>Copy Full AI Spec</strong> above (or fetch
+          <code>./gbot-spec.md</code>) to hand any AI the entire schema in one shot.
+        </p>
+        <div class="gbot-stats">
+          <div class="gbot-stat">
+            <div class="gbot-stat-val" id="stat-total">153</div>
+            <div class="gbot-stat-lbl">Total Commands</div>
+          </div>
+          <div class="gbot-stat">
+            <div class="gbot-stat-val" id="stat-actions">66</div>
+            <div class="gbot-stat-lbl">Action Commands</div>
+          </div>
+          <div class="gbot-stat">
+            <div class="gbot-stat-val" id="stat-statements">87</div>
+            <div class="gbot-stat-lbl">IF Statements</div>
+          </div>
+          <div class="gbot-stat">
+            <div class="gbot-stat-val" id="stat-config">51</div>
+            <div class="gbot-stat-lbl">Config Properties</div>
+          </div>
+          <div class="gbot-stat">
+            <div class="gbot-stat-val" id="stat-enums">11</div>
+            <div class="gbot-stat-lbl">Enums</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="serialization">
+        <h2>1. Serialization Rules</h2>
+        <p class="gbot-section-lead">
+          <code>.gbot</code> files are strict JSON serialized via <code>Newtonsoft.Json</code> with
+          <code>TypeNameHandling.All</code>, <code>DefaultValueHandling.Ignore</code>,
+          <code>NullValueHandling.Ignore</code>, and <code>GrimoireSerializationBinder</code>.
+        </p>
+
+        <div class="gbot-callout gbot-callout-warn">
+          <strong>Critical:</strong> Every object requires its exact <code>"$type"</code> and every
+          <code>List&lt;T&gt;</code> MUST be wrapped in <code>{ "$type": "...", "$values": [...] }</code>.
+          Plain JSON arrays like <code>"Commands": [...]</code> will fail to deserialize in Grimoire!
+        </div>
+
+        <div class="table-wrap">
+          <table class="gbot-table">
+            <thead>
+              <tr>
+                <th>Field</th>
+                <th>Required <code>$type</code> Wrapper</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><em>Root Object</em></td>
+                <td><code>Grimoire.Botting.Configuration, Grimoire</code></td>
+              </tr>
+              <tr>
+                <td><code>Commands</code></td>
+                <td><code>System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib</code></td>
+              </tr>
+              <tr>
+                <td><code>Skills</code></td>
+                <td><code>System.Collections.Generic.List`1[[Grimoire.Game.Data.Skill, Grimoire]], mscorlib</code></td>
+              </tr>
+              <tr>
+                <td><code>Quests</code></td>
+                <td><code>System.Collections.Generic.List`1[[Grimoire.Game.Data.Quest, Grimoire]], mscorlib</code></td>
+              </tr>
+              <tr>
+                <td><code>Boosts</code></td>
+                <td><code>System.Collections.Generic.List`1[[Grimoire.Game.Data.InventoryItem, Grimoire]], mscorlib</code></td>
+              </tr>
+              <tr>
+                <td><code>Drops</code> / <code>NotifyUponDrop</code> / <code>Items</code></td>
+                <td><code>System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="execution">
+        <h2>2. Execution Model, Flow &amp; Variables</h2>
+        <p class="gbot-section-lead">How GrimCodex / Grimoire evaluates commands, conditionals, labels, and math expressions at runtime.</p>
+        <div class="gbot-callout">
+          <strong>IF Statement Semantics:</strong> Every <code>StatementCommand</code> evaluates a condition.
+          If <strong>TRUE</strong>, the immediately following command runs. If <strong>FALSE</strong>, the immediately
+          following command is <strong>skipped</strong>. To guard multiple commands, place a <code>CmdGotoLabel</code>
+          right after the Statement and jump to a <code>CmdLabel</code>.
+        </div>
+        <div class="table-wrap">
+          <table class="gbot-table">
+            <thead>
+              <tr>
+                <th>Mechanism</th>
+                <th>Syntax / Rule</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Looping</strong></td>
+                <td>Executes <code>Commands[0..N-1]</code> sequentially, then wraps automatically back to index <code>0</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Labels</strong></td>
+                <td><code>CmdLabel</code> (<code>Name</code>) marks a jump destination; <code>CmdGotoLabel</code> (<code>Label</code>) jumps to it.</td>
+              </tr>
+              <tr>
+                <td><strong>Disabled Command</strong></td>
+                <td><code>CmdBlank3</code> with <code>"IsDisabledCommand": true</code> and serialized command inside <code>DisabledCommandJson</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Player Name</strong></td>
+                <td><code>{PLAYERNAME}</code> expands to the logged-in character username.</td>
+              </tr>
+              <tr>
+                <td><strong>Variables</strong></td>
+                <td><code>[varName]</code> resolves from <code>Tempvariable</code> (string via <code>CmdInt2</code>) or <code>Tempvalues</code> (int via <code>CmdInt</code>), up to 5 nested depths.</td>
+              </tr>
+              <tr>
+                <td><strong>Math Expressions</strong></td>
+                <td>Strings matching <code>^[0-9+\-*\/%.()\s]+$</code> after variable substitution are computed via <code>DataTable.Compute</code> (e.g. <code>"[count]+1"</code>).</td>
+              </tr>
+              <tr>
+                <td><strong>Room Suffix Rule</strong></td>
+                <td><code>CmdJoin</code> / <code>CmdShortHunt</code> accept <code>"battleon-a"</code> or <code>"battleon-1e99"</code>, while <code>CmdMapIs</code> / <code>CmdMapIsNot</code> compare base map name only (<code>"battleon"</code>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="config-schema">
+        <h2>3. Root <code>Configuration</code> Properties</h2>
+        <p class="gbot-section-lead">All properties on <code>Grimoire.Botting.Configuration</code>. Omit fields you want at default value.</p>
+        <div class="gbot-search-row" style="margin-bottom:0.85rem;">
+          <input type="search" id="config-search" class="gbot-input" placeholder="Filter config properties (e.g. Pickup, Relogin, Delay, Rest)...">
+        </div>
+        <div class="table-wrap">
+          <table class="gbot-table">
+            <thead>
+              <tr>
+                <th>Property</th>
+                <th>Type</th>
+                <th>Default</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody id="config-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="nested-objects">
+        <h2>4. Nested Data Objects (Skill, Quest, Server)</h2>
+        <div class="table-wrap" style="margin-bottom:1rem;">
+          <table class="gbot-table">
+            <thead>
+              <tr>
+                <th>Object &amp; <code>$type</code></th>
+                <th>Key Properties &amp; Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Skill</strong><br><code>Grimoire.Game.Data.Skill, Grimoire</code></td>
+                <td>
+                  <code>Text</code> (display label), <code>Index</code> (<code>"0"</code>–<code>"4"</code>),
+                  <code>Type</code> (<code>0</code> Normal, <code>1</code> Safe, <code>2</code> Label),
+                  <code>SType</code> (<code>0</code> &lt;=, <code>1</code> &gt;=, <code>2</code> ==),
+                  <code>IsSafeMp</code> (bool: true=MP%, false=HP%), <code>SafeValue</code> (0–100),
+                  <code>waitCd</code> (bool), <code>aura</code> (e.g. <code>"Void Aura&gt;=5"</code>, operators <code>&gt;=</code> <code>&lt;=</code> <code>=</code> <code>!=</code>).
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Quest</strong><br><code>Grimoire.Game.Data.Quest, Grimoire</code></td>
+                <td>
+                  <strong><code>QuestID</code></strong> (int — NOT <code>Id</code>!),
+                  <code>ItemId</code> (optional reward ID; <code>"-1"</code> auto-selects first unowned reward),
+                  <code>CompleteInBlank</code> (bool), <code>SafeRelogin</code> (bool), <code>Text</code> (label).
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Server</strong><br><code>Grimoire.Game.Data.Server, Grimoire</code></td>
+                <td><code>sName</code> (string), <code>sIP</code> (string), <code>iPort</code> (int). Used by <code>AutoRelogin</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="enums">
+        <h2>5. Enums (Always Serialize as Integers)</h2>
+        <p class="gbot-section-lead">Exact integer mappings from C# enums in <code>Grimoire.Botting</code> and <code>Grimoire.Game.Data</code>.</p>
+        <div class="enum-grid" id="enum-grid"></div>
+      </section>
+
+      <section class="gbot-section" id="commands">
+        <h2>6. Command Reference (All 153 Commands)</h2>
+        <p class="gbot-section-lead">
+          Search by class name, category, description, property, or IF tag. Every card lets you copy the exact
+          <code>$type</code> or a ready-to-paste JSON snippet.
+        </p>
+
+        <div class="gbot-toolbar">
+          <div class="gbot-search-row">
+            <input type="search" id="cmd-search" class="gbot-input" placeholder="Search commands (e.g. ShortHunt, KillFor, MapIsNot, Quest, Packet, Aura)...">
+            <span class="gbot-match-count" id="cmd-match-count">Loading...</span>
+          </div>
+          <div class="pill-row" id="cat-pills"></div>
+          <div class="pill-row" id="tag-pills"></div>
+        </div>
+
+        <div class="cmd-grid" id="cmd-grid">
+          <p style="color:var(--text-muted);">Loading command catalog...</p>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="examples">
+        <h2>7. Ready-to-Use .gbot Examples</h2>
+        <div class="code-card">
+          <div class="code-card-head">
+            <span>Minimal Valid Farming Bot (with Label, IF Branch, ShortHunt, Safe Skill)</span>
+            <button type="button" class="copy-mini" data-copy-code="example-minimal">Copy</button>
+          </div>
+          <pre id="example-minimal">{
+  "$type": "Grimoire.Botting.Configuration, Grimoire",
+  "Author": "GrimCodex",
+  "Description": "Minimal valid farming template.",
+  "Commands": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib",
+    "$values": [
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire",
+        "Name": "START"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, Grimoire",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "battleon",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, Grimoire",
+        "Map": "battleon-a",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdShortHunt, Grimoire",
+        "Map": "hydra-a",
+        "Cell": "Rune2",
+        "Pad": "Left",
+        "Monster": "*",
+        "ItemName": "Imp Flame",
+        "ItemType": 1,
+        "Quantity": "3",
+        "DelayAfterKill": 500,
+        "BlankFirst": true
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, Grimoire",
+        "Label": "START"
+      }
+    ]
+  },
+  "Skills": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Game.Data.Skill, Grimoire]], mscorlib",
+    "$values": [
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 1", "Index": "1" },
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 2", "Index": "2" },
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 3", "Index": "3", "Type": 1, "SType": 0, "SafeValue": 60 },
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 4", "Index": "4" }
+    ]
+  },
+  "Drops": {
+    "$type": "System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib",
+    "$values": [ "Imp Flame" ]
+  },
+  "EnablePickup": true,
+  "InfiniteAttackRange": true,
+  "SkipCutscenes": true,
+  "SkillDelay": 150,
+  "BotDelay": 500
+}</pre>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="validator">
+        <h2>8. Live .gbot JSON Validator</h2>
+        <p class="gbot-section-lead">
+          Paste any AI-generated <code>.gbot</code> content to verify JSON syntax, root &amp; list <code>$type</code>
+          wrappers, known command types, <code>QuestID</code> usage, integer <code>ItemType</code>, and label targets.
+        </p>
+        <div class="validator-box">
+          <textarea id="validator-input" class="validator-textarea" placeholder='Paste .gbot JSON here...'></textarea>
+          <div class="validator-actions">
+            <button type="button" id="run-validate" class="gbot-btn gbot-btn-primary">Validate .gbot</button>
+            <button type="button" id="load-sample" class="gbot-btn">Load Minimal Sample</button>
+          </div>
+          <div id="validator-result" class="validator-result" hidden></div>
+        </div>
+      </section>
+
+      <section class="gbot-section" id="ai-checklist">
+        <h2>9. AI Generation Checklist</h2>
+        <div class="table-wrap">
+          <table class="gbot-table">
+            <tbody>
+              <tr><td>&#10003;</td><td>Root object contains <code>"$type": "Grimoire.Botting.Configuration, Grimoire"</code>.</td></tr>
+              <tr><td>&#10003;</td><td>Every <code>List&lt;T&gt;</code> uses <code>{ "$type": "System.Collections.Generic.List`1[[...]], mscorlib", "$values": [...] }</code>.</td></tr>
+              <tr><td>&#10003;</td><td>Every command, skill, and quest object uses its exact <code>"$type"</code> from this reference.</td></tr>
+              <tr><td>&#10003;</td><td>Quest objects use <code>QuestID</code> (int), NEVER <code>Id</code>.</td></tr>
+              <tr><td>&#10003;</td><td><code>ItemType</code> is integer <code>0</code> (Items) or <code>1</code> (TempItems).</td></tr>
+              <tr><td>&#10003;</td><td>Statements guard only the next single command (use <code>CmdGotoLabel</code> for multi-command branches).</td></tr>
+              <tr><td>&#10003;</td><td>Every <code>CmdGotoLabel.Label</code> matches a <code>CmdLabel.Name</code>.</td></tr>
+              <tr><td>&#10003;</td><td>Base map names (no <code>-room</code>) are used in <code>CmdMapIs</code> / <code>CmdMapIsNot</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="gbot-toast" id="gbot-toast" role="status" aria-live="polite"></div>
+</body>
+
+</html>
