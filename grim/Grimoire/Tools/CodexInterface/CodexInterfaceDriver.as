@@ -677,11 +677,16 @@ package {
 
         private function onUiTreeMutated(e:Event):void {
             var tgt:DisplayObject = e.target as DisplayObject;
-            if (tgt != null && (tgt.parent === _hookedUi || (_hookedPopup != null && tgt.parent === _hookedPopup))) {
-                var nm:String = tgt.name;
-                if (nm == null || nm.indexOf("__grim") != 0) {
-                    _uiDirty = true;
-                }
+            if (tgt == null) return;
+            var nm:String = tgt.name;
+            if (nm != null && nm.indexOf("__grim") == 0) return;
+            var par:DisplayObjectContainer = tgt.parent;
+            if (par === _hookedUi || (_hookedPopup != null && par === _hookedPopup)) {
+                _uiDirty = true;
+                return;
+            }
+            if (par != null && par.parent === _hookedUi && par.name != "mcInterface" && par.name != "chatF") {
+                _uiDirty = true;
             }
         }
 
@@ -3217,19 +3222,19 @@ package {
         }
 
         private function collectQuestRootsFromContainer(parentDoc:DisplayObjectContainer, depth:int):void {
-            if (parentDoc == null || !parentDoc.visible || depth > 1) return;
+            if (parentDoc == null || !parentDoc.visible || depth > 2) return;
             var n:int = parentDoc.numChildren;
             for (var i:int = 0; i < n; i++) {
                 var ch:DisplayObjectContainer = parentDoc.getChildAt(i) as DisplayObjectContainer;
                 if (ch == null || !ch.visible) continue;
                 var nm:String = ch.name;
-                if (nm != null && nm.indexOf("__grim") == 0) continue;
+                if (nm != null && (nm.indexOf("__grim") == 0 || nm == "mcInterface" || nm == "chatF" || nm == "mcOFrame")) continue;
                 if (isQuestFrameContainer(ch)) {
                     if (_questScanRoots.indexOf(ch) < 0) _questScanRoots.push(ch);
                     continue;
                 }
-                if (depth == 0 && ch === _hookedPopup && ch.numChildren > 0 && ch.numChildren <= 40) {
-                    collectQuestRootsFromContainer(ch, 1);
+                if (depth < 2 && ch.numChildren > 0 && ch.numChildren <= 40) {
+                    collectQuestRootsFromContainer(ch, depth + 1);
                 }
             }
         }
@@ -3242,6 +3247,20 @@ package {
                 if (uiObj != null) {
                     _lastUiChildCount = uiObj.numChildren;
                     collectQuestRootsFromContainer(uiObj, 0);
+                }
+                if (_questScanRoots.length == 0 && _gameRoot is DisplayObjectContainer) {
+                    var gr:DisplayObjectContainer = _gameRoot as DisplayObjectContainer;
+                    var gn:int = gr.numChildren;
+                    for (var i:int = 0; i < gn; i++) {
+                        var gc:DisplayObjectContainer = gr.getChildAt(i) as DisplayObjectContainer;
+                        if (gc == null || !gc.visible || gc === uiObj) continue;
+                        var gnm:String = gc.name;
+                        if (gnm == "world" || (gnm != null && gnm.indexOf("__grim") == 0)) continue;
+                        if (isQuestFrameContainer(gc)) {
+                            _questScanRoots.push(gc);
+                            break;
+                        }
+                    }
                 }
             } catch (eQ:*) {}
         }

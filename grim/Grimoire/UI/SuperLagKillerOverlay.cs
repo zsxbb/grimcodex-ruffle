@@ -59,6 +59,14 @@ namespace Grimoire.UI
             System
         }
 
+        private enum ChatSendChannel
+        {
+            Zone,
+            Party,
+            Guild,
+            Whisper
+        }
+
         private sealed class ChatEntry
         {
             public DateTime Time;
@@ -165,7 +173,14 @@ namespace Grimoire.UI
         private readonly TextBox _txtChat;
         private readonly Button _btnSendChat;
         private readonly Button _btnClearChat;
+        private readonly Button _btnChZone;
+        private readonly Button _btnChParty;
+        private readonly Button _btnChGuild;
+        private readonly Button _btnChWhisper;
 
+        private ChatSendChannel _chatChannel = ChatSendChannel.Zone;
+        private string _whisperTarget = "";
+        private volatile string _lastWhisperFrom = "";
         private bool _isPlaceholderActive = true;
         private bool _isChatPlaceholderActive = true;
         private volatile string _searchQuery = "";
@@ -346,6 +361,11 @@ namespace Grimoire.UI
             _btnClearChat.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
             _btnClearChat.Click += (s, e) => ClearChatHistory();
 
+            _btnChZone = CreateChatChannelButton("/s", ChatSendChannel.Zone);
+            _btnChParty = CreateChatChannelButton("/p", ChatSendChannel.Party);
+            _btnChGuild = CreateChatChannelButton("/g", ChatSendChannel.Guild);
+            _btnChWhisper = CreateChatChannelButton("/w", ChatSendChannel.Whisper);
+
             _btnDisable = new Button
             {
                 Text = "Disable Super Lag Killer",
@@ -368,6 +388,10 @@ namespace Grimoire.UI
             Controls.Add(_chatInputHost);
             Controls.Add(_btnSendChat);
             Controls.Add(_btnClearChat);
+            Controls.Add(_btnChZone);
+            Controls.Add(_btnChParty);
+            Controls.Add(_btnChGuild);
+            Controls.Add(_btnChWhisper);
             Controls.Add(_btnDisable);
 
             Resize += (s, e) => LayoutOverlayControls();
@@ -449,7 +473,7 @@ namespace Grimoire.UI
             {
                 _isChatPlaceholderActive = true;
                 _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
-                _txtChat.Text = ChatPlaceholder;
+                _txtChat.Text = GetChatPlaceholder();
             }
         }
 
@@ -644,6 +668,8 @@ namespace Grimoire.UI
             _btnClearChat.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
             _btnClearChat.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
             _btnClearChat.Font = _miniBtnFont;
+
+            UpdateChatChannelButtonsVisual();
         }
 
         private void LayoutOverlayControls()
@@ -765,11 +791,30 @@ namespace Grimoire.UI
             int cInnerW = Math.Max(80, _chatCardRect.Width - pad * 2);
             int clearW = (int)Math.Round(40f * dpi);
             int clearH = (int)Math.Round(16f * dpi);
+            int headerBtnY = _chatCardRect.Y + (int)Math.Round(6f * dpi);
             _btnClearChat.SetBounds(
                 _chatCardRect.Right - pad - clearW,
-                _chatCardRect.Y + (int)Math.Round(6f * dpi),
+                headerBtnY,
                 clearW,
                 clearH);
+
+            int chBtnW = (int)Math.Round(24f * dpi);
+            int chGap = (int)Math.Round(3f * dpi);
+            int chGroupW = chBtnW * 4 + chGap * 3;
+            int chMinX = _chatCardRect.X + pad + (int)Math.Round(74f * dpi);
+            int chStartX = _btnClearChat.Left - (int)Math.Round(8f * dpi) - chGroupW;
+            bool showChBtns = chStartX >= chMinX;
+            _btnChZone.Visible = showChBtns;
+            _btnChParty.Visible = showChBtns;
+            _btnChGuild.Visible = showChBtns;
+            _btnChWhisper.Visible = showChBtns;
+            if (showChBtns)
+            {
+                _btnChZone.SetBounds(chStartX, headerBtnY, chBtnW, clearH);
+                _btnChParty.SetBounds(chStartX + (chBtnW + chGap), headerBtnY, chBtnW, clearH);
+                _btnChGuild.SetBounds(chStartX + (chBtnW + chGap) * 2, headerBtnY, chBtnW, clearH);
+                _btnChWhisper.SetBounds(chStartX + (chBtnW + chGap) * 3, headerBtnY, chBtnW, clearH);
+            }
 
             int sendW = (int)Math.Round(54f * dpi);
             int sendGap = (int)Math.Round(6f * dpi);
@@ -1193,6 +1238,8 @@ namespace Grimoire.UI
                         string from = xt.Arguments.Length > 5 ? (xt.Arguments[5] ?? "").Trim() : "";
                         string to = xt.Arguments.Length > 6 ? (xt.Arguments[6] ?? "").Trim() : "";
                         bool fromMe = !string.IsNullOrEmpty(selfName) && from.Equals(selfName, StringComparison.OrdinalIgnoreCase);
+                        if (!fromMe && !string.IsNullOrEmpty(from))
+                            _lastWhisperFrom = from;
                         entry = new ChatEntry
                         {
                             Time = DateTime.Now,
@@ -1436,6 +1483,160 @@ namespace Grimoire.UI
             Invalidate(_chatCardRect);
         }
 
+        private Button CreateChatChannelButton(string label, ChatSendChannel channel)
+        {
+            var btn = new Button
+            {
+                Text = label,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.Click += (s, e) => SelectChatChannel(channel, focusInput: true);
+            return btn;
+        }
+
+        private void SelectChatChannel(ChatSendChannel channel, bool focusInput)
+        {
+            _chatChannel = channel;
+            if (channel == ChatSendChannel.Whisper && string.IsNullOrEmpty(_whisperTarget) && !string.IsNullOrEmpty(_lastWhisperFrom))
+            {
+                _whisperTarget = _lastWhisperFrom;
+            }
+            UpdateChatChannelButtonsVisual();
+            RefreshChatPlaceholderIfIdle();
+            if (focusInput && _txtChat != null && !_txtChat.IsDisposed)
+            {
+                _txtChat.Focus();
+            }
+        }
+
+        private void UpdateChatChannelButtonsVisual()
+        {
+            ApplyChannelButtonStyle(_btnChZone, _chatChannel == ChatSendChannel.Zone, Color.FromArgb(62, 102, 148));
+            ApplyChannelButtonStyle(_btnChParty, _chatChannel == ChatSendChannel.Party, Color.FromArgb(30, 118, 150));
+            ApplyChannelButtonStyle(_btnChGuild, _chatChannel == ChatSendChannel.Guild, Color.FromArgb(30, 122, 76));
+            ApplyChannelButtonStyle(_btnChWhisper, _chatChannel == ChatSendChannel.Whisper, Color.FromArgb(118, 56, 168));
+        }
+
+        private void ApplyChannelButtonStyle(Button btn, bool active, Color activeBg)
+        {
+            if (btn == null || btn.IsDisposed)
+                return;
+
+            Color inactiveBg = Color.FromArgb(38, 38, 46);
+            btn.BackColor = active ? activeBg : inactiveBg;
+            btn.ForeColor = active ? Color.White : UISkinManager.SecondaryTextColor;
+            btn.FlatAppearance.MouseOverBackColor = active ? activeBg : UISkinManager.HoverColor;
+            btn.FlatAppearance.MouseDownBackColor = active ? activeBg : UISkinManager.PressedColor;
+            if (_miniBtnFont != null)
+                btn.Font = _miniBtnFont;
+        }
+
+        private string GetChatPlaceholder()
+        {
+            switch (_chatChannel)
+            {
+                case ChatSendChannel.Party:
+                    return "Message to party (/s to switch)...";
+                case ChatSendChannel.Guild:
+                    return "Message to guild (/s to switch)...";
+                case ChatSendChannel.Whisper:
+                    return string.IsNullOrEmpty(_whisperTarget)
+                        ? "Type: /w <name> <message>"
+                        : $"Whisper to {_whisperTarget}...";
+                default:
+                    return ChatPlaceholder;
+            }
+        }
+
+        private void RefreshChatPlaceholderIfIdle()
+        {
+            if (_txtChat == null || _txtChat.IsDisposed)
+                return;
+
+            if (_isChatPlaceholderActive)
+            {
+                _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
+                _txtChat.Text = GetChatPlaceholder();
+            }
+        }
+
+        private void ParseWhisperCommand(string rest, out string target, out string message)
+        {
+            target = "";
+            message = "";
+            string trimmed = (rest ?? "").Trim();
+            if (trimmed.Length == 0)
+                return;
+
+            // Match multi-word room player or last whisper sender first
+            var candidates = new List<string>();
+            if (!string.IsNullOrEmpty(_whisperTarget))
+                candidates.Add(_whisperTarget);
+            if (!string.IsNullOrEmpty(_lastWhisperFrom))
+                candidates.Add(_lastWhisperFrom);
+            try
+            {
+                var snapPlayers = _roomPlayers;
+                if (snapPlayers != null)
+                {
+                    foreach (var p in snapPlayers)
+                    {
+                        if (p != null && !string.IsNullOrEmpty(p.Name))
+                            candidates.Add(p.Name);
+                    }
+                }
+            }
+            catch { }
+
+            string bestMatch = null;
+            foreach (string cand in candidates)
+            {
+                if (string.IsNullOrEmpty(cand)) continue;
+                if (trimmed.Equals(cand, StringComparison.OrdinalIgnoreCase) ||
+                    (trimmed.StartsWith(cand + " ", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (bestMatch == null || cand.Length > bestMatch.Length)
+                        bestMatch = cand;
+                }
+            }
+
+            if (bestMatch != null)
+            {
+                target = bestMatch;
+                message = trimmed.Length > bestMatch.Length ? trimmed.Substring(bestMatch.Length).Trim() : "";
+                return;
+            }
+
+            int sp = trimmed.IndexOf(' ');
+            if (sp < 0)
+            {
+                target = trimmed;
+                message = "";
+            }
+            else
+            {
+                target = trimmed.Substring(0, sp).Trim();
+                message = trimmed.Substring(sp + 1).Trim();
+            }
+        }
+
+        private void AppendSystemChatNotice(string text)
+        {
+            EnqueueChatEntry(new ChatEntry
+            {
+                Time = DateTime.Now,
+                Kind = ChatKind.System,
+                Tag = "SYS",
+                Sender = "",
+                Text = text
+            });
+        }
+
         private void SendChatMessage()
         {
             if (_isChatPlaceholderActive)
@@ -1445,26 +1646,107 @@ namespace Grimoire.UI
             if (raw.Length == 0)
                 return;
 
-            if (raw.Length > MaxChatLength)
-                raw = raw.Substring(0, MaxChatLength);
+            // Slash command handling: /s, /p, /g, /w
+            ChatSendChannel sendChannel = _chatChannel;
+            string sendTarget = _whisperTarget;
+            string msg = raw;
+
+            if (raw.StartsWith("/"))
+            {
+                int sp = raw.IndexOf(' ');
+                string cmd = (sp < 0 ? raw : raw.Substring(0, sp)).ToLowerInvariant();
+                string rest = sp < 0 ? "" : raw.Substring(sp + 1).Trim();
+
+                if (cmd == "/s")
+                {
+                    SelectChatChannel(ChatSendChannel.Zone, focusInput: false);
+                    sendChannel = ChatSendChannel.Zone;
+                    if (rest.Length == 0)
+                    {
+                        _txtChat.Text = "";
+                        _txtChat.Focus();
+                        return;
+                    }
+                    msg = rest;
+                }
+                else if (cmd == "/p")
+                {
+                    SelectChatChannel(ChatSendChannel.Party, focusInput: false);
+                    sendChannel = ChatSendChannel.Party;
+                    if (rest.Length == 0)
+                    {
+                        _txtChat.Text = "";
+                        _txtChat.Focus();
+                        return;
+                    }
+                    msg = rest;
+                }
+                else if (cmd == "/g")
+                {
+                    SelectChatChannel(ChatSendChannel.Guild, focusInput: false);
+                    sendChannel = ChatSendChannel.Guild;
+                    if (rest.Length == 0)
+                    {
+                        _txtChat.Text = "";
+                        _txtChat.Focus();
+                        return;
+                    }
+                    msg = rest;
+                }
+                else if (cmd == "/w")
+                {
+                    if (rest.Length == 0)
+                    {
+                        SelectChatChannel(ChatSendChannel.Whisper, focusInput: false);
+                        _txtChat.Text = "";
+                        _txtChat.Focus();
+                        if (string.IsNullOrEmpty(_whisperTarget))
+                            AppendSystemChatNotice("Usage: /w <player> <message>");
+                        return;
+                    }
+
+                    string wTarget;
+                    string wMsg;
+                    ParseWhisperCommand(rest, out wTarget, out wMsg);
+                    if (!string.IsNullOrEmpty(wTarget))
+                    {
+                        _whisperTarget = wTarget;
+                        sendTarget = wTarget;
+                    }
+                    SelectChatChannel(ChatSendChannel.Whisper, focusInput: false);
+                    sendChannel = ChatSendChannel.Whisper;
+
+                    if (wMsg.Length == 0)
+                    {
+                        _txtChat.Text = "";
+                        _txtChat.Focus();
+                        return;
+                    }
+                    msg = wMsg;
+                }
+            }
+
+            if (sendChannel == ChatSendChannel.Whisper && string.IsNullOrEmpty(sendTarget))
+            {
+                AppendSystemChatNotice("Select whisper target first: /w <player> <message>");
+                return;
+            }
+
+            if (msg.Length > MaxChatLength)
+                msg = msg.Substring(0, MaxChatLength);
 
             if (!_snapshot.IsLoggedIn)
             {
-                EnqueueChatEntry(new ChatEntry
-                {
-                    Time = DateTime.Now,
-                    Kind = ChatKind.System,
-                    Tag = "SYS",
-                    Sender = "",
-                    Text = "Login first to send chat messages."
-                });
+                AppendSystemChatNotice("Login first to send chat messages.");
                 return;
             }
 
             _txtChat.Text = "";
             _txtChat.Focus();
 
-            string msg = raw;
+            string finalMsg = msg;
+            string finalTarget = sendTarget;
+            ChatSendChannel finalChannel = sendChannel;
             Task.Run(async () =>
             {
                 try
@@ -1477,18 +1759,28 @@ namespace Grimoire.UI
                     }
                     catch { }
 
-                    await Proxy.Instance.SendToServer($"%xt%zm%message%{roomId}%{msg}%zone%").ConfigureAwait(false);
+                    string packet;
+                    switch (finalChannel)
+                    {
+                        case ChatSendChannel.Party:
+                            packet = $"%xt%zm%message%{roomId}%{finalMsg}%party%";
+                            break;
+                        case ChatSendChannel.Guild:
+                            packet = $"%xt%zm%message%{roomId}%{finalMsg}%guild%";
+                            break;
+                        case ChatSendChannel.Whisper:
+                            packet = $"%xt%zm%whisper%{roomId}%{finalMsg}%{finalTarget}%";
+                            break;
+                        default:
+                            packet = $"%xt%zm%message%{roomId}%{finalMsg}%zone%";
+                            break;
+                    }
+
+                    await Proxy.Instance.SendToServer(packet).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    EnqueueChatEntry(new ChatEntry
-                    {
-                        Time = DateTime.Now,
-                        Kind = ChatKind.System,
-                        Tag = "SYS",
-                        Sender = "",
-                        Text = $"Send failed: {ex.Message}"
-                    });
+                    AppendSystemChatNotice($"Send failed: {ex.Message}");
                 }
             });
         }

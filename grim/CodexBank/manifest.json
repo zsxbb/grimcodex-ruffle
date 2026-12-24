@@ -4,7 +4,7 @@
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.5.1\nPatch:\n1. Fixed severe battle FPS drop caused by per-frame quest display tree scanning (restored O(1) battle fast-path with UI ADDED/REMOVED hooks)\n2. Eliminated per-frame Dictionary allocations across Shop, Quest, and Voice badge loops using zero-allocation seenGen stamps\n3. Cached mcChar/nativeHp refs in overhead HP bars and Options UI refs in checkOptionsPreRender to reduce per-frame dynamic lookups\n4. Fixed listener & cache cleanup leaks on driver teardown/disable (EXIT_FRAME/RENDER listeners, unused name cache, owned item arrays, stale quest core refs)\n5. Recompiled CodexInterfaceDriver.as with Apache Flex SDK 4.16.1 (mxmlc) — ~22% smaller SWF bytecode (106 KB vs 136 KB) and cleaner runtime performance",
+  "changelog": "GrimCodex Ruffle v1.5.2\nNew:\n1. Added channel selector buttons (/s, /p, /g, /w) and slash-command switching in Super Lag Killer Room Chat (Zone, Party, Guild, Whisper with multi-word username support)\nPatch:\n1. Fixed Quest Quantity Items Indicator missing after v1.5.1 fast-path change (now detects QFrameMC in ui.ModalStack / ui children up to depth 2 while staying O(1) during battle)\n2. Recompiled CodexInterfaceDriver.as with Apache Flex SDK 4.16.1 (mxmlc, 106,354 bytes)",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",
