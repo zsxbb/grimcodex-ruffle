@@ -1,10 +1,10 @@
 {
-  "app_version": "1.5.0",
+  "app_version": "1.5.1",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.5.1\nPatch:\n1. Fixed severe battle FPS drop caused by per-frame quest display tree scanning (restored O(1) battle fast-path with UI ADDED/REMOVED hooks)\n2. Eliminated per-frame Dictionary allocations across Shop, Quest, and Voice badge loops using zero-allocation seenGen stamps\n3. Cached mcChar/nativeHp refs in overhead HP bars and Options UI refs in checkOptionsPreRender to reduce per-frame dynamic lookups\n4. Fixed listener & cache cleanup leaks on driver teardown/disable (EXIT_FRAME/RENDER listeners, unused name cache, owned item arrays, stale quest core refs)\n5. Recompiled CodexInterfaceDriver.as with Apache Flex SDK 4.16.1 (mxmlc) \u2014 ~22% smaller SWF bytecode (106 KB vs 136 KB) and cleaner runtime performance",
+  "changelog": "GrimCodex Ruffle v1.5.1\nPatch:\n1. Fixed severe battle FPS drop caused by per-frame quest display tree scanning (restored O(1) battle fast-path with UI ADDED/REMOVED hooks)\n2. Eliminated per-frame Dictionary allocations across Shop, Quest, and Voice badge loops using zero-allocation seenGen stamps\n3. Cached mcChar/nativeHp refs in overhead HP bars and Options UI refs in checkOptionsPreRender to reduce per-frame dynamic lookups\n4. Fixed listener & cache cleanup leaks on driver teardown/disable (EXIT_FRAME/RENDER listeners, unused name cache, owned item arrays, stale quest core refs)\n5. Recompiled CodexInterfaceDriver.as with Apache Flex SDK 4.16.1 (mxmlc) — ~22% smaller SWF bytecode (106 KB vs 136 KB) and cleaner runtime performance",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",
@@ -500,5 +500,5 @@
     }
   ],
   "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_dll_sha256": "778303947707C3F526FBF63620C331D964CAB10765557C082F6BD5EFF5CE1EDF"
+  "engine_dll_sha256": "9B0109157B4B6E523F828B5B69D79542CD6771AF75C941005447B472B76C3A9D"
 }
