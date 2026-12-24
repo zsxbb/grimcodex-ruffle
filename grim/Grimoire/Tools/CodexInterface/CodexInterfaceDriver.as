@@ -183,6 +183,39 @@ package {
         private var _optHpBarEnabled:Boolean = true;
         private var _optBossNotifEnabled:Boolean = true;
         private var _optFocusIconEnabled:Boolean = true;
+        private var _optShopOwnedEnabled:Boolean = true;
+
+        // --- Shop / Merge Shop Owned Indicator Cache (Zero-Leak, O(1) steady-state) ---
+        private static const SHOP_OWNED_BADGE_NAME:String = "__grimShopOwnedBadge";
+        private static const SHOP_OWNED_TFMT:TextFormat = new TextFormat("Arial", 10, 0xB8FFD5, true);
+        private var _scanShopFrames:Array = [];
+        private var _shopOwnedRowState:Dictionary = new Dictionary(true);
+        private var _shopOwnedActiveRows:Array = [];
+        private var _ownedBagById:Object = {};
+        private var _ownedBankById:Object = {};
+        private var _ownedBagByName:Object = {};
+        private var _ownedBankByName:Object = {};
+        private var _ownedMaxStkById:Object = {};
+        private var _ownedMaxStkByName:Object = {};
+        private var _questOwnedRowState:Dictionary = new Dictionary(true);
+        private var _questOwnedActiveRows:Array = [];
+        private var _questOwnedNamesCache:Array = [];
+        private var _questScanRoots:Array = [];
+        private var _questReqLayerState:Dictionary = new Dictionary(true);
+        private var _questReqActiveCores:Array = [];
+        private static const QUEST_REQ_LAYER_NAME:String = "__grimQuestReqBadges";
+        private static const QUEST_REQ_TFMT:TextFormat = new TextFormat("Arial", 9, 0xFFFFFF, true);
+        private var _ownedInvRef:Array = null;
+        private var _ownedBankRef:Array = null;
+        private var _ownedInvLen:int = -1;
+        private var _ownedBankLen:int = -1;
+        private var _ownedInvIdSum:int = 0;
+        private var _ownedBankIdSum:int = 0;
+        private var _ownedInvQtySum:int = 0;
+        private var _ownedBankQtySum:int = 0;
+        private var _shopOwnedGen:int = 0;
+        private var _lastShopOwnedFrame:int = -999;
+        private var _shopOwnedDirty:Boolean = true;
 
         // --- Codex Voice (Options "Codex" Tab + Overhead Avatar Speaker Badges) ---
         private static const VOICE_BADGE_NAME:String = "__grimCodexVoiceBadge";
@@ -369,6 +402,7 @@ package {
                     if ("modHpBar" in so.data) _optHpBarEnabled = Boolean(so.data.modHpBar);
                     if ("modBossNotif" in so.data) _optBossNotifEnabled = Boolean(so.data.modBossNotif);
                     if ("modFocusIcon" in so.data) _optFocusIconEnabled = Boolean(so.data.modFocusIcon);
+                    if ("modShopOwned" in so.data) _optShopOwnedEnabled = Boolean(so.data.modShopOwned);
                 }
             } catch (e:*) {}
         }
@@ -381,6 +415,7 @@ package {
                     so.data.modHpBar = _optHpBarEnabled;
                     so.data.modBossNotif = _optBossNotifEnabled;
                     so.data.modFocusIcon = _optFocusIconEnabled;
+                    so.data.modShopOwned = _optShopOwnedEnabled;
                     so.flush();
                 }
             } catch (e:*) {}
@@ -509,6 +544,7 @@ package {
                             cleanupAllVoiceBadges();
                             cleanupAllHpOverlays();
                             cleanupAllBossNotifs();
+                            cleanupAllShopOwnedBadges();
                             cleanupWhoUserList();
                             cleanupAreaStatsOverlay();
                             disposeLoginScene();
@@ -661,9 +697,13 @@ package {
                         updateInvState(_invFrameList[k]);
                     }
                     syncAllListConsumableIcons();
+                    syncAllShopOwnedBadges();
                 } finally {
                     _inPopupUpdate = false;
                 }
+            }
+            if (!exitAlreadyRan || _popupDirty) {
+                syncAllQuestOwnedBadges();
             }
             _stageMutatedSinceExit = false;
         }
@@ -683,6 +723,8 @@ package {
                 if (popupChildren == 0 && !_popupDirty && _panelList.length == 0 && _invFrameList.length == 0 && _bankFrameList.length == 0 && _optFrameList.length == 0) {
                     _lastPopupChildCount = 0;
                     _scanListFrames.length = 0;
+                    _scanShopFrames.length = 0;
+                    if (_shopOwnedActiveRows.length > 0) cleanupAllShopOwnedBadges();
                     if (_kbStage != null) cleanupKbNavHooks();
                     return;
                 }
@@ -699,6 +741,7 @@ package {
                     _foundBankFrames.length = 0;
                     _foundOptFrames.length = 0;
                     _scanListFrames.length = 0;
+                    _scanShopFrames.length = 0;
                     if (popupChildren > 0 && popup != null) {
                         try {
                             scanPopupTree(popup, 0);
@@ -769,6 +812,12 @@ package {
 
                 // Update Potion/Elixir/Tonic/Scroll icons on visible pooled rows (at most ~12-16 rows, O(1) steady-state)
                 syncAllListConsumableIcons();
+
+                // Update compact owned indicators on Shop (Buy tab) & Merge Shop rows
+                syncAllShopOwnedBadges();
+
+                // Update compact owned indicators on Quest reward/item cards
+                syncAllQuestOwnedBadges();
 
                 // Attach/detach safe Arrow & Space keyboard nav hooks only while a list frame is open
                 syncKbNavHooks();
@@ -981,6 +1030,7 @@ package {
                 }
                 if (clsName == "LPFFrameShopAQ" || clsName == "LPFFrameMergeListAQ") {
                     _scanListFrames.push(child);
+                    _scanShopFrames.push(child);
                     continue;
                 }
                 if (child is DisplayObjectContainer) {
@@ -2542,6 +2592,1135 @@ package {
         }
 
         // =========================================================================
+        // FEATURE 1B: Compact Owned Indicator Pill on Shop (Buy) & Merge Shop Rows
+        // =========================================================================
+
+        private function refreshShopOwnedMapIfNeeded():void {
+            if (!_shopOwnedDirty && (_frameCounter - _lastShopOwnedFrame) < 10) return;
+            _lastShopOwnedFrame = _frameCounter;
+            try {
+                var world:Object = (_gameRoot != null) ? _gameRoot.world : null;
+                if (world == null) return;
+                var myAv:Object = world.myAvatar;
+                var invArr:Array = (myAv != null && myAv.items is Array) ? (myAv.items as Array) : null;
+                var bankArr:Array = (world.bankinfo != null && world.bankinfo.BankArray is Array)
+                    ? (world.bankinfo.BankArray as Array)
+                    : ((myAv != null && myAv.bank is Array) ? (myAv.bank as Array) : null);
+
+                var invLen:int = (invArr != null) ? invArr.length : 0;
+                var bankLen:int = (bankArr != null) ? bankArr.length : 0;
+                var invIdSum:int = 0;
+                var invQtySum:int = 0;
+                var i:int;
+                var it:Object;
+                var q:int;
+                for (i = 0; i < invLen; i++) {
+                    it = invArr[i];
+                    if (it == null) continue;
+                    invIdSum = (invIdSum + int(it.ItemID)) | 0;
+                    q = ("iQty" in it && it.iQty != null) ? int(it.iQty) : 1;
+                    if (q < 1) q = 1;
+                    invQtySum = (invQtySum + q) | 0;
+                }
+
+                var bankIdSum:int = 0;
+                var bankQtySum:int = 0;
+                for (i = 0; i < bankLen; i++) {
+                    it = bankArr[i];
+                    if (it == null) continue;
+                    bankIdSum = (bankIdSum + int(it.ItemID)) | 0;
+                    q = ("iQty" in it && it.iQty != null) ? int(it.iQty) : 1;
+                    if (q < 1) q = 1;
+                    bankQtySum = (bankQtySum + q) | 0;
+                }
+
+                if (!_shopOwnedDirty
+                    && invArr === _ownedInvRef
+                    && bankArr === _ownedBankRef
+                    && invLen == _ownedInvLen
+                    && bankLen == _ownedBankLen
+                    && invIdSum == _ownedInvIdSum
+                    && bankIdSum == _ownedBankIdSum
+                    && invQtySum == _ownedInvQtySum
+                    && bankQtySum == _ownedBankQtySum) {
+                    return;
+                }
+
+                _shopOwnedDirty = false;
+                _ownedInvRef = invArr;
+                _ownedBankRef = bankArr;
+                _ownedInvLen = invLen;
+                _ownedBankLen = bankLen;
+                _ownedInvIdSum = invIdSum;
+                _ownedBankIdSum = bankIdSum;
+                _ownedInvQtySum = invQtySum;
+                _ownedBankQtySum = bankQtySum;
+
+                var bagById:Object = {};
+                var bankById:Object = {};
+                var bagByName:Object = {};
+                var bankByName:Object = {};
+                var maxStkById:Object = {};
+                var maxStkByName:Object = {};
+                var ownedNames:Array = [];
+                var seenNm:Object = {};
+                var itemId:int;
+                var stk:int;
+                var nm:String;
+                for (i = 0; i < invLen; i++) {
+                    it = invArr[i];
+                    if (it == null) continue;
+                    itemId = int(it.ItemID);
+                    q = ("iQty" in it && it.iQty != null) ? int(it.iQty) : 1;
+                    if (q < 1) q = 1;
+                    stk = ("iStk" in it && it.iStk != null) ? int(it.iStk) : 1;
+                    if (itemId > 0) {
+                        bagById[itemId] = (itemId in bagById ? int(bagById[itemId]) : 0) + q;
+                        if (!(itemId in maxStkById) || stk > int(maxStkById[itemId])) maxStkById[itemId] = stk;
+                    }
+                    if (it.sName != null) {
+                        nm = String(it.sName);
+                        if (nm.length > 0) {
+                            bagByName[nm] = (nm in bagByName ? int(bagByName[nm]) : 0) + q;
+                            if (!(nm in maxStkByName) || stk > int(maxStkByName[nm])) maxStkByName[nm] = stk;
+                            if (!(nm in seenNm)) { seenNm[nm] = true; ownedNames.push(nm); }
+                        }
+                    }
+                }
+                for (i = 0; i < bankLen; i++) {
+                    it = bankArr[i];
+                    if (it == null) continue;
+                    itemId = int(it.ItemID);
+                    q = ("iQty" in it && it.iQty != null) ? int(it.iQty) : 1;
+                    if (q < 1) q = 1;
+                    stk = ("iStk" in it && it.iStk != null) ? int(it.iStk) : 1;
+                    if (itemId > 0) {
+                        bankById[itemId] = (itemId in bankById ? int(bankById[itemId]) : 0) + q;
+                        if (!(itemId in maxStkById) || stk > int(maxStkById[itemId])) maxStkById[itemId] = stk;
+                    }
+                    if (it.sName != null) {
+                        nm = String(it.sName);
+                        if (nm.length > 0) {
+                            bankByName[nm] = (nm in bankByName ? int(bankByName[nm]) : 0) + q;
+                            if (!(nm in maxStkByName) || stk > int(maxStkByName[nm])) maxStkByName[nm] = stk;
+                            if (!(nm in seenNm)) { seenNm[nm] = true; ownedNames.push(nm); }
+                        }
+                    }
+                }
+
+                _ownedBagById = bagById;
+                _ownedBankById = bankById;
+                _ownedBagByName = bagByName;
+                _ownedBankByName = bankByName;
+                _ownedMaxStkById = maxStkById;
+                _ownedMaxStkByName = maxStkByName;
+                _questOwnedNamesCache = ownedNames;
+                _shopOwnedGen++;
+            } catch (e:*) {}
+        }
+
+        private function isShopFrameSellMode(frame:DisplayObjectContainer):Boolean {
+            if (frame == null) return false;
+            try {
+                if (getQualifiedClassName(frame) == "LPFFrameMergeListAQ") return false;
+                if ("sMode" in frame && frame["sMode"] != null) {
+                    if (String(frame["sMode"]).toLowerCase() == "sell") return true;
+                }
+                if (frame.parent != null && "sMode" in frame.parent && frame.parent["sMode"] != null) {
+                    if (String(frame.parent["sMode"]).toLowerCase() == "sell") return true;
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function isSellTabRowItem(rowItem:Object):Boolean {
+            if (rowItem == null) return false;
+            try {
+                if (("ShopItemID" in rowItem) && int(rowItem.ShopItemID) > 0) return false;
+                if (("CharItemID" in rowItem) && int(rowItem.CharItemID) > 0) return true;
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function stripRowStackSuffix(rawRowText:String):String {
+            if (rawRowText == null || rawRowText.length == 0) return "";
+            var s:String = rawRowText.replace(/^\s+|\s+$/g, "");
+            if (s.length == 0) return "";
+            var xIdx:int = s.lastIndexOf(" x");
+            if (xIdx > 0 && xIdx + 2 < s.length) {
+                var afterX:String = s.substring(xIdx + 2);
+                var allDigits:Boolean = true;
+                for (var d:int = 0; d < afterX.length; d++) {
+                    var ch:int = afterX.charCodeAt(d);
+                    if (ch < 48 || ch > 57) {
+                        allDigits = false;
+                        break;
+                    }
+                }
+                if (allDigits) return s.substring(0, xIdx).replace(/\s+$/g, "");
+            }
+            return s;
+        }
+
+        private function hideShopOwnedBadgeState(bSt:Object):void {
+            if (bSt == null) return;
+            var badge:Sprite = bSt.badge as Sprite;
+            if (badge != null && badge.visible) {
+                badge.visible = false;
+            }
+            var tfName:TextField = bSt.tfName as TextField;
+            var origW:Number = Number(bSt.origTfW);
+            if (tfName != null && origW > 0 && Math.abs(tfName.width - origW) > 0.5) {
+                try { tfName.width = origW; } catch (eW:*) {}
+            }
+            bSt.lastActive = false;
+            bSt.lastBadgeText = "";
+        }
+
+        private function removeRowFromActiveOwned(row:DisplayObjectContainer):void {
+            var idx:int = _shopOwnedActiveRows.indexOf(row);
+            if (idx >= 0) _shopOwnedActiveRows.splice(idx, 1);
+        }
+
+        private function cleanupAllShopOwnedBadges():void {
+            for (var i:int = _shopOwnedActiveRows.length - 1; i >= 0; i--) {
+                var row:DisplayObjectContainer = _shopOwnedActiveRows[i] as DisplayObjectContainer;
+                var bSt:Object = (row != null) ? _shopOwnedRowState[row] : null;
+                if (bSt != null) {
+                    hideShopOwnedBadgeState(bSt);
+                    var badge:Sprite = bSt.badge as Sprite;
+                    if (badge != null && badge.parent != null) {
+                        try { badge.parent.removeChild(badge); } catch (eRm:*) {}
+                    }
+                    bSt.badge = null;
+                    bSt.badgeTf = null;
+                    bSt.lastGen = -1;
+                }
+            }
+            _shopOwnedActiveRows.length = 0;
+            cleanupAllQuestOwnedBadges();
+        }
+
+        private function syncAllShopOwnedBadges():void {
+            if (!_optShopOwnedEnabled || _scanShopFrames.length == 0) {
+                if (_shopOwnedActiveRows.length > 0) cleanupAllShopOwnedBadges();
+                return;
+            }
+            refreshShopOwnedMapIfNeeded();
+
+            var seenRows:Dictionary = new Dictionary(false);
+            for (var m:int = 0; m < _scanShopFrames.length; m++) {
+                var frame:DisplayObjectContainer = _scanShopFrames[m] as DisplayObjectContainer;
+                if (frame == null || !frame.visible || frame.stage == null) continue;
+                var isMergeFrame:Boolean = (getQualifiedClassName(frame) == "LPFFrameMergeListAQ");
+                var isSellFrame:Boolean = isMergeFrame ? false : isShopFrameSellMode(frame);
+                scanShopRowsInContainer(frame, isSellFrame, isMergeFrame, seenRows, 0);
+            }
+
+            // Hide badges on rows that were recycled out of view or moved outside shop frames
+            for (var j:int = _shopOwnedActiveRows.length - 1; j >= 0; j--) {
+                var aRow:DisplayObjectContainer = _shopOwnedActiveRows[j] as DisplayObjectContainer;
+                if (aRow == null || !aRow.visible || aRow.stage == null || seenRows[aRow] == null) {
+                    var aSt:Object = (aRow != null) ? _shopOwnedRowState[aRow] : null;
+                    if (aSt != null) hideShopOwnedBadgeState(aSt);
+                    _shopOwnedActiveRows.splice(j, 1);
+                }
+            }
+        }
+
+        private function scanShopRowsInContainer(container:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean, seenRows:Dictionary, depth:int):void {
+            if (container == null || !container.visible || depth > 3) return;
+            var n:int = container.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var c:DisplayObject = container.getChildAt(i);
+                if (c == null || !c.visible || !(c is DisplayObjectContainer)) continue;
+                var doc:DisplayObjectContainer = c as DisplayObjectContainer;
+                if (_shopOwnedRowState[doc] != null || getQualifiedClassName(doc) == "LPFElementInvAQRow") {
+                    seenRows[doc] = true;
+                    syncShopOwnedOnRow(doc, isSellFrame, isMergeFrame);
+                    continue;
+                }
+                if (depth < 3) {
+                    scanShopRowsInContainer(doc, isSellFrame, isMergeFrame, seenRows, depth + 1);
+                }
+            }
+        }
+
+        private function computeShopRowRightLimit(row:DisplayObjectContainer, tfName:TextField, iconHolder:DisplayObject, badge:Sprite):Number {
+            var rightLimit:Number = -1;
+            var rc:int = row.numChildren;
+            for (var i:int = 0; i < rc; i++) {
+                var ch:DisplayObject = row.getChildAt(i);
+                if (ch == null || !ch.visible || ch.alpha <= 0.05) continue;
+                if (ch === tfName || ch === iconHolder || ch === badge) continue;
+                if (!(ch is TextField)) continue; // Ignore AC logo/graphics so badges sit cleanly on top in one column
+                var tf:TextField = ch as TextField;
+                if (tf.text == null || tf.text.length == 0) continue;
+                try {
+                    var b:Rectangle = ch.getBounds(row);
+                    if (b.width > 3 && b.height > 3 && b.width < 110 && b.left > 150) {
+                        if (rightLimit < 0 || b.left > rightLimit) {
+                            rightLimit = b.left;
+                        }
+                    }
+                } catch (eB:*) {}
+            }
+            if (rightLimit < 0) {
+                if (row.parent != null && row.parent.scrollRect != null && row.parent.scrollRect.width > 160) {
+                    rightLimit = row.parent.scrollRect.width - 8;
+                } else {
+                    rightLimit = Math.max(180, row.width - 8);
+                }
+            }
+            return rightLimit;
+        }
+
+        private function syncShopOwnedOnRow(row:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean):void {
+            if (row == null) return;
+            var bSt:Object = _shopOwnedRowState[row];
+            var tfName:TextField = null;
+            var iconHolder:DisplayObject = null;
+
+            if (bSt != null) {
+                tfName = bSt.tfName as TextField;
+                iconHolder = bSt.iconHolder as DisplayObject;
+            }
+            if (tfName == null || tfName.parent != row) {
+                var rc:int = row.numChildren;
+                for (var i:int = 0; i < rc; i++) {
+                    var child:DisplayObject = row.getChildAt(i);
+                    if (child is TextField && child.x >= 30 && child.x <= 48 && child.width >= 60) {
+                        tfName = child as TextField;
+                        if (i > 0) iconHolder = row.getChildAt(i - 1);
+                        break;
+                    }
+                }
+                if (tfName == null) return;
+                bSt = {
+                    tfName: tfName,
+                    iconHolder: iconHolder,
+                    origTfW: tfName.width,
+                    badge: null,
+                    badgeTf: null,
+                    lastGen: -1,
+                    lastItemId: -1,
+                    lastText: "",
+                    lastSell: false,
+                    lastRightLimit: -1,
+                    lastBadgeText: "",
+                    lastActive: false,
+                    lastTfW: tfName.width
+                };
+                _shopOwnedRowState[row] = bSt;
+            }
+
+            if (isSellFrame) {
+                if (bSt.lastActive) {
+                    hideShopOwnedBadgeState(bSt);
+                    removeRowFromActiveOwned(row);
+                }
+                bSt.lastSell = true;
+                return;
+            }
+
+            var rowItem:Object = null;
+            try {
+                if ("item" in row) rowItem = row["item"];
+            } catch (eIt:*) {}
+
+            if (!isMergeFrame && isSellTabRowItem(rowItem)) {
+                if (bSt.lastActive) {
+                    hideShopOwnedBadgeState(bSt);
+                    removeRowFromActiveOwned(row);
+                }
+                bSt.lastSell = true;
+                return;
+            }
+
+            var rawText:String = (tfName.text != null) ? tfName.text : "";
+            var itemId:int = (rowItem != null && ("ItemID" in rowItem)) ? int(rowItem.ItemID) : 0;
+            var badge:Sprite = bSt.badge as Sprite;
+            var rightLimit:Number = computeShopRowRightLimit(row, tfName, iconHolder, badge);
+
+            // Fast path: nothing changed on this row since last frame
+            if (bSt.lastGen == _shopOwnedGen
+                && bSt.lastItemId == itemId
+                && bSt.lastText == rawText
+                && !bSt.lastSell
+                && Math.abs(Number(bSt.lastRightLimit) - rightLimit) < 1.5
+                && (!bSt.lastActive || (badge != null && badge.parent == row && badge.visible))) {
+                if (bSt.lastActive) {
+                    if (Math.abs(tfName.width - Number(bSt.lastTfW)) > 1.0) {
+                        try { tfName.width = Number(bSt.lastTfW); } catch (eFixW:*) {}
+                    }
+                    if (badge != null && badge.parent == row && row.getChildIndex(badge) < row.numChildren - 1) {
+                        try { row.setChildIndex(badge, row.numChildren - 1); } catch (eIdx:*) {}
+                    }
+                }
+                return;
+            }
+
+            bSt.lastGen = _shopOwnedGen;
+            bSt.lastItemId = itemId;
+            bSt.lastText = rawText;
+            bSt.lastSell = false;
+            bSt.lastRightLimit = rightLimit;
+
+            var bagQty:int = 0;
+            var bankQty:int = 0;
+            if (itemId > 0) {
+                bagQty = (itemId in _ownedBagById) ? int(_ownedBagById[itemId]) : 0;
+                bankQty = (itemId in _ownedBankById) ? int(_ownedBankById[itemId]) : 0;
+            }
+            if (bagQty <= 0 && bankQty <= 0 && rawText.length > 0) {
+                var cleanNm:String = stripRowStackSuffix(rawText);
+                if (cleanNm.length > 0) {
+                    bagQty = (cleanNm in _ownedBagByName) ? int(_ownedBagByName[cleanNm]) : 0;
+                    bankQty = (cleanNm in _ownedBankByName) ? int(_ownedBankByName[cleanNm]) : 0;
+                }
+            }
+
+            if (bagQty <= 0 && bankQty <= 0) {
+                if (bSt.lastActive) {
+                    hideShopOwnedBadgeState(bSt);
+                    removeRowFromActiveOwned(row);
+                }
+                return;
+            }
+
+            var maxStk:int = (rowItem != null && ("iStk" in rowItem) && rowItem.iStk != null) ? int(rowItem.iStk) : 1;
+            var isStack:Boolean = (maxStk > 1 || bagQty > 1 || bankQty > 1);
+            var label:String;
+            var fillCol:uint;
+            var textCol:uint;
+
+            if (bagQty > 0 && bankQty > 0) {
+                label = isStack ? ("Bag " + bagQty + " (+" + bankQty + ")") : "Bag+Bank";
+                fillCol = 0x6E4720;
+                textCol = 0xFFFFFF;
+            } else if (bagQty > 0) {
+                label = isStack ? ("Bag " + bagQty) : "Bag";
+                fillCol = 0x1E7A4C;
+                textCol = 0xFFFFFF;
+            } else {
+                label = isStack ? ("Bank " + bankQty) : "Bank";
+                fillCol = 0x1E4B7A;
+                textCol = 0xFFFFFF;
+            }
+
+            var badgeTf:TextField = bSt.badgeTf as TextField;
+            if (badge == null || badgeTf == null) {
+                badge = new Sprite();
+                badge.name = SHOP_OWNED_BADGE_NAME;
+                badge.mouseEnabled = false;
+                badge.mouseChildren = false;
+                badgeTf = new TextField();
+                badgeTf.selectable = false;
+                badgeTf.mouseEnabled = false;
+                badgeTf.autoSize = "left";
+                badgeTf.wordWrap = false;
+                badgeTf.multiline = false;
+                badgeTf.defaultTextFormat = SHOP_OWNED_TFMT;
+                badge.addChild(badgeTf);
+                bSt.badge = badge;
+                bSt.badgeTf = badgeTf;
+            }
+            if (badge.parent != row) {
+                row.addChild(badge);
+            } else if (row.getChildIndex(badge) < row.numChildren - 1) {
+                row.setChildIndex(badge, row.numChildren - 1);
+            }
+
+            var needRedraw:Boolean = (label != bSt.lastBadgeText) || !bSt.lastActive;
+            if (needRedraw) {
+                SHOP_OWNED_TFMT.color = textCol;
+                badgeTf.defaultTextFormat = SHOP_OWNED_TFMT;
+                badgeTf.text = label;
+                badgeTf.x = 6;
+                badgeTf.y = 0;
+
+                var pillW:Number = Math.ceil(badgeTf.textWidth) + 14;
+                var pillH:Number = 16;
+                badgeTf.y = Math.round((pillH - badgeTf.textHeight) * 0.5) - 2;
+
+                var g:Graphics = badge.graphics;
+                g.clear();
+                g.beginFill(fillCol, 1.0);
+                g.drawRoundRect(0, 0, pillW, pillH, 4, 4);
+                g.endFill();
+
+                bSt.lastBadgeText = label;
+                bSt.pillW = pillW;
+                bSt.pillH = pillH;
+            }
+
+            var pW:Number = Number(bSt.pillW);
+            var pH:Number = Number(bSt.pillH);
+            var badgeX:Number = Math.round(rightLimit - pW - 4);
+            var minBadgeX:Number = tfName.x + 56;
+            if (badgeX < minBadgeX) {
+                hideShopOwnedBadgeState(bSt);
+                removeRowFromActiveOwned(row);
+                return;
+            }
+
+            var rowH:Number = (row.height > 18 && row.height < 48) ? row.height : 30;
+            badge.x = badgeX;
+            badge.y = Math.round((rowH - pH) * 0.5);
+            badge.visible = true;
+
+            var desiredTfW:Number = Math.max(52, badgeX - tfName.x - 4);
+            if (desiredTfW > Number(bSt.origTfW)) desiredTfW = Number(bSt.origTfW);
+            if (Math.abs(tfName.width - desiredTfW) > 0.5) {
+                try { tfName.width = desiredTfW; } catch (eSetW:*) {}
+            }
+            bSt.lastTfW = desiredTfW;
+            bSt.lastActive = true;
+            if (_shopOwnedActiveRows.indexOf(row) < 0) {
+                _shopOwnedActiveRows.push(row);
+            }
+        }
+
+        // =========================================================================
+        // FEATURE 1C: Quest Reward Owned Indicator + Crisp White Reward Qty (strQ)
+        // =========================================================================
+
+        private static const QUEST_QTY_OUTLINE:GlowFilter = new GlowFilter(0x000000, 0.95, 2.2, 2.2, 4, 1, false, false);
+        private static const QUEST_REW_CONTAINERS:Array = ["rewardsStatic", "rewardsChoice", "rewardsRoll", "rewardsRandom"];
+
+        private function cleanupAllQuestOwnedBadges():void {
+            for (var i:int = _questOwnedActiveRows.length - 1; i >= 0; i--) {
+                var card:DisplayObjectContainer = _questOwnedActiveRows[i] as DisplayObjectContainer;
+                var qSt:Object = (card != null) ? _questOwnedRowState[card] : null;
+                if (qSt != null) {
+                    var badge:Sprite = qSt.badge as Sprite;
+                    if (badge != null) {
+                        badge.visible = false;
+                        if (badge.parent != null) {
+                            try { badge.parent.removeChild(badge); } catch (eRm:*) {}
+                        }
+                    }
+                    qSt.badge = null;
+                    qSt.badgeTf = null;
+                    qSt.lastGen = -1;
+                    qSt.lastActive = false;
+                    qSt.lastBadgeText = "";
+                }
+            }
+            _questOwnedActiveRows.length = 0;
+            cleanupAllQuestReqBadges();
+        }
+
+        private function hideQuestOwnedBadgeState(qSt:Object):void {
+            if (qSt == null) return;
+            var badge:Sprite = qSt.badge as Sprite;
+            if (badge != null && badge.visible) {
+                badge.visible = false;
+            }
+            qSt.lastActive = false;
+            qSt.lastBadgeText = "";
+        }
+
+        private function removeCardFromActiveQuest(card:DisplayObjectContainer):void {
+            var idx:int = _questOwnedActiveRows.indexOf(card);
+            if (idx >= 0) _questOwnedActiveRows.splice(idx, 1);
+        }
+
+        private function isQuestFrameContainer(doc:DisplayObjectContainer):Boolean {
+            if (doc == null || !doc.visible) return false;
+            try {
+                if (getQualifiedClassName(doc) == "QFrameMC") return true;
+                if ("cnt" in doc && doc["cnt"] != null) {
+                    var cnt:Object = doc["cnt"];
+                    if ("core" in cnt && cnt["core"] != null) {
+                        var core:Object = cnt["core"];
+                        if ("rewardsStatic" in core && core["rewardsStatic"] is DisplayObjectContainer) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function collectQuestRootsFromContainer(parentDoc:DisplayObjectContainer, depth:int):void {
+            if (parentDoc == null || !parentDoc.visible || depth > 2) return;
+            var n:int = parentDoc.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObjectContainer = parentDoc.getChildAt(i) as DisplayObjectContainer;
+                if (ch == null || !ch.visible) continue;
+                var nm:String = ch.name;
+                if (nm != null && nm.indexOf("__grim") == 0) continue;
+                if (isQuestFrameContainer(ch)) {
+                    if (_questScanRoots.indexOf(ch) < 0) _questScanRoots.push(ch);
+                    continue;
+                }
+                if (depth < 2 && ch.numChildren > 0 && ch.numChildren <= 40) {
+                    collectQuestRootsFromContainer(ch, depth + 1);
+                }
+            }
+        }
+
+        private function collectQuestRoots():void {
+            _questScanRoots.length = 0;
+            if (_gameRoot == null) return;
+            try {
+                var uiObj:DisplayObjectContainer = _gameRoot.ui as DisplayObjectContainer;
+                if (uiObj != null) {
+                    collectQuestRootsFromContainer(uiObj, 0);
+                }
+                if (_questScanRoots.length == 0 && _gameRoot is DisplayObjectContainer) {
+                    collectQuestRootsFromContainer(_gameRoot as DisplayObjectContainer, 0);
+                }
+            } catch (eQ:*) {}
+        }
+
+        private function syncAllQuestOwnedBadges():void {
+            collectQuestRoots();
+            if (_questScanRoots.length == 0) {
+                if (_questOwnedActiveRows.length > 0) cleanupAllQuestOwnedBadges();
+                return;
+            }
+            if (_optShopOwnedEnabled) {
+                refreshShopOwnedMapIfNeeded();
+            }
+
+            var seenCards:Dictionary = new Dictionary(false);
+            for (var r:int = 0; r < _questScanRoots.length; r++) {
+                var qFrame:DisplayObjectContainer = _questScanRoots[r] as DisplayObjectContainer;
+                if (qFrame == null || !qFrame.visible || qFrame.stage == null) continue;
+                try {
+                    var cnt:Object = ("cnt" in qFrame) ? qFrame["cnt"] : null;
+                    var core:Object = (cnt != null && "core" in cnt) ? cnt["core"] : null;
+                    if (core == null) continue;
+                    var coreDoc:DisplayObjectContainer = core as DisplayObjectContainer;
+                    if (coreDoc != null) {
+                        seenCards[coreDoc] = true;
+                        if (_optShopOwnedEnabled) {
+                            syncQuestReqOnCore(qFrame, coreDoc);
+                        } else if (_questReqLayerState[coreDoc] != null) {
+                            clearQuestReqLayer(_questReqLayerState[coreDoc]);
+                        }
+                    }
+                    for (var s:int = 0; s < QUEST_REW_CONTAINERS.length; s++) {
+                        var rewCont:DisplayObjectContainer = core[QUEST_REW_CONTAINERS[s]] as DisplayObjectContainer;
+                        if (rewCont == null || !rewCont.visible) continue;
+                        var rn:int = rewCont.numChildren;
+                        for (var cIdx:int = 0; cIdx < rn; cIdx++) {
+                            var card:DisplayObjectContainer = rewCont.getChildAt(cIdx) as DisplayObjectContainer;
+                            if (card == null || !card.visible) continue;
+                            if (!("ItemID" in card) || !("bg" in card) || !("strName" in card)) continue;
+                            seenCards[card] = true;
+                            styleQuestRewardQty(card);
+                            if (_optShopOwnedEnabled) {
+                                syncQuestOwnedOnCard(card, qFrame);
+                            } else if (_questOwnedRowState[card] != null && _questOwnedRowState[card].lastActive) {
+                                hideQuestOwnedBadgeState(_questOwnedRowState[card]);
+                            }
+                        }
+                    }
+                } catch (eScanQ:*) {}
+            }
+
+            for (var j:int = _questOwnedActiveRows.length - 1; j >= 0; j--) {
+                var aCard:DisplayObjectContainer = _questOwnedActiveRows[j] as DisplayObjectContainer;
+                if (aCard == null || !aCard.visible || aCard.stage == null || seenCards[aCard] == null) {
+                    var aSt:Object = (aCard != null) ? _questOwnedRowState[aCard] : null;
+                    if (aSt != null) hideQuestOwnedBadgeState(aSt);
+                    _questOwnedActiveRows.splice(j, 1);
+                }
+            }
+
+            for (var jc:int = _questReqActiveCores.length - 1; jc >= 0; jc--) {
+                var aCore:DisplayObjectContainer = _questReqActiveCores[jc] as DisplayObjectContainer;
+                if (aCore == null || !aCore.visible || aCore.stage == null || seenCards[aCore] == null) {
+                    var rSt:Object = (aCore != null) ? _questReqLayerState[aCore] : null;
+                    if (rSt != null) clearQuestReqLayer(rSt);
+                    _questReqActiveCores.splice(jc, 1);
+                }
+            }
+        }
+
+        private function cleanupAllQuestReqBadges():void {
+            for (var i:int = _questReqActiveCores.length - 1; i >= 0; i--) {
+                var coreDoc:DisplayObjectContainer = _questReqActiveCores[i] as DisplayObjectContainer;
+                var rSt:Object = (coreDoc != null) ? _questReqLayerState[coreDoc] : null;
+                if (rSt != null) {
+                    clearQuestReqLayer(rSt);
+                    var lyr:Sprite = rSt.layer as Sprite;
+                    if (lyr != null && lyr.parent != null) {
+                        try { lyr.parent.removeChild(lyr); } catch (eRm:*) {}
+                    }
+                    rSt.layer = null;
+                }
+            }
+            _questReqActiveCores.length = 0;
+        }
+
+        private function clearQuestReqLayer(rSt:Object):void {
+            if (rSt == null) return;
+            var lyr:Sprite = rSt.layer as Sprite;
+            if (lyr != null) {
+                while (lyr.numChildren > 0) {
+                    lyr.removeChildAt(0);
+                }
+                lyr.visible = false;
+            }
+            rSt.lastSig = "";
+        }
+
+        private function makeQuestReqPill(label:String, fillCol:uint, textCol:uint):Sprite {
+            var sp:Sprite = new Sprite();
+            sp.mouseEnabled = false;
+            sp.mouseChildren = false;
+            var tf:TextField = new TextField();
+            tf.selectable = false;
+            tf.mouseEnabled = false;
+            tf.autoSize = "left";
+            tf.wordWrap = false;
+            tf.multiline = false;
+            QUEST_REQ_TFMT.color = textCol;
+            tf.defaultTextFormat = QUEST_REQ_TFMT;
+            tf.text = label;
+            tf.x = 5;
+            var pillW:Number = Math.ceil(tf.textWidth) + 11;
+            var pillH:Number = 13;
+            tf.y = Math.round((pillH - tf.textHeight) * 0.5) - 2;
+            var g:Graphics = sp.graphics;
+            g.beginFill(fillCol, 1.0);
+            g.drawRoundRect(0, 0, pillW, pillH, 3, 3);
+            g.endFill();
+            sp.addChild(tf);
+            return sp;
+        }
+
+        private function getQuestCoreClipRight(coreDoc:DisplayObjectContainer, rootDoc:DisplayObjectContainer):Number {
+            var clipRight:Number = 99999;
+            var cur:DisplayObjectContainer = coreDoc;
+            var steps:int = 0;
+            while (cur != null && steps < 6) {
+                if (cur.scrollRect != null) {
+                    try {
+                        var sr:Rectangle = cur.scrollRect;
+                        var ptR:Point = cur.localToGlobal(new Point(sr.right, sr.y));
+                        var localR:Number = coreDoc.globalToLocal(ptR).x;
+                        if (localR < clipRight) clipRight = localR;
+                    } catch (eSr:*) {}
+                }
+                if (cur.mask != null) {
+                    try {
+                        var mb:Rectangle = cur.mask.getBounds(coreDoc);
+                        if (mb.width > 60 && mb.right < clipRight) clipRight = mb.right;
+                    } catch (eMk:*) {}
+                }
+                if (cur === rootDoc) break;
+                cur = cur.parent;
+                steps++;
+            }
+            return clipRight;
+        }
+
+        private function lineHasExactReqSuffix(lineTxt:String, reqQty:int):Boolean {
+            if (lineTxt == null || lineTxt.length == 0) return false;
+            var suf:String = "/" + reqQty;
+            var idx:int = lineTxt.indexOf(suf);
+            while (idx >= 0) {
+                var afterPos:int = idx + suf.length;
+                if (afterPos >= lineTxt.length) return true;
+                var code:int = lineTxt.charCodeAt(afterPos);
+                if (code < 48 || code > 57) return true;
+                idx = lineTxt.indexOf(suf, afterPos);
+            }
+            return false;
+        }
+
+        private function syncQuestReqOnCore(qFrame:DisplayObjectContainer, coreDoc:DisplayObjectContainer):void {
+            if (qFrame == null || coreDoc == null) return;
+            var qData:Object = null;
+            var strReq:TextField = null;
+            try {
+                if ("qData" in qFrame) qData = qFrame["qData"];
+                if ("strReq" in coreDoc) strReq = coreDoc["strReq"] as TextField;
+            } catch (eRd:*) {}
+
+            var rSt:Object = _questReqLayerState[coreDoc];
+            var turnin:Array = (qData != null && ("turnin" in qData) && qData["turnin"] is Array) ? (qData["turnin"] as Array) : null;
+            if (turnin == null || turnin.length == 0 || strReq == null || !strReq.visible || strReq.text == null || strReq.text.length == 0) {
+                if (rSt != null) clearQuestReqLayer(rSt);
+                return;
+            }
+
+            var qid:String = ("QuestID" in qData && qData["QuestID"] != null) ? String(qData["QuestID"]) : "0";
+            var sig:String = qid + "|" + _shopOwnedGen + "|" + Math.round(strReq.y) + "|" + strReq.text;
+            if (rSt != null && rSt.lastSig == sig && rSt.layer != null && rSt.layer.parent == coreDoc && rSt.layer.visible) {
+                var exLyr:Sprite = rSt.layer as Sprite;
+                if (coreDoc.getChildIndex(exLyr) < coreDoc.numChildren - 1) {
+                    try { coreDoc.setChildIndex(exLyr, coreDoc.numChildren - 1); } catch (eZ0:*) {}
+                }
+                return;
+            }
+
+            if (rSt == null) {
+                rSt = { layer: null, lastSig: "" };
+                _questReqLayerState[coreDoc] = rSt;
+            }
+            var layer:Sprite = rSt.layer as Sprite;
+            if (layer == null) {
+                layer = new Sprite();
+                layer.name = QUEST_REQ_LAYER_NAME;
+                layer.mouseEnabled = false;
+                layer.mouseChildren = false;
+                rSt.layer = layer;
+            }
+            while (layer.numChildren > 0) {
+                layer.removeChildAt(0);
+            }
+            if (layer.parent != coreDoc) {
+                coreDoc.addChild(layer);
+            } else if (coreDoc.getChildIndex(layer) < coreDoc.numChildren - 1) {
+                coreDoc.setChildIndex(layer, coreDoc.numChildren - 1);
+            }
+
+            var oItems:Object = ("oItems" in qData && qData["oItems"] != null) ? qData["oItems"] : null;
+            var numLines:int = strReq.numLines;
+            var lineTopY:Array = [];
+            var lineH:Array = [];
+            var cumY:Number = strReq.y + 2;
+            var ln:int;
+            for (ln = 0; ln < numLines; ln++) {
+                var lmH:Number = 15;
+                var lm:Object = null;
+                try { lm = strReq.getLineMetrics(ln); } catch (eLm:*) {}
+                if (lm != null && lm.height > 6) lmH = lm.height;
+                lineTopY.push(cumY);
+                lineH.push(lmH);
+                cumY += lmH;
+            }
+
+            var clipRight:Number = getQuestCoreClipRight(coreDoc, qFrame);
+            var cursorLine:int = 0;
+            var placedCount:int = 0;
+            for (var i:int = 0; i < turnin.length; i++) {
+                var req:Object = turnin[i];
+                if (req == null) continue;
+                var itemId:int = int(req.ItemID);
+                var reqQty:int = int(req.iQty);
+                var itemName:String = "";
+                try {
+                    if (oItems != null && oItems[itemId] != null && oItems[itemId].sName != null) {
+                        itemName = String(oItems[itemId].sName);
+                    }
+                } catch (eNm:*) {}
+
+                var bagQty:int = (itemId > 0 && (itemId in _ownedBagById)) ? int(_ownedBagById[itemId]) : 0;
+                var bankQty:int = (itemId > 0 && (itemId in _ownedBankById)) ? int(_ownedBankById[itemId]) : 0;
+                if (bagQty <= 0 && bankQty <= 0 && itemName.length > 0) {
+                    bagQty = (itemName in _ownedBagByName) ? int(_ownedBagByName[itemName]) : 0;
+                    bankQty = (itemName in _ownedBankByName) ? int(_ownedBankByName[itemName]) : 0;
+                }
+                if (bagQty <= 0 && bankQty <= 0) {
+                    // Advance cursor past this unowned requirement line so subsequent matches stay aligned
+                    if (cursorLine < numLines) {
+                        for (var sk:int = cursorLine; sk < numLines; sk++) {
+                            if (lineHasExactReqSuffix(strReq.getLineText(sk), reqQty)) {
+                                cursorLine = sk + 1;
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                // Locate exact line ending with "/<reqQty>" (handles wrapped item names & avoids /1 matching /10)
+                var matchLine:int = -1;
+                for (ln = cursorLine; ln < numLines; ln++) {
+                    var lt:String = strReq.getLineText(ln);
+                    if (lineHasExactReqSuffix(lt, reqQty)) {
+                        if (itemName.length == 0 || (lt != null && lt.indexOf(itemName) >= 0) || ln == cursorLine) {
+                            matchLine = ln;
+                            break;
+                        }
+                        if (matchLine < 0) matchLine = ln;
+                    }
+                }
+                if (matchLine < 0 && i < numLines) matchLine = Math.min(cursorLine, numLines - 1);
+                if (matchLine < 0) continue;
+                cursorLine = matchLine + 1;
+
+                var maxStk:int = 1;
+                if (itemId > 0 && (itemId in _ownedMaxStkById)) {
+                    maxStk = int(_ownedMaxStkById[itemId]);
+                } else if (itemName.length > 0 && (itemName in _ownedMaxStkByName)) {
+                    maxStk = int(_ownedMaxStkByName[itemName]);
+                }
+                var isStack:Boolean = (maxStk > 1 || bagQty > 1 || bankQty > 1);
+                var label:String;
+                var fillCol:uint;
+                var textCol:uint;
+                if (bagQty > 0 && bankQty > 0) {
+                    label = isStack ? ("Bag " + bagQty + " (+" + bankQty + ")") : "Bag+Bank";
+                    fillCol = 0x6E4720;
+                    textCol = 0xFFFFFF;
+                } else if (bagQty > 0) {
+                    label = isStack ? ("Bag " + bagQty) : "Bag";
+                    fillCol = 0x1E7A4C;
+                    textCol = 0xFFFFFF;
+                } else {
+                    label = isStack ? ("Bank " + bankQty) : "Bank";
+                    fillCol = 0x1E4B7A;
+                    textCol = 0xFFFFFF;
+                }
+
+                var pill:Sprite = makeQuestReqPill(label, fillCol, textCol);
+                var lineRight:Number = strReq.x + 120;
+                try {
+                    var lmCur:Object = strReq.getLineMetrics(matchLine);
+                    if (lmCur != null) {
+                        lineRight = strReq.x + lmCur.x + lmCur.width + 8;
+                    }
+                } catch (eLm2:*) {}
+
+                var pillW:Number = pill.width;
+                var px:Number = Math.round(lineRight);
+                if (clipRight < 90000 && px + pillW > clipRight - 4) {
+                    px = Math.round(clipRight - pillW - 4);
+                }
+                var py:Number = Math.round(Number(lineTopY[matchLine]) + (Number(lineH[matchLine]) - 13) * 0.5);
+                pill.x = px;
+                pill.y = py;
+                layer.addChild(pill);
+                placedCount++;
+            }
+
+            layer.visible = (placedCount > 0);
+            rSt.lastSig = sig;
+            if (placedCount > 0 && _questReqActiveCores.indexOf(coreDoc) < 0) {
+                _questReqActiveCores.push(coreDoc);
+            }
+        }
+
+        private function styleQuestRewardQty(card:DisplayObjectContainer):void {
+            if (card == null) return;
+            try {
+                if (!("strQ" in card)) return;
+                var strQ:TextField = card["strQ"] as TextField;
+                if (strQ == null || !strQ.visible) return;
+                var qt:String = (strQ.text != null) ? strQ.text : "";
+                if (qt.length == 0) return;
+
+                if (strQ.alpha < 0.99 || strQ.textColor != 0xFFFFFF) {
+                    strQ.alpha = 1.0;
+                    var fmt:TextFormat = null;
+                    try { fmt = strQ.getTextFormat(); } catch (eF0:*) {}
+                    if (fmt == null) fmt = strQ.defaultTextFormat;
+                    if (fmt == null) fmt = new TextFormat("Arial", 14, 0xFFFFFF, true);
+                    fmt.color = 0xFFFFFF;
+                    fmt.bold = true;
+                    strQ.defaultTextFormat = fmt;
+                    strQ.setTextFormat(fmt);
+                    strQ.textColor = 0xFFFFFF;
+                    strQ.filters = [QUEST_QTY_OUTLINE];
+                }
+                if (strQ.parent == card && card.getChildIndex(strQ) < card.numChildren - 1) {
+                    card.setChildIndex(strQ, card.numChildren - 1);
+                }
+            } catch (eQty:*) {}
+        }
+
+        private function getQuestCardClipRightInCard(card:DisplayObjectContainer, rootDoc:DisplayObjectContainer):Number {
+            var clipRight:Number = 99999;
+            var cur:DisplayObjectContainer = card.parent;
+            var steps:int = 0;
+            while (cur != null && steps < 6) {
+                if (cur.scrollRect != null) {
+                    try {
+                        var sr:Rectangle = cur.scrollRect;
+                        var ptR:Point = cur.localToGlobal(new Point(sr.right, sr.y));
+                        var localR:Number = card.globalToLocal(ptR).x;
+                        if (localR < clipRight) clipRight = localR;
+                    } catch (eSr:*) {}
+                }
+                if (cur.mask != null) {
+                    try {
+                        var mb:Rectangle = cur.mask.getBounds(card);
+                        if (mb.width > 60 && mb.right < clipRight) clipRight = mb.right;
+                    } catch (eMk:*) {}
+                }
+                if (cur === rootDoc) break;
+                cur = cur.parent;
+                steps++;
+            }
+            return clipRight;
+        }
+
+        private function syncQuestOwnedOnCard(card:DisplayObjectContainer, rootDoc:DisplayObjectContainer):void {
+            if (card == null) return;
+            var qSt:Object = _questOwnedRowState[card];
+            if (qSt == null) {
+                qSt = {
+                    badge: null,
+                    badgeTf: null,
+                    lastGen: -1,
+                    lastItemId: -1,
+                    lastText: "",
+                    lastBadgeText: "",
+                    lastActive: false,
+                    pillW: 0,
+                    pillH: 16
+                };
+                _questOwnedRowState[card] = qSt;
+            }
+
+            var itemId:int = 0;
+            var rawText:String = "";
+            try {
+                itemId = int(card["ItemID"]);
+                var sn:TextField = card["strName"] as TextField;
+                if (sn != null && sn.text != null) rawText = sn.text;
+            } catch (eRd:*) {}
+
+            var badge:Sprite = qSt.badge as Sprite;
+            if (qSt.lastGen == _shopOwnedGen
+                && qSt.lastItemId == itemId
+                && qSt.lastText == rawText
+                && (!qSt.lastActive || (badge != null && badge.parent == card && badge.visible))) {
+                if (qSt.lastActive && badge != null && card.getChildIndex(badge) < card.numChildren - 1) {
+                    try { card.setChildIndex(badge, card.numChildren - 1); } catch (eZ:*) {}
+                }
+                return;
+            }
+
+            qSt.lastGen = _shopOwnedGen;
+            qSt.lastItemId = itemId;
+            qSt.lastText = rawText;
+
+            var bagQty:int = 0;
+            var bankQty:int = 0;
+            var cleanNm:String = stripRowStackSuffix(rawText);
+            if (itemId > 0) {
+                bagQty = (itemId in _ownedBagById) ? int(_ownedBagById[itemId]) : 0;
+                bankQty = (itemId in _ownedBankById) ? int(_ownedBankById[itemId]) : 0;
+            }
+            if (bagQty <= 0 && bankQty <= 0 && cleanNm.length > 0) {
+                bagQty = (cleanNm in _ownedBagByName) ? int(_ownedBagByName[cleanNm]) : 0;
+                bankQty = (cleanNm in _ownedBankByName) ? int(_ownedBankByName[cleanNm]) : 0;
+            }
+
+            if (bagQty <= 0 && bankQty <= 0) {
+                if (qSt.lastActive) {
+                    hideQuestOwnedBadgeState(qSt);
+                    removeCardFromActiveQuest(card);
+                }
+                return;
+            }
+
+            var maxStk:int = 1;
+            if (itemId > 0 && (itemId in _ownedMaxStkById)) {
+                maxStk = int(_ownedMaxStkById[itemId]);
+            } else if (cleanNm in _ownedMaxStkByName) {
+                maxStk = int(_ownedMaxStkByName[cleanNm]);
+            }
+            var isStack:Boolean = (maxStk > 1 || bagQty > 1 || bankQty > 1);
+            var label:String;
+            var fillCol:uint;
+            var textCol:uint;
+
+            if (bagQty > 0 && bankQty > 0) {
+                label = isStack ? ("Bag " + bagQty + " (+" + bankQty + ")") : "Bag+Bank";
+                fillCol = 0x6E4720;
+                textCol = 0xFFFFFF;
+            } else if (bagQty > 0) {
+                label = isStack ? ("Bag " + bagQty) : "Bag";
+                fillCol = 0x1E7A4C;
+                textCol = 0xFFFFFF;
+            } else {
+                label = isStack ? ("Bank " + bankQty) : "Bank";
+                fillCol = 0x1E4B7A;
+                textCol = 0xFFFFFF;
+            }
+
+            var badgeTf:TextField = qSt.badgeTf as TextField;
+            if (badge == null || badgeTf == null) {
+                badge = new Sprite();
+                badge.name = SHOP_OWNED_BADGE_NAME;
+                badge.mouseEnabled = false;
+                badge.mouseChildren = false;
+                badgeTf = new TextField();
+                badgeTf.selectable = false;
+                badgeTf.mouseEnabled = false;
+                badgeTf.autoSize = "left";
+                badgeTf.wordWrap = false;
+                badgeTf.multiline = false;
+                badgeTf.defaultTextFormat = SHOP_OWNED_TFMT;
+                badge.addChild(badgeTf);
+                qSt.badge = badge;
+                qSt.badgeTf = badgeTf;
+            }
+            if (badge.parent != card) {
+                card.addChild(badge);
+            } else if (card.getChildIndex(badge) < card.numChildren - 1) {
+                card.setChildIndex(badge, card.numChildren - 1);
+            }
+
+            if (label != qSt.lastBadgeText || !qSt.lastActive) {
+                SHOP_OWNED_TFMT.color = textCol;
+                badgeTf.defaultTextFormat = SHOP_OWNED_TFMT;
+                badgeTf.text = label;
+                badgeTf.x = 6;
+                badgeTf.y = 0;
+
+                var pillW:Number = Math.ceil(badgeTf.textWidth) + 14;
+                var pillH:Number = 16;
+                badgeTf.y = Math.round((pillH - badgeTf.textHeight) * 0.5) - 2;
+
+                var g:Graphics = badge.graphics;
+                g.clear();
+                g.beginFill(fillCol, 1.0);
+                g.drawRoundRect(0, 0, pillW, pillH, 4, 4);
+                g.endFill();
+
+                qSt.lastBadgeText = label;
+                qSt.pillW = pillW;
+                qSt.pillH = pillH;
+            }
+
+            var pW:Number = Number(qSt.pillW);
+            var pH:Number = Number(qSt.pillH);
+            var bgObj:DisplayObject = null;
+            var cardRight:Number = 175;
+            var cardY:Number = 0;
+            var cardH:Number = 38;
+            try {
+                bgObj = card["bg"] as DisplayObject;
+                if (bgObj != null) {
+                    var bgB:Rectangle = bgObj.getBounds(card);
+                    cardRight = bgB.right;
+                    cardY = bgB.y;
+                    cardH = bgB.height;
+                }
+            } catch (eBg:*) {}
+
+            var clipRight:Number = getQuestCardClipRightInCard(card, rootDoc);
+            // Place cleanly right outside card.bg; fall back inside card right if horizontally clipped by scroll mask
+            var badgeX:Number = Math.round(cardRight + 8);
+            if (badgeX + pW > clipRight - 4) {
+                var strQ:TextField = ("strQ" in card) ? (card["strQ"] as TextField) : null;
+                if (strQ != null && strQ.visible && strQ.text != null && strQ.text.length > 0) {
+                    badgeX = Math.round(strQ.x - pW - 4);
+                } else {
+                    badgeX = Math.round(cardRight - pW - 6);
+                }
+            }
+            badge.x = badgeX;
+            badge.y = Math.round(cardY + (cardH - pH) * 0.5);
+            badge.visible = true;
+            qSt.lastActive = true;
+            if (_questOwnedActiveRows.indexOf(card) < 0) {
+                _questOwnedActiveRows.push(card);
+            }
+        }
+
+        // =========================================================================
         // FEATURE 2: Hide Top "Class" Tab & Add Vertical Class Filter Above Armor
         // =========================================================================
 
@@ -3021,18 +4200,9 @@ package {
         private function drawSubButtonBox(btn:Sprite, size:Number, selected:Boolean):void {
             var g:Graphics = btn.graphics;
             g.clear();
-            if (selected) {
-                g.beginFill(4862488);
-                g.lineStyle(1, 13145646, 1, true);
-                g.drawRoundRect(0.5, 0.5, size - 1, size - 1, 10, 10);
-                g.endFill();
-            } else {
-                INV_GRAD_MTX.createGradientBox(size, size, Math.PI / 2, 0, 0);
-                g.beginGradientFill(GradientType.LINEAR, [1973790, 1118481], [1, 1], [0, 255], INV_GRAD_MTX);
-                g.lineStyle(1, 3815994, 1, true);
-                g.drawRoundRect(0.5, 0.5, size - 1, size - 1, 10, 10);
-                g.endFill();
-            }
+            g.beginFill(selected ? 0x8C6520 : 0x24242B, 1.0);
+            g.drawRoundRect(0, 0, size, size, 6, 6);
+            g.endFill();
         }
 
         private function ensureClassSubButton(invSt:Object, subSet:Sprite):Sprite {
@@ -3656,18 +4826,9 @@ package {
 
             var g:Graphics = btn.graphics;
             g.clear();
-            if (isOn) {
-                g.lineStyle(1, 13145646, 1, true);
-                g.beginFill(4862488);
-                g.drawRoundRect(0, 0, btnW, btnH, 10, 10);
-                g.endFill();
-            } else {
-                INV_GRAD_MTX.createGradientBox(btnW, btnH, Math.PI / 2, 0, 0);
-                g.lineStyle(1, 3815994, 1, true);
-                g.beginGradientFill(GradientType.LINEAR, [1776411, 986895], [1, 1], [0, 255], INV_GRAD_MTX);
-                g.drawRoundRect(0, 0, btnW, btnH, 10, 10);
-                g.endFill();
-            }
+            g.beginFill(isOn ? 0x8C6520 : 0x24242B, 1.0);
+            g.drawRoundRect(0, 0, btnW, btnH, 6, 6);
+            g.endFill();
 
             tf.x = Math.round((btnW - tf.width) * 0.5);
             tf.y = Math.round((btnH - tf.height) * 0.5);
@@ -3981,9 +5142,8 @@ package {
                 var bh:int = 13;
                 var g:Graphics = badge.graphics;
                 g.clear();
-                g.lineStyle(1, 0x2A1C06, 1, true);
                 g.beginFill(0xE6B83A, 1.0);
-                g.drawRoundRect(0, 0, bw, bh, 6, 6);
+                g.drawRoundRect(0, 0, bw, bh, 4, 4);
                 g.endFill();
                 numTf.x = Math.round((bw - numTf.width) * 0.5);
                 numTf.y = Math.round((bh - numTf.height) * 0.5);
@@ -6251,37 +7411,27 @@ package {
         private function drawBankPillBtn(btn:Sprite, w:int, h:int, active:Boolean, hovered:Boolean, accentColor:uint = 0x4A3218, borderColor:uint = 0xC8962E):void {
             var g:Graphics = btn.graphics;
             g.clear();
+            var fillCol:uint;
             if (active) {
-                g.lineStyle(1, borderColor, 1, true);
-                g.beginFill(accentColor, 1);
-                g.drawRoundRect(0.5, 0.5, w - 1, h - 1, 7, 7);
-                g.endFill();
+                fillCol = (accentColor == 0x4A3218) ? 0x8C6520 : accentColor;
             } else {
-                INV_GRAD_MTX.createGradientBox(w, h, Math.PI / 2, 0, 0);
-                g.lineStyle(1, hovered ? 0x6A6A6A : 0x3A3A3A, 1, true);
-                g.beginGradientFill(GradientType.LINEAR, [hovered ? 0x2B2B2B : 0x1B1B1B, 0x0F0F0F], [1, 1], [0, 255], INV_GRAD_MTX);
-                g.drawRoundRect(0.5, 0.5, w - 1, h - 1, 7, 7);
-                g.endFill();
+                fillCol = hovered ? 0x36363F : 0x24242B;
             }
+            g.beginFill(fillCol, 1.0);
+            g.drawRoundRect(0, 0, w, h, 5, 5);
+            g.endFill();
         }
 
         private function drawBankCenterButton(btn:Sprite, tf:TextField, enabled:Boolean, hovered:Boolean, w:int, h:int):void {
             var g:Graphics = btn.graphics;
             g.clear();
-            INV_GRAD_MTX.createGradientBox(w, h, Math.PI / 2, 0, 0);
             if (enabled) {
-                var cTop:uint = hovered ? 0xCC2C24 : 0xB3261E;
-                var cBot:uint = hovered ? 0x821410 : 0x6E0E0B;
-                g.lineStyle(2, hovered ? 0xE6B84C : 0xC8962E, 1, true);
-                g.beginGradientFill(GradientType.LINEAR, [cTop, cBot], [1, 1], [0, 255], INV_GRAD_MTX);
-                g.drawRoundRect(0, 0, w, h, 14, 14);
-                g.endFill();
+                g.beginFill(hovered ? 0xC42B23 : 0xA32019, 1.0);
             } else {
-                g.lineStyle(2, 0x555555, 1, true);
-                g.beginGradientFill(GradientType.LINEAR, [0x3A3A3A, 0x222222], [1, 1], [0, 255], INV_GRAD_MTX);
-                g.drawRoundRect(0, 0, w, h, 14, 14);
-                g.endFill();
+                g.beginFill(0x2E2E35, 1.0);
             }
+            g.drawRoundRect(0, 0, w, h, 8, 8);
+            g.endFill();
             if (tf != null) {
                 tf.textColor = enabled ? 0xFFFFFF : 0x888888;
                 tf.x = Math.round((w - tf.width) * 0.5);
@@ -6734,7 +7884,7 @@ package {
             depBtn.y = actY;
             depBtn.mouseChildren = false;
             var depTf:TextField = makeNativeTF(13, 0xFFFFFF, true);
-            depTf.text = "\u2190 Deposit";
+            depTf.text = "\u2190 To Bank";
             depBtn.addChild(depTf);
             _bankUiMap[depBtn] = { kind: "deposit", bSt: bSt, w: halfW, h: actH };
             depBtn.addEventListener(MouseEvent.CLICK, onBankUiClick, false, 0, false);
@@ -6749,7 +7899,7 @@ package {
             wdBtn.y = actY;
             wdBtn.mouseChildren = false;
             var wdTf:TextField = makeNativeTF(13, 0xFFFFFF, true);
-            wdTf.text = "Withdraw \u2192";
+            wdTf.text = "To Inv \u2192";
             wdBtn.addChild(wdTf);
             _bankUiMap[wdBtn] = { kind: "withdraw", bSt: bSt, w: cw - halfW - halfGap, h: actH };
             wdBtn.addEventListener(MouseEvent.CLICK, onBankUiClick, false, 0, false);
@@ -7203,8 +8353,8 @@ package {
                 var di:Object = _bankUiMap[depBtn];
                 var depEn:Boolean = (invCnt > 0 && qLen == 0);
                 depTf.text = (qLen > 0 && _bankTransferDir == "deposit")
-                    ? ("Depositing " + qLen)
-                    : ((invCnt > 0) ? ("\u2190 Deposit " + invCnt) : "\u2190 Deposit");
+                    ? ("To Bank (" + qLen + ")")
+                    : ((invCnt > 0) ? ("\u2190 To Bank " + invCnt) : "\u2190 To Bank");
                 drawBankCenterButton(depBtn, depTf, depEn, false, di.w, di.h);
             }
 
@@ -7214,8 +8364,8 @@ package {
                 var wi:Object = _bankUiMap[wdBtn];
                 var wdEn:Boolean = (bankCnt > 0 && qLen == 0);
                 wdTf.text = (qLen > 0 && _bankTransferDir == "withdraw")
-                    ? ("Withdrawing " + qLen)
-                    : ((bankCnt > 0) ? ("Withdraw " + bankCnt + " \u2192") : "Withdraw \u2192");
+                    ? ("To Inv (" + qLen + ")")
+                    : ((bankCnt > 0) ? ("To Inv " + bankCnt + " \u2192") : "To Inv \u2192");
                 drawBankCenterButton(wdBtn, wdTf, wdEn, false, wi.w, wi.h);
             }
 
@@ -8724,11 +9874,8 @@ package {
         private function drawVoiceBtn(btn:Sprite, w:Number, h:Number, topCol:uint, botCol:uint, borderCol:uint):void {
             var g:Graphics = btn.graphics;
             g.clear();
-            var mtx:Matrix = new Matrix();
-            mtx.createGradientBox(w, h, Math.PI * 0.5, 0, 0);
-            g.beginGradientFill(GradientType.LINEAR, [topCol, botCol], [1, 1], [0, 255], mtx);
-            g.lineStyle(1, borderCol, 0.95);
-            g.drawRoundRect(0, 0, w, h, 6, 6);
+            g.beginFill(topCol, 1.0);
+            g.drawRoundRect(0, 0, w, h, 4, 4);
             g.endFill();
         }
 
@@ -8769,13 +9916,7 @@ package {
             var g:Graphics = pill.graphics;
             g.clear();
             var r:Number = h * 0.5;
-            if (isOn) {
-                g.beginFill(0x1E8E46, 1);
-                g.lineStyle(1, 0x4CE382, 0.95);
-            } else {
-                g.beginFill(0x23232A, 1);
-                g.lineStyle(1, 0x52525E, 0.95);
-            }
+            g.beginFill(isOn ? 0x1E8E46 : 0x2F2F38, 1.0);
             g.drawRoundRect(0, 0, w, h, h, h);
             g.endFill();
 
@@ -8798,6 +9939,7 @@ package {
             if (optKey == "hp") return _optHpBarEnabled;
             if (optKey == "bossNotif") return _optBossNotifEnabled;
             if (optKey == "focus") return _optFocusIconEnabled;
+            if (optKey == "shopOwned") return _optShopOwnedEnabled;
             return false;
         }
 
@@ -8811,32 +9953,23 @@ package {
 
             var g:Graphics = row.graphics;
             g.clear();
-            g.beginFill(hov ? 0x16161C : 0x09090C, 0.96);
-            g.lineStyle(1, hov ? 0x626270 : 0x383842, 1.0, true);
-            g.drawRect(0, 0, rw, rh);
+            g.beginFill(hov ? 0x22222A : 0x16161C, 1.0);
+            g.drawRoundRect(0, 0, rw, rh, 4, 4);
             g.endFill();
 
-            // Right checkbox (dark-red gradient square with gold border + red check)
+            // Right checkbox (flat solid square, zero border)
             var boxSz:Number = 20;
             var bx:Number = rw - 30;
             var by:Number = Math.round((rh - boxSz) * 0.5);
-            var mtx:Matrix = new Matrix();
-            mtx.createGradientBox(boxSz, boxSz, Math.PI * 0.5, bx, by);
-            g.lineStyle(1.3, 0xC69D34, 1.0, true);
-            g.beginGradientFill(GradientType.LINEAR, [0xB80E12, 0x680609], [1, 1], [0, 255], mtx);
-            g.drawRoundRect(bx, by, boxSz, boxSz, 2, 2);
+            g.beginFill(checked ? 0x1E7A4C : 0x2C2C36, 1.0);
+            g.drawRoundRect(bx, by, boxSz, boxSz, 3, 3);
             g.endFill();
 
             if (checked) {
-                g.lineStyle(3.8, 0x220000, 0.9, false, "normal", CapsStyle.ROUND, JointStyle.ROUND);
-                g.moveTo(bx + 4.2, by + 10.5);
-                g.lineTo(bx + 8.6, by + 15.2);
-                g.lineTo(bx + 18.8, by + 2.6);
-
-                g.lineStyle(2.3, 0xFF2B2B, 1.0, false, "normal", CapsStyle.ROUND, JointStyle.ROUND);
-                g.moveTo(bx + 4.2, by + 10.5);
-                g.lineTo(bx + 8.6, by + 15.2);
-                g.lineTo(bx + 18.8, by + 2.6);
+                g.lineStyle(2.4, 0xFFFFFF, 1.0, false, "normal", CapsStyle.ROUND, JointStyle.ROUND);
+                g.moveTo(bx + 4.5, by + 10.2);
+                g.lineTo(bx + 8.6, by + 14.5);
+                g.lineTo(bx + 15.6, by + 5.8);
             }
         }
 
@@ -8857,11 +9990,11 @@ package {
                 if (bObj == null || bObj.btn == null) continue;
                 var isAct:Boolean = (_codexSubTabIdx == i);
                 if (isAct) {
-                    drawVoiceBtn(bObj.btn, bObj.w, bObj.h, 0x362C1B, 0x1D170E, 0xC89F36);
-                    TextField(bObj.tf).textColor = 0xFFE38E;
+                    drawVoiceBtn(bObj.btn, bObj.w, bObj.h, 0x8C6520, 0x8C6520, 0x8C6520);
+                    TextField(bObj.tf).textColor = 0xFFFFFF;
                 } else {
-                    drawVoiceBtn(bObj.btn, bObj.w, bObj.h, 0x1A1A20, 0x111116, 0x363640);
-                    TextField(bObj.tf).textColor = 0x9E9EAA;
+                    drawVoiceBtn(bObj.btn, bObj.w, bObj.h, 0x24242B, 0x24242B, 0x24242B);
+                    TextField(bObj.tf).textColor = 0xB8B8C4;
                 }
             }
         }
@@ -8921,6 +10054,14 @@ package {
                     _focusDirty = true;
                     _focusResyncDim = true;
                     _focusLastContainerScan = -999;
+                }
+            } else if (key == "shopOwned") {
+                _optShopOwnedEnabled = !_optShopOwnedEnabled;
+                if (!_optShopOwnedEnabled) {
+                    cleanupAllShopOwnedBadges();
+                } else {
+                    _shopOwnedDirty = true;
+                    _lastShopOwnedFrame = -999;
                 }
             }
             saveLocalPref();
@@ -9150,7 +10291,8 @@ package {
             var defs:Array = [
                 { key: "hp", label: "Health Bar" },
                 { key: "bossNotif", label: "Battle-Text Notification" },
-                { key: "focus", label: "Focus Icon" }
+                { key: "focus", label: "Focus Icon" },
+                { key: "shopOwned", label: "Quantity Items Indicator" }
             ];
             var ifaceRows:Array = [];
             var rowH:Number = 34;
@@ -10955,6 +12097,7 @@ package {
                                 pri = 1;
                             } else {
                                 if (!(hasCat || hasVal || hasMsgOn)) continue;
+                                if (hasCat) {
                                     kind = "CC_ALERT";
                                     pri = 1;
                                 } else if (hasVal) {
@@ -13684,18 +14827,16 @@ package {
             var g:Graphics = _whoStatsBtn.graphics;
             g.clear();
             if (_areaStatsOpen) {
-                g.beginFill(0x3B2D10, 0.94);
-                g.lineStyle(1, 0xEAB308, 0.95);
-                g.drawRoundRect(0, 0, WHO_BTN_STATS_W, 19, 8, 8);
+                g.beginFill(0xD4A238, 1.0);
+                g.drawRoundRect(0, 0, WHO_BTN_STATS_W, 19, 4, 4);
                 g.endFill();
-                _whoStatsBtnTf.textColor = 0xFDE047;
+                _whoStatsBtnTf.textColor = 0x171206;
                 _whoStatsBtnTf.text = "Hide Stats";
             } else {
-                g.beginFill(0x1E1E24, 0.92);
-                g.lineStyle(1, 0x71717A, 0.90);
-                g.drawRoundRect(0, 0, WHO_BTN_STATS_W, 19, 8, 8);
+                g.beginFill(0x2D2D36, 1.0);
+                g.drawRoundRect(0, 0, WHO_BTN_STATS_W, 19, 4, 4);
                 g.endFill();
-                _whoStatsBtnTf.textColor = 0xE5E7EB;
+                _whoStatsBtnTf.textColor = 0xFFFFFF;
                 _whoStatsBtnTf.text = "Codex Stats";
             }
         }

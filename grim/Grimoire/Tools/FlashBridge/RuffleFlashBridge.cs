@@ -1625,7 +1625,7 @@ namespace Grimoire.Tools.FlashBridge
                     using (var brush = new SolidBrush(Color.White))
                     using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
                     {
-                        fg.DrawString("Codex Loading...", font, brush,
+                        fg.DrawString("Codex Initializing...", font, brush,
                             new RectangleF(cx - 125f * scale - fgLeft, lineY + 9.0f * scale - fgTop, 250f * scale, 26f * scale), sf);
                     }
                 }

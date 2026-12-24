@@ -189,6 +189,7 @@ namespace Grimoire.UI
         private Font _chatFont;
         private Font _chatBoldFont;
         private Font _miniBtnFont;
+        private Font _btnDisableFont;
 
         public SuperLagKillerOverlay()
         {
@@ -577,21 +578,14 @@ namespace Grimoire.UI
 
         private void EnsureCachedFonts(float dpi)
         {
-            _rowNameFont?.Dispose();
-            _rowQtyFont?.Dispose();
-            _rowTagFont?.Dispose();
-            _searchFont?.Dispose();
-            _chatFont?.Dispose();
-            _chatBoldFont?.Dispose();
-            _miniBtnFont?.Dispose();
-
-            _rowNameFont = new Font(HudFontFamily, 8.25f, FontStyle.Regular);
-            _rowQtyFont = new Font(HudFontFamily, 8.25f, FontStyle.Bold);
-            _rowTagFont = new Font(HudFontFamily, 6.75f, FontStyle.Bold);
-            _searchFont = new Font(HudFontFamily, 8.5f, FontStyle.Regular);
-            _chatFont = new Font(HudFontFamily, 8.25f, FontStyle.Regular);
-            _chatBoldFont = new Font(HudFontFamily, 8.25f, FontStyle.Bold);
-            _miniBtnFont = new Font(HudFontFamily, 7.25f, FontStyle.Bold);
+            if (_rowNameFont == null) _rowNameFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 8.25f, FontStyle.Regular);
+            if (_rowQtyFont == null) _rowQtyFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 8.25f, FontStyle.Bold);
+            if (_rowTagFont == null) _rowTagFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 6.75f, FontStyle.Bold);
+            if (_searchFont == null) _searchFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 8.5f, FontStyle.Regular);
+            if (_chatFont == null) _chatFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 8.25f, FontStyle.Regular);
+            if (_chatBoldFont == null) _chatBoldFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 8.25f, FontStyle.Bold);
+            if (_miniBtnFont == null) _miniBtnFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 7.25f, FontStyle.Bold);
+            if (_btnDisableFont == null) _btnDisableFont = CodexThemeEngine.GetCachedFontByFamily(HudFontFamily, 8.5f, FontStyle.Bold);
         }
 
         private void ApplyControlThemes()
@@ -607,7 +601,7 @@ namespace Grimoire.UI
             _btnDisable.FlatAppearance.BorderColor = UISkinManager.BorderColor;
             _btnDisable.FlatAppearance.MouseOverBackColor = UISkinManager.HoverColor;
             _btnDisable.FlatAppearance.MouseDownBackColor = UISkinManager.PressedColor;
-            _btnDisable.Font = new Font(HudFontFamily, 8.5f, FontStyle.Bold);
+            _btnDisable.Font = _btnDisableFont;
             _btnDisable.Size = new Size((int)Math.Round(168f * dpi), (int)Math.Round(26f * dpi));
 
             _searchHost.BackColor = inputBg;
@@ -2082,13 +2076,6 @@ namespace Grimoire.UI
                 StopPolling();
                 UnhookChat();
                 try { _wakeSignal.Dispose(); } catch { }
-                _rowNameFont?.Dispose();
-                _rowQtyFont?.Dispose();
-                _rowTagFont?.Dispose();
-                _searchFont?.Dispose();
-                _chatFont?.Dispose();
-                _chatBoldFont?.Dispose();
-                _miniBtnFont?.Dispose();
             }
             base.Dispose(disposing);
         }
