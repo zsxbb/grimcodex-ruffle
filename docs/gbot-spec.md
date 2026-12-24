@@ -132,7 +132,7 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 
 ## 6. Action Commands (66)
 
-### Category:  (66)
+### Category: Combat (10)
 
 #### `CmdAttack`
 - `$type`: `Grimoire.Botting.Commands.Combat.CmdAttack, Grimoire`
@@ -183,6 +183,8 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 - `$type`: `Grimoire.Botting.Commands.Combat.CmdUseSkill, Grimoire`
 - **Behavior:** Casts skill at Index ('0'-'4') on Monster. Wait=true waits for cooldown; Force=true bypasses checks.
 - **Properties:** `Monster` (`string` = "*"), `Index` (`string`), `Wait` (`bool`), `Force` (`bool`)
+
+### Category: Item (13)
 
 #### `CmdBankSwap`
 - `$type`: `Grimoire.Botting.Commands.Item.CmdBankSwap, Grimoire`
@@ -249,6 +251,8 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 - **Behavior:** Modifies drop whitelist at runtime. state: 0=On, 1=Off, 2=Toggle, 3=Add, 4=Remove.
 - **Properties:** `ItemName` (`string`), `state` (`State`)
 
+### Category: Map (7)
+
 #### `CmdJoin`
 - `$type`: `Grimoire.Botting.Commands.Map.CmdJoin, Grimoire`
 - **Behavior:** Joins AQW Map (e.g., 'battleon-1e99' or 'tercessuinotlim-a'), then jumps to Cell/Pad. MapSwf optional for custom SWFs.
@@ -284,6 +288,8 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 - **Behavior:** Quickly joins Yulgar's Inn.
 - **Properties:** *(none)*
 
+### Category: Misc (32)
+
 #### `CmdBackgroundPacket`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdBackgroundPacket, Grimoire`
 - **Behavior:** Starts/stops a repeating background packet task. ActionW: 0=ADD, 1=STOP.
@@ -312,7 +318,7 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 #### `CmdBlank3`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdBlank3, Grimoire`
 - **Behavior:** Styled comment/divider OR disabled command wrapper (IsDisabledCommand=true, stores JSON in DisabledCommandJson).
-- **Properties:** `Text` (`string`), `Alpha` (`int`), `R` (`int`), `G` (`int`), `B` (`int`), `AlignLeft` (`bool`), `DisabledCommandJson` (`string`), `IsDisabledCommand` (`bool` = > !string.IsNullOrEmpty(DisabledCommandJson))
+- **Properties:** `Text` (`string`), `Alpha` (`int`), `R` (`int`), `G` (`int`), `B` (`int`), `AlignLeft` (`bool`), `DisabledCommandJson` (`string`), `IsDisabledCommand` (`bool`, computed read-only)
 
 #### `CmdBotDelay`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdBotDelay, Grimoire`
@@ -444,6 +450,8 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 - **Behavior:** Toggles or sets provoke mode by Type int.
 - **Properties:** `Type` (`int`)
 
+### Category: Quest (4)
+
 #### `CmdAcceptQuest`
 - `$type`: `Grimoire.Botting.Commands.Quest.CmdAcceptQuest, Grimoire`
 - **Behavior:** Accepts Quest (Quest.QuestID). ghostAccept=true sends acceptQuest XT packet directly.
@@ -469,65 +477,83 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 All Statement Commands inherit `Tag`, `Text`, `Value1`, `Value2`, `Description1`, `Description2` from `StatementCommand`.
 If **TRUE**, executes next command; if **FALSE**, skips next command.
 
-### Tag: `` (87)
+### Tag: `Aura` (7)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
+| `CmdPlayerAuraEquals` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraEquals, Grimoire` | Player aura value equals | - | - |
+| `CmdPlayerAuraGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraGreaterThan, Grimoire` | Player aura value greater than | - | - |
+| `CmdPlayerAuraLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraLessThan, Grimoire` | Player aura value less than | - | - |
+| `CmdTargetAuraDuration` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraDuration, Grimoire` | Monster (ID) Aura duration is less than | - | - |
+| `CmdTargetAuraEquals` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraEquals, Grimoire` | Target aura value equals | - | - |
+| `CmdTargetAuraGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraGreaterThan, Grimoire` | Target aura value greater than | - | - |
+| `CmdTargetAuraLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraLessThan, Grimoire` | Target aura value less than | - | - |
+
+### Tag: `Item` (17)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
+| `CmdEquipped` | `Grimoire.Botting.Commands.Misc.Statements.CmdEquipped, Grimoire` | Is equipped | - | - |
+| `CmdInBank` | `Grimoire.Botting.Commands.Misc.Statements.CmdInBank, Grimoire` | Is in bank | - | - |
+| `CmdInBankOrInvent` | `Grimoire.Botting.Commands.Misc.Statements.CmdInBankOrInvent, Grimoire` | Is in bank or inventory | - | - |
+| `CmdInHouse` | `Grimoire.Botting.Commands.Misc.Statements.CmdInHouse, Grimoire` | Is in house | - | - |
+| `CmdInInventory` | `Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, Grimoire` | Is in inventory | - | - |
+| `CmdInTemp` | `Grimoire.Botting.Commands.Misc.Statements.CmdInTemp, Grimoire` | Is in temp inventory | - | - |
+| `CmdIsMaxStack` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsMaxStack, Grimoire` | Is max in inventory | - | - |
+| `CmdIsNotMaxStack` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMaxStack, Grimoire` | Is not max in inventory | - | - |
+| `CmdItemNotPickupable` | `Grimoire.Botting.Commands.Misc.Statements.CmdItemNotPickupable, Grimoire` | Has not dropped | - | - |
+| `CmdItemPickupable` | `Grimoire.Botting.Commands.Misc.Statements.CmdItemPickupable, Grimoire` | Has dropped | - | - |
+| `CmdListInInv` | `Grimoire.Botting.Commands.Misc.Statements.CmdListInInv, Grimoire` | All in List is in inventory | - | - |
+| `CmdNotEquipped` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotEquipped, Grimoire` | Is not equipped | - | - |
+| `CmdNotInBank` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInBank, Grimoire` | Is not in bank | - | - |
+| `CmdNotInBankAndInvent` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInBankAndInvent, Grimoire` | Is not in bank and inventory | - | - |
+| `CmdNotInHouse` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInHouse, Grimoire` | Is not in house | - | - |
+| `CmdNotInInventory` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, Grimoire` | Is not in inventory | - | - |
+| `CmdNotInTemp` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, Grimoire` | Is not in temp | - | - |
+
+### Tag: `Map` (4)
 
 | Class | `$type` | `Text` | `Value1` | `Value2` |
 | :--- | :--- | :--- | :--- | :--- |
 | `CmdCellIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdCellIs, Grimoire` | Cell is | - | - |
 | `CmdCellIsNot` | `Grimoire.Botting.Commands.Misc.Statements.CmdCellIsNot, Grimoire` | Cell is not | - | - |
-| `CmdDelayedAnims` | `Grimoire.Botting.Commands.Misc.Statements.CmdDelayedAnims, Grimoire` | Delayed Anims | Animation message (or messages, comma-separated) | Skill to use (optional) |
-| `CmdEquipped` | `Grimoire.Botting.Commands.Misc.Statements.CmdEquipped, Grimoire` | Is equipped | - | - |
-| `CmdFactionRankGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdFactionRankGreaterThan, Grimoire` | Faction Rank is greater than | - | - |
-| `CmdFactionRankLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdFactionRankLessThan, Grimoire` | Faction Rank is less than | - | - |
-| `CmdGoldGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdGoldGreaterThan, Grimoire` | Gold is greater than | - | - |
-| `CmdGoldLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdGoldLessThan, Grimoire` | Gold is less than | - | - |
-| `CmdHasTarget` | `Grimoire.Botting.Commands.Misc.Statements.CmdHasTarget, Grimoire` | Is has target | - | - |
-| `CmdHealthGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdHealthGreaterThan, Grimoire` | Health is greater than | - | - |
-| `CmdHealthLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdHealthLessThan, Grimoire` | Health is less than | - | - |
-| `CmdInBank` | `Grimoire.Botting.Commands.Misc.Statements.CmdInBank, Grimoire` | Is in bank | - | - |
-| `CmdInBankOrInvent` | `Grimoire.Botting.Commands.Misc.Statements.CmdInBankOrInvent, Grimoire` | Is in bank or inventory | - | - |
-| `CmdInCombat` | `Grimoire.Botting.Commands.Misc.Statements.CmdInCombat, Grimoire` | Is in combat | - | - |
-| `CmdInHouse` | `Grimoire.Botting.Commands.Misc.Statements.CmdInHouse, Grimoire` | Is in house | - | - |
-| `CmdInInventory` | `Grimoire.Botting.Commands.Misc.Statements.CmdInInventory, Grimoire` | Is in inventory | - | - |
-| `CmdInTemp` | `Grimoire.Botting.Commands.Misc.Statements.CmdInTemp, Grimoire` | Is in temp inventory | - | - |
+| `CmdMapIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdMapIs, Grimoire` | Map is | - | - |
+| `CmdMapIsNot` | `Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, Grimoire` | Map is not | - | - |
+
+### Tag: `Misc` (12)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
 | `CmdIntEqualInt` | `Grimoire.Botting.Commands.Misc.Statements.CmdIntEqualInt, Grimoire` | Int is equal to Int | - | - |
 | `CmdIntGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdIntGreaterThan, Grimoire` | Int Greater Than | - | - |
 | `CmdIntIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdIntIs, Grimoire` | Int is | - | - |
 | `CmdIntIsNot` | `Grimoire.Botting.Commands.Misc.Statements.CmdIntIsNot, Grimoire` | Int is not | - | - |
 | `CmdIntLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdIntLessThan, Grimoire` | Int Lesser Than | - | - |
 | `CmdIntNotEqualInt` | `Grimoire.Botting.Commands.Misc.Statements.CmdIntNotEqualInt, Grimoire` | Int is not equal to Int | - | - |
-| `CmdIsMaxStack` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsMaxStack, Grimoire` | Is max in inventory | - | - |
-| `CmdIsMember` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, Grimoire` | Is Member | - | - |
-| `CmdIsNotMaxStack` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMaxStack, Grimoire` | Is not max in inventory | - | - |
-| `CmdIsNotMember` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, Grimoire` | Is Not Member | - | - |
-| `CmdItemNotPickupable` | `Grimoire.Botting.Commands.Misc.Statements.CmdItemNotPickupable, Grimoire` | Has not dropped | - | - |
-| `CmdItemPickupable` | `Grimoire.Botting.Commands.Misc.Statements.CmdItemPickupable, Grimoire` | Has dropped | - | - |
-| `CmdLevelGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdLevelGreaterThan, Grimoire` | Level is greater than | - | - |
-| `CmdLevelIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdLevelIs, Grimoire` | Level is | - | - |
-| `CmdLevelLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdLevelLessThan, Grimoire` | Level is less than | - | - |
-| `CmdListInInv` | `Grimoire.Botting.Commands.Misc.Statements.CmdListInInv, Grimoire` | All in List is in inventory | - | - |
-| `CmdManaGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdManaGreaterThan, Grimoire` | Mana is greater than | - | - |
-| `CmdManaLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdManaLessThan, Grimoire` | Mana is less than | - | - |
-| `CmdMapIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdMapIs, Grimoire` | Map is | - | - |
-| `CmdMapIsNot` | `Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, Grimoire` | Map is not | - | - |
+| `CmdSetVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdSetVar, Grimoire` | Set Temporary Variable | - | - |
+| `CmdUpdateVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdUpdateVar, Grimoire` | Update Temporary Variable | - | - |
+| `CmdVarEqualVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarEqualVar, Grimoire` | Var is equal to Var | - | - |
+| `CmdVarIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarIs, Grimoire` | Var is | - | - |
+| `CmdVarIsNot` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarIsNot, Grimoire` | Var is not | - | - |
+| `CmdVarNotEqualVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarNotEqualVar, Grimoire` | Var is not equal to Var | - | - |
+
+### Tag: `Monster` (8)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
+| `CmdDelayedAnims` | `Grimoire.Botting.Commands.Misc.Statements.CmdDelayedAnims, Grimoire` | Delayed Anims | Animation message (or messages, comma-separated) | Skill to use (optional) |
 | `CmdMonsterHealthGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdMonsterHealthGreaterThan, Grimoire` | Monster HP greater than | - | - |
 | `CmdMonsterHealthLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdMonsterHealthLessThan, Grimoire` | Monster HP less than | - | - |
 | `CmdMonsterInRoom` | `Grimoire.Botting.Commands.Misc.Statements.CmdMonsterInRoom, Grimoire` | Is in room | - | - |
 | `CmdMonsterNotInRoom` | `Grimoire.Botting.Commands.Misc.Statements.CmdMonsterNotInRoom, Grimoire` | Is not in room | - | - |
 | `CmdMonstersGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdMonstersGreaterThan, Grimoire` | Count is greater than | - | - |
 | `CmdMonstersLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdMonstersLessThan, Grimoire` | Count is less than | - | - |
-| `CmdNameEquals` | `Grimoire.Botting.Commands.Misc.Statements.CmdNameEquals, Grimoire` | Name equals | - | - |
-| `CmdNotEquipped` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotEquipped, Grimoire` | Is not equipped | - | - |
-| `CmdNotHasTarget` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotHasTarget, Grimoire` | Is not has target | - | - |
-| `CmdNotInBank` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInBank, Grimoire` | Is not in bank | - | - |
-| `CmdNotInBankAndInvent` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInBankAndInvent, Grimoire` | Is not in bank and inventory | - | - |
-| `CmdNotInCombat` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInCombat, Grimoire` | Not in combat | - | - |
-| `CmdNotInHouse` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInHouse, Grimoire` | Is not in house | - | - |
-| `CmdNotInInventory` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInInventory, Grimoire` | Is not in inventory | - | - |
-| `CmdNotInTemp` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInTemp, Grimoire` | Is not in temp | - | - |
-| `CmdPlayerAuraEquals` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraEquals, Grimoire` | Player aura value equals | - | - |
-| `CmdPlayerAuraGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraGreaterThan, Grimoire` | Player aura value greater than | - | - |
-| `CmdPlayerAuraLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerAuraLessThan, Grimoire` | Player aura value less than | - | - |
+| `CmdSpecialAnims` | `Grimoire.Botting.Commands.Misc.Statements.CmdSpecialAnims, Grimoire` | Special Anims | Animation message (or messages, comma-separated) | Skill index to use (optional) |
+
+### Tag: `Player` (12)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
 | `CmdPlayerInMyCellGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerInMyCellGreaterThan, Grimoire` | Player count is greater than [cell] | - | - |
 | `CmdPlayerInMyCellLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerInMyCellLessThan, Grimoire` | Player count is less than [cell] | - | - |
 | `CmdPlayerInRoom` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayerInRoom, Grimoire` | Player is in room | - | - |
@@ -540,26 +566,43 @@ If **TRUE**, executes next command; if **FALSE**, skips next command.
 | `CmdPlayersHPGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayersHPGreaterThan, Grimoire` | Health is greater than | - | - |
 | `CmdPlayersHPLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayersHPLessThan, Grimoire` | Health is less than | - | - |
 | `CmdPlayersLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdPlayersLessThan, Grimoire` | Count is less than | - | - |
+
+### Tag: `Quest` (6)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
 | `CmdQuestAvailable` | `Grimoire.Botting.Commands.Misc.Statements.CmdQuestAvailable, Grimoire` | Quest is available | - | - |
 | `CmdQuestCompleted` | `Grimoire.Botting.Commands.Misc.Statements.CmdQuestCompleted, Grimoire` | Quest can be turned in | - | - |
 | `CmdQuestInProgress` | `Grimoire.Botting.Commands.Misc.Statements.CmdQuestInProgress, Grimoire` | Quest is in progress | - | - |
 | `CmdQuestNotAvailable` | `Grimoire.Botting.Commands.Misc.Statements.CmdQuestNotAvailable, Grimoire` | Quest is not available | - | - |
 | `CmdQuestNotCompleted` | `Grimoire.Botting.Commands.Misc.Statements.CmdQuestNotCompleted, Grimoire` | Quest can not be turned in | - | - |
 | `CmdQuestNotInProgress` | `Grimoire.Botting.Commands.Misc.Statements.CmdQuestNotInProgress, Grimoire` | Quest is not in progress | - | - |
-| `CmdSetVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdSetVar, Grimoire` | Set Temporary Variable | - | - |
-| `CmdSpecialAnims` | `Grimoire.Botting.Commands.Misc.Statements.CmdSpecialAnims, Grimoire` | Special Anims | Animation message (or messages, comma-separated) | Skill index to use (optional) |
-| `CmdTargetAuraDuration` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraDuration, Grimoire` | Monster (ID) Aura duration is less than | - | - |
-| `CmdTargetAuraEquals` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraEquals, Grimoire` | Target aura value equals | - | - |
-| `CmdTargetAuraGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraGreaterThan, Grimoire` | Target aura value greater than | - | - |
-| `CmdTargetAuraLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetAuraLessThan, Grimoire` | Target aura value less than | - | - |
+
+### Tag: `This player` (21)
+
+| Class | `$type` | `Text` | `Value1` | `Value2` |
+| :--- | :--- | :--- | :--- | :--- |
+| `CmdFactionRankGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdFactionRankGreaterThan, Grimoire` | Faction Rank is greater than | - | - |
+| `CmdFactionRankLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdFactionRankLessThan, Grimoire` | Faction Rank is less than | - | - |
+| `CmdGoldGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdGoldGreaterThan, Grimoire` | Gold is greater than | - | - |
+| `CmdGoldLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdGoldLessThan, Grimoire` | Gold is less than | - | - |
+| `CmdHasTarget` | `Grimoire.Botting.Commands.Misc.Statements.CmdHasTarget, Grimoire` | Is has target | - | - |
+| `CmdHealthGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdHealthGreaterThan, Grimoire` | Health is greater than | - | - |
+| `CmdHealthLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdHealthLessThan, Grimoire` | Health is less than | - | - |
+| `CmdInCombat` | `Grimoire.Botting.Commands.Misc.Statements.CmdInCombat, Grimoire` | Is in combat | - | - |
+| `CmdIsMember` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsMember, Grimoire` | Is Member | - | - |
+| `CmdIsNotMember` | `Grimoire.Botting.Commands.Misc.Statements.CmdIsNotMember, Grimoire` | Is Not Member | - | - |
+| `CmdLevelGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdLevelGreaterThan, Grimoire` | Level is greater than | - | - |
+| `CmdLevelIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdLevelIs, Grimoire` | Level is | - | - |
+| `CmdLevelLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdLevelLessThan, Grimoire` | Level is less than | - | - |
+| `CmdManaGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdManaGreaterThan, Grimoire` | Mana is greater than | - | - |
+| `CmdManaLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdManaLessThan, Grimoire` | Mana is less than | - | - |
+| `CmdNameEquals` | `Grimoire.Botting.Commands.Misc.Statements.CmdNameEquals, Grimoire` | Name equals | - | - |
+| `CmdNotHasTarget` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotHasTarget, Grimoire` | Is not has target | - | - |
+| `CmdNotInCombat` | `Grimoire.Botting.Commands.Misc.Statements.CmdNotInCombat, Grimoire` | Not in combat | - | - |
 | `CmdTargetHealthBetween` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetHealthBetween, Grimoire` | Target health between | - | - |
 | `CmdTargetHealthGreaterThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetHealthGreaterThan, Grimoire` | Target health greater than | - | - |
 | `CmdTargetHealthLessThan` | `Grimoire.Botting.Commands.Misc.Statements.CmdTargetHealthLessThan, Grimoire` | Target health less than | - | - |
-| `CmdUpdateVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdUpdateVar, Grimoire` | Update Temporary Variable | - | - |
-| `CmdVarEqualVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarEqualVar, Grimoire` | Var is equal to Var | - | - |
-| `CmdVarIs` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarIs, Grimoire` | Var is | - | - |
-| `CmdVarIsNot` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarIsNot, Grimoire` | Var is not | - | - |
-| `CmdVarNotEqualVar` | `Grimoire.Botting.Commands.Misc.Statements.CmdVarNotEqualVar, Grimoire` | Var is not equal to Var | - | - |
 
 ## 8. Complete Minimal Valid .gbot Example
 
@@ -638,4 +681,5 @@ If **TRUE**, executes next command; if **FALSE**, skips next command.
 - [ ] Statements are immediately followed by the single command they guard (or a `CmdGotoLabel`).
 - [ ] `CmdLabel` names match `CmdGotoLabel` labels exactly.
 - [ ] Private rooms use `mapname-a` or `mapname-1e99`; statements like `CmdMapIsNot` compare against the base map name without room suffix (e.g., `"battleon"`).
+
 

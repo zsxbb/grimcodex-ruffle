@@ -7,31 +7,30 @@
   <meta name="description"
     content="Complete AI-ready documentation for GrimCodex / Grimoire .gbot files: all 153 commands, 87 IF statements, configuration schema, enums, examples, and live validator.">
   <meta name="theme-color" content="#0A0809">
-  <title>.gbot Documentation — GrimCodex Ruffle</title>
-  <link rel="icon" type="image/png" href="./assets/grimcodex-icon.png">
+  <title>.gbot Documentation â€” GrimCodex Ruffle</title>
+  <link rel="icon" type="image/png" href="../assets/grimcodex-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="./styles.css?v=3">
-  <link rel="stylesheet" href="./gbot-docs.css?v=2">
-  <script src="./gbot-docs.js?v=2" defer></script>
+  <link rel="stylesheet" href="../styles.css?v=3">
+  <link rel="stylesheet" href="../gbot-docs.css?v=3">
+  <script src="../gbot-docs.js?v=3" defer></script>
 </head>
 
 <body class="gbot-body">
   <header class="gbot-header">
     <div class="gbot-header-inner">
-      <a href="./index.html" class="gbot-brand" aria-label="Back to GrimCodex Ruffle Home">
-        <img src="./assets/grimcodex-icon.png" alt="GrimCodex logo" width="34" height="34">
+      <a href="../" class="gbot-brand" aria-label="Back to GrimCodex Ruffle Home">
+        <img src="../assets/grimcodex-icon.png" alt="GrimCodex logo" width="34" height="34">
         <span>
           <span class="gbot-brand-title">GRIMCODEX</span><br>
           <span class="gbot-brand-sub">.GBOT SPEC &amp; REFERENCE</span>
         </span>
       </a>
       <div class="gbot-header-actions">
-        <a href="./index.html" class="gbot-btn">&larr; Home</a>
-        <a href="./gbot-spec.md" download="gbot-spec.md" class="gbot-btn">Download .md</a>
-        <button type="button" id="copy-full-spec" class="gbot-btn gbot-btn-primary">Copy Full AI Spec</button>
+        <a href="../" class="gbot-btn">&larr; Home</a>
+        <a href="../gbot-spec.md" download="gbot-spec.md" class="gbot-btn">Download .md</a>
       </div>
     </div>
   </header>
@@ -56,8 +55,8 @@
       <a class="toc-link" href="#ai-checklist">AI Prompt Checklist</a>
 
       <p class="toc-group-label">Raw AI Files</p>
-      <a class="toc-link" href="./gbot-spec.md" target="_blank" rel="noopener">gbot-spec.md</a>
-      <a class="toc-link" href="./gbot-data.json" target="_blank" rel="noopener">gbot-data.json</a>
+      <a class="toc-link" href="../gbot-spec.md" target="_blank" rel="noopener">gbot-spec.md</a>
+      <a class="toc-link" href="../gbot-data.json" target="_blank" rel="noopener">gbot-data.json</a>
     </aside>
 
     <main>
@@ -80,7 +79,7 @@
               </svg>
               <span>Copy AI Spec</span>
             </button>
-            <a href="./gbot-spec.md" download="gbot-spec.md" class="gbot-hero-dl">Download gbot-spec.md</a>
+            <a href="../gbot-spec.md" download="gbot-spec.md" class="gbot-hero-dl">Download gbot-spec.md</a>
           </div>
         </div>
         <div class="gbot-stats">
@@ -245,17 +244,17 @@
               <tr>
                 <td><strong>Skill</strong><br><code>Grimoire.Game.Data.Skill, Grimoire</code></td>
                 <td>
-                  <code>Text</code> (display label), <code>Index</code> (<code>"0"</code>–<code>"4"</code>),
+                  <code>Text</code> (display label), <code>Index</code> (<code>"0"</code>â€“<code>"4"</code>),
                   <code>Type</code> (<code>0</code> Normal, <code>1</code> Safe, <code>2</code> Label),
                   <code>SType</code> (<code>0</code> &lt;=, <code>1</code> &gt;=, <code>2</code> ==),
-                  <code>IsSafeMp</code> (bool: true=MP%, false=HP%), <code>SafeValue</code> (0–100),
+                  <code>IsSafeMp</code> (bool: true=MP%, false=HP%), <code>SafeValue</code> (0â€“100),
                   <code>waitCd</code> (bool), <code>aura</code> (e.g. <code>"Void Aura&gt;=5"</code>, operators <code>&gt;=</code> <code>&lt;=</code> <code>=</code> <code>!=</code>).
                 </td>
               </tr>
               <tr>
                 <td><strong>Quest</strong><br><code>Grimoire.Game.Data.Quest, Grimoire</code></td>
                 <td>
-                  <strong><code>QuestID</code></strong> (int — NOT <code>Id</code>!),
+                  <strong><code>QuestID</code></strong> (int â€” NOT <code>Id</code>!),
                   <code>ItemId</code> (optional reward ID; <code>"-1"</code> auto-selects first unowned reward),
                   <code>CompleteInBlank</code> (bool), <code>SafeRelogin</code> (bool), <code>Text</code> (label).
                 </td>
@@ -408,3 +407,4 @@
 </body>
 
 </html>
+

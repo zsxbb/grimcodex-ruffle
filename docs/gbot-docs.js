@@ -438,7 +438,7 @@
     const handleCopyFullSpec = async () => {
       if (!SPEC_MD) {
         try {
-          const res = await fetch("./gbot-spec.md");
+          const res = await fetch("../gbot-spec.md");
           SPEC_MD = await res.text();
         } catch {
           toast("Failed to load gbot-spec.md");
@@ -448,10 +448,8 @@
       copyText(SPEC_MD, "Copied full AI spec (.md)!");
     };
 
-    ["copy-full-spec", "copy-full-spec-hero"].forEach((id) => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener("click", handleCopyFullSpec);
-    });
+    const copyHeroBtn = document.getElementById("copy-full-spec-hero");
+    if (copyHeroBtn) copyHeroBtn.addEventListener("click", handleCopyFullSpec);
 
     const valBtn = document.getElementById("run-validate");
     const valInput = document.getElementById("validator-input");
@@ -494,7 +492,7 @@
   async function init() {
     wireStaticControls();
     try {
-      const res = await fetch("./gbot-data.json");
+      const res = await fetch("../gbot-data.json");
       DATA = await res.json();
       knownTypes = new Set(DATA.commands.map((c) => c.dollarType));
       renderStats();
