@@ -14,8 +14,8 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="../styles.css?v=3">
-  <link rel="stylesheet" href="../gbot-docs.css?v=7">
-  <script src="../gbot-docs.js?v=7" defer></script>
+  <link rel="stylesheet" href="../gbot-docs.css?v=9">
+  <script src="../gbot-docs.js?v=9" defer></script>
 </head>
 
 <body class="gbot-body">
@@ -446,24 +446,49 @@
       <h2 id="verif-title">.gbot Validator</h2>
       <button type="button" id="close-verificator" class="verif-close" aria-label="Close validator">&times;</button>
     </div>
-    <p class="verif-lead">Upload a <code>.gbot</code> file or paste JSON below to check syntax, list wrappers, command types, <code>QuestID</code>, <code>ItemType</code>, and label targets.</p>
+    <p class="verif-lead">Upload a <code>.gbot</code> file or paste JSON on the left to validate it and preview the readable command list on the right.</p>
 
-    <div id="verif-dropzone" class="verif-dropzone">
-      <input type="file" id="verif-file" accept=".gbot,.json,application/json,text/plain" class="sr-only">
-      <label for="verif-file" class="verif-upload-label">Choose .gbot file</label>
-      <span class="verif-drop-hint">or drag and drop it here</span>
-      <span id="verif-filename" class="verif-filename" hidden></span>
+    <div class="verif-split">
+      <div class="verif-left">
+        <div id="verif-dropzone" class="verif-dropzone">
+          <input type="file" id="verif-file" accept=".gbot,.json,application/json,text/plain" class="sr-only">
+          <label for="verif-file" class="verif-upload-label">Choose .gbot file</label>
+          <span class="verif-drop-hint">or drag and drop it here</span>
+          <span id="verif-filename" class="verif-filename" hidden></span>
+        </div>
+
+        <textarea id="validator-input" class="validator-textarea" aria-label=".gbot JSON to validate" placeholder="Or paste .gbot JSON here..."></textarea>
+
+        <div class="validator-actions">
+          <button type="button" id="run-validate" class="gbot-btn gbot-btn-solid">Validate .gbot</button>
+          <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
+          <button type="button" id="clear-verif" class="gbot-btn">Clear</button>
+        </div>
+
+        <div id="validator-result" class="validator-result" hidden></div>
+      </div>
+
+      <div class="verif-right" aria-label="Bot command preview">
+        <div class="preview-head">
+          <div class="preview-head-left">
+            <span class="preview-title">Bot Preview</span>
+            <span id="preview-meta" class="preview-meta">0 commands</span>
+          </div>
+          <div class="sim-controls">
+            <button type="button" id="sim-toggle" class="sim-btn sim-btn-start" disabled>Start</button>
+            <button type="button" id="sim-step" class="sim-btn" disabled>Step</button>
+            <button type="button" id="sim-reset" class="sim-btn" disabled>Reset</button>
+          </div>
+        </div>
+        <div id="sim-status" class="sim-status" aria-live="polite" hidden></div>
+        <div id="preview-list" class="preview-list" role="region" aria-label="Translated bot commands">
+          <p class="preview-empty">Upload or paste a <code>.gbot</code> file to see its commands rendered here.</p>
+        </div>
+        <div class="preview-find-row">
+          <input type="search" id="preview-filter" class="preview-filter-input" aria-label="Filter preview commands" placeholder="Filter preview (e.g. Join, Label, Necrot)...">
+        </div>
+      </div>
     </div>
-
-    <textarea id="validator-input" class="validator-textarea" aria-label=".gbot JSON to validate" placeholder="Or paste .gbot JSON here..."></textarea>
-
-    <div class="validator-actions">
-      <button type="button" id="run-validate" class="gbot-btn gbot-btn-solid">Validate .gbot</button>
-      <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
-      <button type="button" id="clear-verif" class="gbot-btn">Clear</button>
-    </div>
-
-    <div id="validator-result" class="validator-result" hidden></div>
   </dialog>
 
   <div class="gbot-toast" id="gbot-toast" role="status" aria-live="polite"></div>

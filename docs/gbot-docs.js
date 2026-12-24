@@ -466,17 +466,508 @@
     const valInput = document.getElementById("validator-input");
     const valSampleBtn = document.getElementById("load-sample");
     const valOut = document.getElementById("validator-result");
+    const previewList = document.getElementById("preview-list");
+    const previewMeta = document.getElementById("preview-meta");
+    const previewFilter = document.getElementById("preview-filter");
+    const simToggleBtn = document.getElementById("sim-toggle");
+    const simStepBtn = document.getElementById("sim-step");
+    const simResetBtn = document.getElementById("sim-reset");
+    const simStatusEl = document.getElementById("sim-status");
+
+    let lastParsedObj = null;
+    let simIndex = -1;
+    let simTimer = null;
+    let simRunning = false;
+    let simVars = {};
+
+    const shortClass = (t) => {
+      if (typeof t !== "string") return "";
+      const withoutAsm = t.split(",")[0].trim();
+      const parts = withoutAsm.split(".");
+      return parts[parts.length - 1] || withoutAsm;
+    };
+
+    const formatCmdHtml = (cmd, index, prevWasStmt) => {
+      if (!cmd || typeof cmd !== "object") {
+        return { text: `[${index}] (invalid command)`, html: `<span class="pv-idx">[${index}]</span> <span class="pv-warn">(invalid command)</span>`, isStmt: false, isBlank: false };
+      }
+      const cls = shortClass(cmd["$type"]);
+      const idxHtml = prevWasStmt ? "" : `<span class="pv-idx">[${index}]</span>`;
+      const idxTxt = prevWasStmt ? "" : `[${index}] `;
+
+      // Detect StatementCommand (has Tag & Text or known statement)
+      const isStmt = Boolean(cmd.Tag && cmd.Text && !["CmdBlank", "CmdBlank2", "CmdBlank3", "CmdLog", "CmdChange"].includes(cls));
+      if (isStmt) {
+        const v1 = cmd.Value1 ?? "";
+        const v2 = cmd.Value2 ?? "";
+        const lineText = `${idxTxt}${cmd.Text}: ${v1}${v2 ? ` ${v2}` : ""}`;
+        const html = `${idxHtml}${esc(cmd.Text)}: <span class="pv-val">${esc(v1)}</span>${v2 ? ` <span class="pv-arg">${esc(v2)}</span>` : ""}`;
+        return { text: lineText, html, isStmt: true, isBlank: false };
+      }
+
+      switch (cls) {
+        case "CmdBlank":
+          return { text: "", html: "", isStmt: false, isBlank: true };
+        case "CmdBlank2":
+          return { text: cmd.Text || "", html: `<span class="pv-comment">${esc(cmd.Text || "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdBlank3": {
+          if (cmd.DisabledCommandJson) {
+            try {
+              const inner = JSON.parse(cmd.DisabledCommandJson);
+              const innerRes = formatCmdHtml(inner, index, false);
+              return { text: `(disabled) ${innerRes.text}`, html: `<span class="pv-disabled">${esc(innerRes.text)}</span>`, isStmt: false, isBlank: false };
+            } catch {
+              return { text: `${cmd.Text || "(disabled)"}`, html: `<span class="pv-disabled">${esc(cmd.Text || "(disabled command)")}</span>`, isStmt: false, isBlank: false };
+            }
+          }
+          return { text: cmd.Text || "", html: `<span class="pv-comment">${esc(cmd.Text || "")}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdLabel": {
+          const name = String(cmd.Name || "").toUpperCase();
+          return { text: `[${name}]`, html: `<span class="pv-label">[${esc(name)}]</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdGotoLabel":
+          return { text: `${idxTxt}Goto label: ${cmd.Label || ""}`, html: `${idxHtml}Goto label: <span class="pv-val">${esc(cmd.Label || "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdJoin": {
+          const swf = cmd.MapSwf ? "[SWF] " : "";
+          const tries = cmd.Try ?? 1;
+          const map = cmd.Map || "";
+          const cell = cmd.Cell || "Enter";
+          const pad = cmd.Pad || "Spawn";
+          return {
+            text: `${idxTxt}Join: ${swf}[${tries}x] ${map} ${cell} ${pad}`,
+            html: `${idxHtml}<span class="pv-verb-join">Join:</span> ${esc(swf)}<span class="pv-val">[${esc(tries)}x] ${esc(map)}</span> <span class="pv-arg">${esc(cell)} ${esc(pad)}</span>`,
+            isStmt: false, isBlank: false
+          };
+        }
+        case "CmdMoveToCell":
+          return {
+            text: `${idxTxt}Move to cell: ${cmd.Cell || ""}, ${cmd.Pad || ""}`,
+            html: `${idxHtml}Move to cell: <span class="pv-arg">${esc(cmd.Cell || "")}, ${esc(cmd.Pad || "")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        case "CmdMoveToCell2": {
+          if (cmd.stop) return { text: `${idxTxt}Stop Cell Jump`, html: `${idxHtml}Stop Cell Jump`, isStmt: false, isBlank: false };
+          return {
+            text: `${idxTxt}Start Jump and Find: ${cmd.target || "*"}`,
+            html: `${idxHtml}Start Jump and Find: <span class="pv-val">${esc(cmd.target || "*")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        }
+        case "CmdTravel":
+          return {
+            text: `${idxTxt}Travel: ${cmd.Map || ""} ${cmd.Cell || ""} ${cmd.Pad || ""}`,
+            html: `${idxHtml}<span class="pv-verb-join">Travel:</span> <span class="pv-val">${esc(cmd.Map || "")}</span> <span class="pv-arg">${esc(cmd.Cell || "")} ${esc(cmd.Pad || "")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        case "CmdKill":
+          return {
+            text: `${idxTxt}Kill ${cmd.Monster || "*"}`,
+            html: `${idxHtml}<span class="pv-verb-kill">Kill</span> <span class="pv-val">${esc(cmd.Monster || "*")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        case "CmdKillFor": {
+          const itemType = cmd.ItemType === 1 ? "temp" : "inv";
+          const q = cmd.QuestId ? `[Q:${cmd.QuestId}] ` : "";
+          return {
+            text: `${idxTxt}Kill for ${q}${cmd.ItemName || ""} [${cmd.Quantity || "1"}] (${itemType}) <- ${cmd.Monster || "*"}`,
+            html: `${idxHtml}<span class="pv-verb-kill">Kill for</span> ${esc(q)}<span class="pv-val">${esc(cmd.ItemName || "")}</span> <span class="pv-arg">[${esc(cmd.Quantity || "1")}] (${itemType})</span> &larr; ${esc(cmd.Monster || "*")}`,
+            isStmt: false, isBlank: false
+          };
+        }
+        case "CmdShortHunt": {
+          const itemType = cmd.ItemType === 1 ? "temp" : "inv";
+          const q = cmd.QuestId ? `Quest [${cmd.QuestId}] ` : "";
+          return {
+            text: `${idxTxt}ShortHunt ${q}${cmd.Map || ""} ${cmd.Cell || ""}/${cmd.Pad || ""}: ${cmd.ItemName || ""} x${cmd.Quantity || "1"} (${itemType})`,
+            html: `${idxHtml}<span class="pv-verb-kill">ShortHunt</span> ${esc(q)}<span class="pv-val">${esc(cmd.Map || "")}</span> <span class="pv-arg">${esc(cmd.Cell || "")}/${esc(cmd.Pad || "")}</span>: <span class="pv-val">${esc(cmd.ItemName || "")}</span> <span class="pv-arg">x${esc(cmd.Quantity || "1")} (${itemType})</span>`,
+            isStmt: false, isBlank: false
+          };
+        }
+        case "CmdQuestHunt":
+          return {
+            text: `${idxTxt}QuestHunt [${cmd.QID || 0}] ${cmd.Map || ""}: ${cmd.ItemName || ""} x${cmd.Quantity || ""}`,
+            html: `${idxHtml}<span class="pv-verb-quest">QuestHunt [${esc(cmd.QID || 0)}]</span> <span class="pv-val">${esc(cmd.Map || "")}</span>: <span class="pv-arg">${esc(cmd.ItemName || "")} x${esc(cmd.Quantity || "")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        case "CmdAttack":
+          return { text: `${idxTxt}Attack ${cmd.Monster || "*"}`, html: `${idxHtml}<span class="pv-verb-kill">Attack</span> <span class="pv-val">${esc(cmd.Monster || "*")}</span>`, isStmt: false, isBlank: false };
+        case "CmdUseSkill":
+          return { text: `${idxTxt}Skill [${cmd.Monster || "*"}] index: ${cmd.Index ?? ""}`, html: `${idxHtml}Skill <span class="pv-arg">[${esc(cmd.Monster || "*")}]</span> index: <span class="pv-val">${esc(cmd.Index ?? "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdSkillSet":
+          return { text: `${idxTxt}Skill Set: ${cmd.Name || ""}`, html: `${idxHtml}Skill Set: <span class="pv-val">${esc(cmd.Name || "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdAcceptQuest": {
+          const qid = cmd.Quest ? (cmd.Quest.QuestID ?? cmd.Quest.Id ?? "?") : "?";
+          const prefix = cmd.ghostAccept ? "Ghost Accept: " : "Accept Quest: ";
+          return { text: `${idxTxt}${prefix}${qid}`, html: `${idxHtml}<span class="pv-verb-quest">${esc(prefix)}</span><span class="pv-val">${esc(qid)}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdCompleteQuest": {
+          const qid = cmd.Quest ? (cmd.Quest.QuestID ?? cmd.Quest.Id ?? "?") : "?";
+          const tries = cmd.CompleteTry <= -1 ? "Max" : (cmd.CompleteTry ?? 1);
+          return { text: `${idxTxt}Complete quest [${tries}x]: ${qid}`, html: `${idxHtml}<span class="pv-verb-quest">Complete quest [${esc(tries)}x]:</span> <span class="pv-val">${esc(qid)}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdAddQuestList":
+          return { text: `${idxTxt}Add QuestList: ${cmd.Id ?? ""}`, html: `${idxHtml}<span class="pv-verb-quest">Add QuestList:</span> <span class="pv-val">${esc(cmd.Id ?? "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdRemoveQuestList":
+          return { text: `${idxTxt}Remove QuestList: ${cmd.Id ?? ""}`, html: `${idxHtml}<span class="pv-verb-quest">Remove QuestList:</span> <span class="pv-val">${esc(cmd.Id ?? "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdInt": {
+          const ops = ["Set", "Increase", "Decrease"];
+          const op = ops[cmd.type] || "Set";
+          return { text: `${idxTxt}${op} ${cmd.Int || ""}: ${cmd.Value ?? 0}`, html: `${idxHtml}${esc(op)} <span class="pv-arg">${esc(cmd.Int || "")}</span>: <span class="pv-val">${esc(cmd.Value ?? 0)}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdInt2":
+          return { text: `${idxTxt}Variable ${cmd.IntKey || ""}: ${cmd.Value ?? ""}`, html: `${idxHtml}Variable ${esc(cmd.IntKey || "")}: <span class="pv-val">${esc(cmd.Value ?? "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdDelay":
+          return { text: `${idxTxt}Delay: ${cmd.Delay ?? 0}`, html: `${idxHtml}Delay: <span class="pv-val">${esc(cmd.Delay ?? 0)}</span>`, isStmt: false, isBlank: false };
+        case "CmdBotDelay":
+          return { text: `${idxTxt}Bot delay: ${cmd.Delay ?? 0}`, html: `${idxHtml}Bot delay: <span class="pv-val">${esc(cmd.Delay ?? 0)}</span>`, isStmt: false, isBlank: false };
+        case "CmdRestart":
+          return { text: `${idxTxt}Restart bot`, html: `${idxHtml}Restart bot`, isStmt: false, isBlank: false };
+        case "CmdStop":
+          return { text: `${idxTxt}Stop bot`, html: `${idxHtml}Stop bot`, isStmt: false, isBlank: false };
+        case "CmdIndex": {
+          const modes = ["up", "down", "goto"];
+          const mode = modes[cmd.Type] || "goto";
+          const val = cmd.IndexString || cmd.Index || 0;
+          return { text: `${idxTxt}Index ${mode}: ${val}`, html: `${idxHtml}Index ${esc(mode)}: <span class="pv-val">${esc(val)}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdPacket": {
+          const target = (cmd.ForClient || cmd.Client) ? "To client" : "To server";
+          const times = cmd.SpamTimes ?? 1;
+          return {
+            text: `${idxTxt}${target} [${times}x]: ${cmd.Packet || ""}`,
+            html: `${idxHtml}${esc(target)} [${esc(times)}x]: <span class="pv-val">${esc(cmd.Packet || "")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        }
+        case "CmdPacketDelay": {
+          const target = cmd.Client ? "To client" : "To server";
+          return {
+            text: `${idxTxt}${target} (delay ${cmd.Delay ?? 0}): ${cmd.Packet || ""}`,
+            html: `${idxHtml}${esc(target)} <span class="pv-arg">(${esc(cmd.Delay ?? 0)}ms)</span>: <span class="pv-val">${esc(cmd.Packet || "")}</span>`,
+            isStmt: false, isBlank: false
+          };
+        }
+        case "CmdLoad":
+          return { text: `${idxTxt}Load Shop: ${cmd.ShopId ?? ""}`, html: `${idxHtml}Load Shop: <span class="pv-val">${esc(cmd.ShopId ?? "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdBuy": {
+          const qty = cmd.Qty > 0 ? cmd.Qty : "Max";
+          return { text: `${idxTxt}Buy [${qty}]: ${cmd.ItemName || cmd.ItemId || ""}`, html: `${idxHtml}Buy <span class="pv-arg">[${esc(qty)}]</span>: <span class="pv-val">${esc(cmd.ItemName || cmd.ItemId || "")}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdBuyFast": {
+          const qty = cmd.Qty > 0 ? cmd.Qty : "Max";
+          return { text: `${idxTxt}Buy fast [${qty}]: ${cmd.ItemName || ""}`, html: `${idxHtml}Buy fast <span class="pv-arg">[${esc(qty)}]</span>: <span class="pv-val">${esc(cmd.ItemName || "")}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdBankTransfer": {
+          const dir = cmd.TransferFromBank ? "Bank -> Inv" : "Inv -> Bank";
+          return { text: `${idxTxt}${dir}: ${cmd.ItemName || ""}`, html: `${idxHtml}${esc(dir)}: <span class="pv-val">${esc(cmd.ItemName || "")}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdBankSwap":
+          return { text: `${idxTxt}Bank swap: ${cmd.BankItemName || ""} <-> ${cmd.InventoryItemName || ""}`, html: `${idxHtml}Bank swap: <span class="pv-val">${esc(cmd.BankItemName || "")}</span> &harr; <span class="pv-arg">${esc(cmd.InventoryItemName || "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdEquip":
+          return { text: `${idxTxt}${cmd.Safe ? "Safe" : "Unsafe"} Equip: ${cmd.ItemName || ""}`, html: `${idxHtml}${cmd.Safe ? "Safe" : "Unsafe"} Equip: <span class="pv-val">${esc(cmd.ItemName || "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdGetDrop":
+          return { text: `${idxTxt}Get drop: ${cmd.ItemName || ""}`, html: `${idxHtml}Get drop: <span class="pv-val">${esc(cmd.ItemName || "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdSell":
+          return { text: `${idxTxt}Sell: ${cmd.ItemName || ""} x${cmd.Qty || "1"}`, html: `${idxHtml}Sell: <span class="pv-val">${esc(cmd.ItemName || "")}</span> <span class="pv-arg">x${esc(cmd.Qty || "1")}</span>`, isStmt: false, isBlank: false };
+        case "CmdMapItem":
+          return { text: `${idxTxt}Get map item: ${cmd.ItemId ?? ""}`, html: `${idxHtml}Get map item: <span class="pv-val">${esc(cmd.ItemId ?? "")}</span>`, isStmt: false, isBlank: false };
+        case "CmdSpecialHandler": {
+          const modes = ["Start", "Stop", "Switch"];
+          return { text: `${idxTxt}Special ${modes[cmd.Mode] || "Start"}: ${cmd.Zone || ""}`, html: `${idxHtml}Special ${esc(modes[cmd.Mode] || "Start")}: <span class="pv-val">${esc(cmd.Zone || "")}</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdTauntcycle": {
+          const m = cmd.type === 1 ? "Stop" : "Start";
+          return { text: `${idxTxt}${m} Tauntcycle: ${cmd.cycle ?? 2}T [${cmd.target || "*"}] ${cmd.second ?? 14}s`, html: `${idxHtml}${esc(m)} Tauntcycle: <span class="pv-val">${esc(cmd.cycle ?? 2)}T [${esc(cmd.target || "*")}]</span> <span class="pv-arg">${esc(cmd.second ?? 14)}s</span>`, isStmt: false, isBlank: false };
+        }
+        case "CmdToggleProvoke": {
+          const label = cmd.Type === 0 ? "Provoke Off" : cmd.Type === 1 ? "Provoke On" : "Provoke Toggle";
+          return { text: `${idxTxt}${label}`, html: `${idxHtml}${esc(label)}`, isStmt: false, isBlank: false };
+        }
+        case "CmdLog":
+          return { text: `${idxTxt}Log: ${cmd.Text || ""}`, html: `${idxHtml}Log: <span class="pv-arg">${esc(cmd.Text || "")}</span>`, isStmt: false, isBlank: false };
+        default: {
+          const summary = Object.entries(cmd)
+            .filter(([k]) => k !== "$type")
+            .slice(0, 3)
+            .map(([k, v]) => `${k}=${typeof v === "object" ? "{...}" : v}`)
+            .join(" ");
+          return {
+            text: `${idxTxt}${cls}${summary ? `: ${summary}` : ""}`,
+            html: `${idxHtml}${esc(cls)}${summary ? `: <span class="pv-arg">${esc(summary)}</span>` : ""}`,
+            isStmt: false, isBlank: false
+          };
+        }
+      }
+    };
+
+    const getCmdList = () =>
+      lastParsedObj && lastParsedObj.Commands && Array.isArray(lastParsedObj.Commands.$values)
+        ? lastParsedObj.Commands.$values
+        : [];
+
+    const setSimButtons = (enabled) => {
+      if (simToggleBtn) simToggleBtn.disabled = !enabled;
+      if (simStepBtn) simStepBtn.disabled = !enabled;
+      if (simResetBtn) simResetBtn.disabled = !enabled;
+    };
+
+    const setSimStatus = (prefix, message) => {
+      if (!simStatusEl) return;
+      if (!message) {
+        simStatusEl.hidden = true;
+        simStatusEl.innerHTML = "";
+        return;
+      }
+      simStatusEl.hidden = false;
+      simStatusEl.innerHTML = prefix ? `<strong>${esc(prefix)}</strong>${esc(message)}` : esc(message);
+    };
+
+    const stopSim = () => {
+      simRunning = false;
+      clearInterval(simTimer);
+      simTimer = null;
+      if (simToggleBtn) {
+        simToggleBtn.textContent = "Start";
+        simToggleBtn.classList.add("sim-btn-start");
+        simToggleBtn.classList.remove("sim-btn-stop");
+      }
+    };
+
+    const resetSim = () => {
+      stopSim();
+      simIndex = -1;
+      simVars = {};
+      setSimStatus("", "");
+      if (previewList) {
+        previewList.querySelectorAll(".pv-row.pv-active").forEach((el) => el.classList.remove("pv-active"));
+      }
+    };
+
+    const resolveSimText = (val) => {
+      if (val === null || val === undefined) return "";
+      return String(val).replace(/\[([^\]]+)\]/g, (m, key) =>
+        Object.prototype.hasOwnProperty.call(simVars, key) ? simVars[key] : m
+      );
+    };
+
+    const describeAction = (cmd) => {
+      if (!cmd || typeof cmd !== "object") return { text: "Invalid command entry — skipped.", next: null };
+      const cls = shortClass(cmd["$type"]);
+      const isStmt = Boolean(cmd.Tag && cmd.Text && !["CmdBlank", "CmdBlank2", "CmdBlank3", "CmdLog", "CmdChange"].includes(cls));
+      if (isStmt) {
+        const v1 = resolveSimText(cmd.Value1 || "");
+        const v2 = resolveSimText(cmd.Value2 || "");
+        return {
+          text: `Checking condition: ${cmd.Text} "${v1}"${v2 ? ` (${v2})` : ""} -> assuming TRUE, running next line.`,
+          next: null
+        };
+      }
+      switch (cls) {
+        case "CmdBlank": return { text: "Blank spacer line (no action).", next: null };
+        case "CmdBlank2": return { text: `Comment: ${cmd.Text || "(empty)"}`, next: null };
+        case "CmdBlank3": return { text: cmd.DisabledCommandJson ? "Disabled command (skipped)." : `Note: ${cmd.Text || "(empty)"}`, next: null };
+        case "CmdLabel": return { text: `Reached label [${String(cmd.Name || "").toUpperCase()}].`, next: null };
+        case "CmdGotoLabel": {
+          const target = String(cmd.Label || "");
+          const cmds = getCmdList();
+          const found = cmds.findIndex((c) => c && shortClass(c["$type"]) === "CmdLabel" && String(c.Name || "").toLowerCase() === target.toLowerCase());
+          return found >= 0
+            ? { text: `Jumping to label [${target.toUpperCase()}] (line [${found}]).`, next: found }
+            : { text: `Goto label [${target.toUpperCase()}] — label not found, continuing.`, next: null };
+        }
+        case "CmdJoin":
+          return { text: `Joining map "${resolveSimText(cmd.Map)}" at cell "${resolveSimText(cmd.Cell || "Enter")}", pad "${resolveSimText(cmd.Pad || "Spawn")}".`, next: null };
+        case "CmdMoveToCell":
+          return { text: `Moving to cell "${resolveSimText(cmd.Cell)}", pad "${resolveSimText(cmd.Pad)}".`, next: null };
+        case "CmdMoveToCell2":
+          return { text: cmd.stop ? "Stopping smart cell jump." : `Searching cells for monster "${resolveSimText(cmd.target || "*")}".`, next: null };
+        case "CmdTravel":
+          return { text: `Traveling to map "${resolveSimText(cmd.Map)}" (${resolveSimText(cmd.Cell || "")}/${resolveSimText(cmd.Pad || "")}).`, next: null };
+        case "CmdKill":
+          return { text: `Fighting and killing monster "${resolveSimText(cmd.Monster || "*")}".`, next: null };
+        case "CmdKillFor":
+          return { text: `Killing "${resolveSimText(cmd.Monster || "*")}" until "${resolveSimText(cmd.ItemName)}" reaches ${resolveSimText(cmd.Quantity || "1")} (${cmd.ItemType === 1 ? "temp" : "inventory"}).`, next: null };
+        case "CmdShortHunt":
+          return { text: `Going to "${resolveSimText(cmd.Map)}" (${resolveSimText(cmd.Cell)}/${resolveSimText(cmd.Pad)}) and hunting "${resolveSimText(cmd.Monster || "*")}" for ${resolveSimText(cmd.Quantity || "1")}x "${resolveSimText(cmd.ItemName)}".`, next: null };
+        case "CmdQuestHunt":
+          return { text: `Quest hunting [${cmd.QID || 0}] in "${resolveSimText(cmd.Map)}" for "${resolveSimText(cmd.ItemName)}".`, next: null };
+        case "CmdAttack":
+          return { text: `Attacking "${resolveSimText(cmd.Monster || "*")}".`, next: null };
+        case "CmdUseSkill":
+          return { text: `Casting skill index ${cmd.Index} on "${resolveSimText(cmd.Monster || "*")}".`, next: null };
+        case "CmdSkillSet":
+          return { text: `Switching active skill set to "${cmd.Name || ""}".`, next: null };
+        case "CmdRest":
+          return { text: cmd.Full ? "Resting until HP and MP are 100%." : "Resting briefly.", next: null };
+        case "CmdAcceptQuest":
+          return { text: `${cmd.ghostAccept ? "Ghost-accepting" : "Accepting"} quest ID ${cmd.Quest ? (cmd.Quest.QuestID ?? cmd.Quest.Id ?? "?") : "?"}.`, next: null };
+        case "CmdCompleteQuest":
+          return { text: `Turning in quest ID ${cmd.Quest ? (cmd.Quest.QuestID ?? cmd.Quest.Id ?? "?") : "?"} (${cmd.CompleteTry <= -1 ? "max" : cmd.CompleteTry ?? 1}x).`, next: null };
+        case "CmdAddQuestList":
+          return { text: `Adding quest ${cmd.Id} to auto-quest list.`, next: null };
+        case "CmdRemoveQuestList":
+          return { text: `Removing quest ${cmd.Id} from auto-quest list.`, next: null };
+        case "CmdLoad":
+          return { text: `Loading shop ID ${cmd.ShopId}.`, next: null };
+        case "CmdBuy":
+        case "CmdBuyFast":
+          return { text: `Buying ${cmd.Qty > 0 ? cmd.Qty : "max"}x "${resolveSimText(cmd.ItemName || cmd.ItemId)}".`, next: null };
+        case "CmdBankTransfer":
+          return { text: `${cmd.TransferFromBank ? "Withdrawing from bank" : "Depositing to bank"}: "${resolveSimText(cmd.ItemName)}".`, next: null };
+        case "CmdBankSwap":
+          return { text: `Swapping bank "${resolveSimText(cmd.BankItemName)}" with inv "${resolveSimText(cmd.InventoryItemName)}".`, next: null };
+        case "CmdEquip":
+          return { text: `Equipping "${resolveSimText(cmd.ItemName)}" (${cmd.Safe ? "safe" : "unsafe"}).`, next: null };
+        case "CmdGetDrop":
+          return { text: `Picking up drop "${resolveSimText(cmd.ItemName)}".`, next: null };
+        case "CmdSell":
+          return { text: `Selling ${resolveSimText(cmd.Qty || "1")}x "${resolveSimText(cmd.ItemName)}".`, next: null };
+        case "CmdMapItem":
+          return { text: `Picking up map item ID ${cmd.ItemId}.`, next: null };
+        case "CmdInt": {
+          const k = cmd.Int || "var";
+          const cur = parseInt(simVars[k] ?? "0", 10) || 0;
+          const v = parseInt(cmd.Value ?? 0, 10) || 0;
+          const out = cmd.type === 1 ? cur + v : cmd.type === 2 ? cur - v : v;
+          simVars[k] = String(out);
+          return { text: `Integer [${k}] updated to ${out}.`, next: null };
+        }
+        case "CmdInt2": {
+          const k = cmd.IntKey || "var";
+          const val = resolveSimText(cmd.Value ?? "");
+          simVars[k] = val;
+          return { text: `Set variable [${k}] = "${val}".`, next: null };
+        }
+        case "CmdDelay":
+          return { text: `Waiting ${cmd.Delay ?? 0}ms before next step.`, next: null };
+        case "CmdBotDelay":
+          return { text: `Changing bot command delay to ${cmd.Delay ?? 0}ms.`, next: null };
+        case "CmdPacket":
+          return { text: `Sending packet ${(cmd.ForClient || cmd.Client) ? "to client" : "to server"} (${cmd.SpamTimes ?? 1}x): ${resolveSimText(cmd.Packet || "").slice(0, 64)}.`, next: null };
+        case "CmdPacketDelay":
+          return { text: `Waiting ${cmd.Delay ?? 0}ms, then sending packet ${cmd.Client ? "to client" : "to server"}.`, next: null };
+        case "CmdLog":
+          return { text: `Logging: "${resolveSimText(cmd.Text || "")}".`, next: null };
+        case "CmdSpecialHandler":
+          return { text: `Special handler (${["Start", "Stop", "Switch"][cmd.Mode] || "Start"}): ${cmd.Zone || ""}.`, next: null };
+        case "CmdTauntcycle":
+          return { text: cmd.type === 1 ? "Stopping Loop Taunt cycle." : `Starting Loop Taunt (${cmd.cycle ?? 2}T every ${cmd.second ?? 14}s on ${cmd.target || "*"}).`, next: null };
+        case "CmdToggleProvoke":
+          return { text: cmd.Type === 0 ? "Turning Provoke OFF." : cmd.Type === 1 ? "Turning Provoke ON." : "Toggling Provoke.", next: null };
+        case "CmdIndex": {
+          const n = parseInt(cmd.IndexString || cmd.Index || 0, 10) || 0;
+          const cmds = getCmdList();
+          if (cmd.Type === 2 && n >= 0 && n < cmds.length) return { text: `Jumping directly to index [${n}].`, next: n };
+          return { text: `Adjusting index (${["up", "down", "goto"][cmd.Type] || "goto"} ${n}).`, next: null };
+        }
+        case "CmdRestart":
+          return { text: "Restarting bot from line [0].", next: 0 };
+        case "CmdStop":
+          return { text: "Bot stopped by CmdStop.", stop: true, next: null };
+        default:
+          return { text: `Running ${cls}.`, next: null };
+      }
+    };
+
+    const stepSim = () => {
+      const cmds = getCmdList();
+      if (!cmds.length) return;
+      if (simIndex < 0) {
+        simIndex = 0;
+      } else if (simIndex >= cmds.length) {
+        simIndex = 0;
+      }
+      const current = simIndex;
+      const info = describeAction(cmds[current]);
+      setSimStatus(`[${current}]`, info.text);
+
+      if (previewList) {
+        previewList.querySelectorAll(".pv-row.pv-active").forEach((el) => el.classList.remove("pv-active"));
+        const activeEl = previewList.querySelector(`.pv-row[data-idx="${current}"]`);
+        if (activeEl) {
+          activeEl.classList.add("pv-active");
+          activeEl.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      if (info.stop) {
+        stopSim();
+        simIndex = 0;
+        return;
+      }
+      simIndex = typeof info.next === "number" ? info.next : (current + 1) % cmds.length;
+    };
+
+    const toggleSim = () => {
+      if (simRunning) {
+        stopSim();
+        setSimStatus("Paused", "Simulation paused.");
+        return;
+      }
+      if (!getCmdList().length) return;
+      simRunning = true;
+      if (simToggleBtn) {
+        simToggleBtn.textContent = "Stop";
+        simToggleBtn.classList.remove("sim-btn-start");
+        simToggleBtn.classList.add("sim-btn-stop");
+      }
+      stepSim();
+      simTimer = setInterval(stepSim, 950);
+    };
+
+    const renderPreview = (obj) => {
+      if (!previewList || !previewMeta) return;
+      const cmds = obj && obj.Commands && Array.isArray(obj.Commands.$values) ? obj.Commands.$values : null;
+      if (!cmds || !cmds.length) {
+        setSimButtons(false);
+        previewMeta.textContent = "0 commands";
+        previewList.innerHTML = `<p class="preview-empty">No <code>Commands.$values</code> array found in this JSON.</p>`;
+        return;
+      }
+      setSimButtons(true);
+      const q = previewFilter ? previewFilter.value.trim().toLowerCase() : "";
+      let prevStmt = false;
+      const rows = [];
+      for (let i = 0; i < cmds.length; i++) {
+        const res = formatCmdHtml(cmds[i], i, prevStmt);
+        prevStmt = res.isStmt;
+        if (q && !res.text.toLowerCase().includes(q)) continue;
+        if (res.isBlank) {
+          rows.push(`<div class="pv-row pv-blank" data-idx="${i}" aria-hidden="true"></div>`);
+        } else {
+          rows.push(`<div class="pv-row" data-idx="${i}">${res.html}</div>`);
+        }
+      }
+      previewMeta.textContent = q ? `${rows.length} / ${cmds.length} commands` : `${cmds.length} commands`;
+      previewList.innerHTML = rows.length
+        ? rows.join("")
+        : `<p class="preview-empty">No commands match "${esc(q)}".</p>`;
+    };
 
     const runValidation = () => {
       if (!valInput || !valOut) return;
       const raw = valInput.value.trim();
       if (!raw) {
+        lastParsedObj = null;
+        if (previewMeta) previewMeta.textContent = "0 commands";
+        if (previewList) previewList.innerHTML = `<p class="preview-empty">Upload or paste a <code>.gbot</code> file to see its commands rendered here.</p>`;
         valOut.hidden = false;
         valOut.className = "validator-result err";
         valOut.innerHTML = "<strong>Upload a .gbot file or paste JSON first.</strong>";
         return;
       }
       const res = validateGbotJson(raw);
+      resetSim();
+      try {
+        lastParsedObj = JSON.parse(raw);
+        renderPreview(lastParsedObj);
+      } catch {
+        lastParsedObj = null;
+        setSimButtons(false);
+        if (previewMeta) previewMeta.textContent = "Invalid JSON";
+        if (previewList) previewList.innerHTML = `<p class="preview-empty" style="color:#f2687e;">Fix the JSON syntax error to preview commands.</p>`;
+      }
       valOut.hidden = false;
       valOut.className = `validator-result ${res.ok ? "ok" : "err"}`;
       let html = res.ok
@@ -510,11 +1001,48 @@
       openBtn.addEventListener("click", () => modal.showModal());
     }
     if (closeBtn && modal) {
-      closeBtn.addEventListener("click", () => modal.close());
+      closeBtn.addEventListener("click", () => {
+        stopSim();
+        modal.close();
+      });
     }
     if (modal) {
       modal.addEventListener("click", (e) => {
-        if (e.target === modal) modal.close();
+        if (e.target === modal) {
+          stopSim();
+          modal.close();
+        }
+      });
+      modal.addEventListener("close", stopSim);
+    }
+
+    if (simToggleBtn) simToggleBtn.addEventListener("click", toggleSim);
+    if (simStepBtn) simStepBtn.addEventListener("click", () => {
+      stopSim();
+      stepSim();
+    });
+    if (simResetBtn) simResetBtn.addEventListener("click", resetSim);
+
+    if (previewFilter) {
+      previewFilter.addEventListener("input", () => {
+        if (lastParsedObj) renderPreview(lastParsedObj);
+      });
+    }
+
+    if (valInput) {
+      let debounce = null;
+      valInput.addEventListener("input", () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => {
+          const raw = valInput.value.trim();
+          if (!raw) return;
+          try {
+            lastParsedObj = JSON.parse(raw);
+            renderPreview(lastParsedObj);
+          } catch {
+            // Wait until valid JSON or Validate click
+          }
+        }, 250);
       });
     }
 
@@ -557,8 +1085,14 @@
     if (clearBtn && valInput && valOut) {
       clearBtn.addEventListener("click", () => {
         valInput.value = "";
+        lastParsedObj = null;
+        resetSim();
+        setSimButtons(false);
         if (fileInput) fileInput.value = "";
         if (fileNameEl) fileNameEl.hidden = true;
+        if (previewFilter) previewFilter.value = "";
+        if (previewMeta) previewMeta.textContent = "0 commands";
+        if (previewList) previewList.innerHTML = `<p class="preview-empty">Upload or paste a <code>.gbot</code> file to see its commands rendered here.</p>`;
         valOut.hidden = true;
         valOut.innerHTML = "";
       });
