@@ -14,8 +14,8 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="../styles.css?v=3">
-  <link rel="stylesheet" href="../gbot-docs.css?v=4">
-  <script src="../gbot-docs.js?v=4" defer></script>
+  <link rel="stylesheet" href="../gbot-docs.css?v=7">
+  <script src="../gbot-docs.js?v=7" defer></script>
 </head>
 
 <body class="gbot-body">
@@ -31,6 +31,7 @@
       <div class="gbot-header-actions">
         <a href="../" class="gbot-btn">Home</a>
         <a href="../gbot-spec.md" download="gbot-spec.md" class="gbot-btn">Download .md</a>
+        <button type="button" id="open-verificator" class="gbot-btn gbot-btn-solid">Verificator</button>
       </div>
     </div>
   </header>
@@ -54,7 +55,6 @@
 
       <p class="toc-group-label">Tools</p>
       <a class="toc-link" href="#examples">Examples</a>
-      <a class="toc-link" href="#validator">Validator</a>
       <a class="toc-link" href="#ai-checklist">Checklist</a>
 
       <p class="toc-group-label">Raw files</p>
@@ -196,6 +196,30 @@
                 </td>
               </tr>
               <tr>
+                <td>Multi-skill sets</td>
+                <td>Add a <code>Skill</code> with <code>Type: 2</code> (Label) and <code>Text: "BOSS"</code> in <code>Skills</code>, then switch with <code>CmdSkillSet</code> (<code>Name: "BOSS"</code>).</td>
+              </tr>
+              <tr>
+                <td>Special boss zones</td>
+                <td>Built-in <code>AutoZone</code> / <code>CmdSpecialHandler.Zone</code> names: <code>Auto Zone - Ultradage</code>, <code>Auto Zone - Dark Carnax</code>, <code>Auto Zone - Astral Empyrean</code> (plus <code>P1</code>/<code>P2</code>), <code>Auto Zone - Queen Iona</code>, <code>Auto Zone - Colossal Vordred</code>.</td>
+              </tr>
+              <tr>
+                <td>Loop taunt</td>
+                <td><code>CmdTauntcycle</code>: <code>order &lt;= 0</code> picks turn dynamically from <code>World.PlayersInMap</code>; <code>order &gt;= 1</code> sets a fixed 1-based slot.</td>
+              </tr>
+              <tr>
+                <td>Boss warning skills</td>
+                <td><code>CmdSpecialAnims</code> / <code>CmdDelayedAnims</code> accept comma-separated keys in <code>Value1</code>; if <code>Value2</code> is a skill index, it casts immediately without skipping the next command.</td>
+              </tr>
+              <tr>
+                <td>Toggle provoke</td>
+                <td><code>CmdToggleProvoke.Type</code>: <code>0</code> = Off, <code>1</code> = On, any other integer = Toggle.</td>
+              </tr>
+              <tr>
+                <td>Packet tokens</td>
+                <td>In <code>CmdPacket</code> / <code>CmdPacketDelay</code>: <code>{ROOM_ID}</code>, <code>{ROOM_NUMBER}</code>, <code>{GETMAP}</code>, <code>PLAYERNAME</code>, and <code>1e&lt;digits&gt;</code> (random room <code>1001</code>–<code>99999</code>).</td>
+              </tr>
+              <tr>
                 <td>Room suffix</td>
                 <td><code>CmdJoin</code> and <code>CmdShortHunt</code> accept <code>"battleon-a"</code>, while
                   <code>CmdMapIs</code> / <code>CmdMapIsNot</code> check base map name only (<code>"battleon"</code>).
@@ -257,6 +281,14 @@
                   <strong><code>QuestID</code></strong> (int, not <code>Id</code>),
                   <code>ItemId</code> (reward ID; <code>"-1"</code> auto-selects first unowned reward),
                   <code>CompleteInBlank</code> (bool), <code>SafeRelogin</code> (bool), <code>Text</code> (label).
+                </td>
+              </tr>
+              <tr>
+                <td><strong>InventoryItem</strong><br><code>Grimoire.Game.Data.InventoryItem, Grimoire</code></td>
+                <td>
+                  Used in <code>Boosts</code>. Serialized keys: <strong><code>ItemID</code></strong> (int, not <code>Id</code>),
+                  <strong><code>sName</code></strong> (string, not <code>Name</code>), <code>iQty</code>, <code>iEnh</code>, <code>CharItemId</code>.
+                  All other fields are omitted on save.
                 </td>
               </tr>
               <tr>
@@ -369,21 +401,6 @@
         </div>
       </section>
 
-      <section class="gbot-section" id="validator">
-        <h2>Validator</h2>
-        <p class="gbot-section-lead">
-          Paste any <code>.gbot</code> JSON to check syntax, list wrappers, known command types,
-          <code>QuestID</code>, integer <code>ItemType</code>, and label targets.
-        </p>
-        <textarea id="validator-input" class="validator-textarea" aria-label=".gbot JSON to validate"
-          placeholder="Paste .gbot JSON here..."></textarea>
-        <div class="validator-actions">
-          <button type="button" id="run-validate" class="gbot-btn gbot-btn-solid">Validate .gbot</button>
-          <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
-        </div>
-        <div id="validator-result" class="validator-result" hidden></div>
-      </section>
-
       <section class="gbot-section" id="ai-checklist">
         <h2>Checklist</h2>
         <div class="table-wrap">
@@ -423,6 +440,31 @@
       </section>
     </main>
   </div>
+
+  <dialog id="verificator-modal" class="verif-dialog" aria-labelledby="verif-title">
+    <div class="verif-head">
+      <h2 id="verif-title">.gbot Verificator</h2>
+      <button type="button" id="close-verificator" class="verif-close" aria-label="Close verificator">&times;</button>
+    </div>
+    <p class="verif-lead">Upload a <code>.gbot</code> file or paste JSON below to check syntax, list wrappers, command types, <code>QuestID</code>, <code>ItemType</code>, and label targets.</p>
+
+    <div id="verif-dropzone" class="verif-dropzone">
+      <input type="file" id="verif-file" accept=".gbot,.json,application/json,text/plain" class="sr-only">
+      <label for="verif-file" class="verif-upload-label">Choose .gbot file</label>
+      <span class="verif-drop-hint">or drag and drop it here</span>
+      <span id="verif-filename" class="verif-filename" hidden></span>
+    </div>
+
+    <textarea id="validator-input" class="validator-textarea" aria-label=".gbot JSON to validate" placeholder="Or paste .gbot JSON here..."></textarea>
+
+    <div class="validator-actions">
+      <button type="button" id="run-validate" class="gbot-btn gbot-btn-solid">Validate .gbot</button>
+      <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
+      <button type="button" id="clear-verif" class="gbot-btn">Clear</button>
+    </div>
+
+    <div id="validator-result" class="validator-result" hidden></div>
+  </dialog>
 
   <div class="gbot-toast" id="gbot-toast" role="status" aria-live="polite"></div>
 </body>

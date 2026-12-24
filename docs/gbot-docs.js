@@ -80,7 +80,7 @@
       obj.Value2 = cmd.desc2 ? `<${cmd.desc2}>` : "";
     } else if (Array.isArray(cmd.props)) {
       for (const p of cmd.props) {
-        if (p.type === "PacketSpammer") continue;
+        if (p.type === "PacketSpammer" || String(p.type).includes("read-only")) continue;
         obj[p.name] = defaultValueForType(p.type, p.default);
       }
     }
@@ -326,8 +326,14 @@
       return { ok: false, errors: [`Invalid JSON syntax: ${e.message}`], warnings };
     }
 
-    if (obj["$type"] !== "Grimoire.Botting.Configuration, Grimoire") {
+    const normAssembly = (t) =>
+      typeof t === "string" ? t.replace(/,\s*GrimCodex Ruffle(?=\]|$)/gi, ", Grimoire") : t;
+
+    const rootNorm = normAssembly(obj["$type"]);
+    if (rootNorm !== "Grimoire.Botting.Configuration, Grimoire") {
       errors.push(`Root "$type" must be "Grimoire.Botting.Configuration, Grimoire" (got: ${JSON.stringify(obj["$type"])}).`);
+    } else if (obj["$type"] !== rootNorm) {
+      warnings.push(`Root "$type" uses legacy assembly "GrimCodex Ruffle" (works via binder, prefer "Grimoire" for compatibility).`);
     }
 
     const listChecks = [
@@ -347,7 +353,7 @@
         errors.push(`"${key}" must be wrapped in { "$type": "${expectedType}", "$values": [...] } instead of a plain array.`);
         continue;
       }
-      if (val["$type"] !== expectedType) {
+      if (normAssembly(val["$type"]) !== expectedType) {
         warnings.push(`"${key}.$type" is ${JSON.stringify(val["$type"])}; expected "${expectedType}".`);
       }
       if (!Array.isArray(val["$values"])) {
@@ -363,13 +369,13 @@
           errors.push(`Commands[${i}] is not an object.`);
           return;
         }
-        const t = cmd["$type"];
+        const t = normAssembly(cmd["$type"]);
         if (!t) {
           errors.push(`Commands[${i}] is missing "$type".`);
           return;
         }
         if (knownTypes.size > 0 && !knownTypes.has(t)) {
-          warnings.push(`Commands[${i}] uses unknown "$type": "${t}".`);
+          warnings.push(`Commands[${i}] uses unknown "$type": "${cmd["$type"]}".`);
         }
         if (t === "Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire" && cmd.Name) {
           labels.add(cmd.Name);
@@ -449,41 +455,117 @@
     const copyHeroBtn = document.getElementById("copy-full-spec-hero");
     if (copyHeroBtn) copyHeroBtn.addEventListener("click", handleCopyFullSpec);
 
+    const modal = document.getElementById("verificator-modal");
+    const openBtn = document.getElementById("open-verificator");
+    const closeBtn = document.getElementById("close-verificator");
+    const fileInput = document.getElementById("verif-file");
+    const dropzone = document.getElementById("verif-dropzone");
+    const fileNameEl = document.getElementById("verif-filename");
+    const clearBtn = document.getElementById("clear-verif");
     const valBtn = document.getElementById("run-validate");
     const valInput = document.getElementById("validator-input");
     const valSampleBtn = document.getElementById("load-sample");
     const valOut = document.getElementById("validator-result");
 
-    if (valSampleBtn && valInput) {
-      valSampleBtn.addEventListener("click", () => {
-        const ex = document.getElementById("example-minimal");
-        if (ex) valInput.value = ex.textContent.trim();
+    const runValidation = () => {
+      if (!valInput || !valOut) return;
+      const raw = valInput.value.trim();
+      if (!raw) {
+        valOut.hidden = false;
+        valOut.className = "validator-result err";
+        valOut.innerHTML = "<strong>Upload a .gbot file or paste JSON first.</strong>";
+        return;
+      }
+      const res = validateGbotJson(raw);
+      valOut.hidden = false;
+      valOut.className = `validator-result ${res.ok ? "ok" : "err"}`;
+      let html = res.ok
+        ? `<strong>Valid .gbot structure</strong> (${res.commandCount} commands checked${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ""}).`
+        : `<strong>Found ${res.errors.length} error(s)</strong>${res.warnings.length ? ` and ${res.warnings.length} warning(s)` : ""}.`;
+      if (res.errors.length) {
+        html += `<ul>${res.errors.map((e) => `<li style="color:#f2687e;">${esc(e)}</li>`).join("")}</ul>`;
+      }
+      if (res.warnings.length) {
+        html += `<ul>${res.warnings.map((w) => `<li style="color:#f9b949;">Warning: ${esc(w)}</li>`).join("")}</ul>`;
+      }
+      valOut.innerHTML = html;
+    };
+
+    const loadFile = (file) => {
+      if (!file || !valInput) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        valInput.value = String(reader.result || "");
+        if (fileNameEl) {
+          fileNameEl.textContent = file.name;
+          fileNameEl.hidden = false;
+        }
+        runValidation();
+      };
+      reader.onerror = () => toast("Failed to read file");
+      reader.readAsText(file);
+    };
+
+    if (openBtn && modal) {
+      openBtn.addEventListener("click", () => modal.showModal());
+    }
+    if (closeBtn && modal) {
+      closeBtn.addEventListener("click", () => modal.close());
+    }
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) modal.close();
       });
     }
 
-    if (valBtn && valInput && valOut) {
-      valBtn.addEventListener("click", () => {
-        const raw = valInput.value.trim();
-        if (!raw) {
-          valOut.hidden = false;
-          valOut.className = "validator-result err";
-          valOut.innerHTML = "<strong>Paste a .gbot JSON payload first.</strong>";
-          return;
-        }
-        const res = validateGbotJson(raw);
-        valOut.hidden = false;
-        valOut.className = `validator-result ${res.ok ? "ok" : "err"}`;
-        let html = res.ok
-          ? `<strong>Valid .gbot structure</strong> (${res.commandCount} commands checked${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ""}).`
-          : `<strong>Found ${res.errors.length} error(s)</strong>${res.warnings.length ? ` and ${res.warnings.length} warning(s)` : ""}.`;
-        if (res.errors.length) {
-          html += `<ul>${res.errors.map((e) => `<li style="color:#f2687e;">${esc(e)}</li>`).join("")}</ul>`;
-        }
-        if (res.warnings.length) {
-          html += `<ul>${res.warnings.map((w) => `<li style="color:#f9b949;">Warning: ${esc(w)}</li>`).join("")}</ul>`;
-        }
-        valOut.innerHTML = html;
+    if (fileInput) {
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
       });
+    }
+
+    if (dropzone) {
+      ["dragenter", "dragover"].forEach((evt) => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropzone.classList.add("dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach((evt) => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropzone.classList.remove("dragover");
+        });
+      });
+      dropzone.addEventListener("drop", (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) loadFile(file);
+      });
+    }
+
+    if (valSampleBtn && valInput) {
+      valSampleBtn.addEventListener("click", () => {
+        const ex = document.getElementById("example-minimal");
+        if (ex) {
+          valInput.value = ex.textContent.trim();
+          if (fileNameEl) fileNameEl.hidden = true;
+          runValidation();
+        }
+      });
+    }
+
+    if (clearBtn && valInput && valOut) {
+      clearBtn.addEventListener("click", () => {
+        valInput.value = "";
+        if (fileInput) fileInput.value = "";
+        if (fileNameEl) fileNameEl.hidden = true;
+        valOut.hidden = true;
+        valOut.innerHTML = "";
+      });
+    }
+
+    if (valBtn) {
+      valBtn.addEventListener("click", runValidation);
     }
   }
 

@@ -618,6 +618,115 @@
   margin-bottom: 0.22rem;
 }
 
+/* Verificator modal — flat, calm, no blur or glow */
+.verif-dialog {
+  width: min(760px, calc(100vw - 2rem));
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+  background: var(--bg-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sharp);
+  padding: 1.5rem;
+}
+
+.verif-dialog::backdrop {
+  background: rgba(5, 3, 4, 0.78);
+}
+
+.verif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.45rem;
+}
+
+.verif-head h2 {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  margin: 0;
+  color: var(--text);
+}
+
+.verif-close {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sharp);
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.verif-close:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.verif-lead {
+  margin: 0 0 1.15rem;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.verif-lead code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--text);
+}
+
+.verif-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sharp);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.verif-dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.verif-upload-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.42rem 0.85rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sharp);
+}
+
+.verif-upload-label:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.verif-drop-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.verif-filename {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
 /* Validator — clean single input area */
 .validator-textarea {
   width: 100%;

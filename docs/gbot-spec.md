@@ -28,11 +28,16 @@ Authoritative reference generated directly from `grim/Grimoire/Botting/`. Readin
 - **Statement Commands (IF logic):** Every `StatementCommand` returns a boolean. If **TRUE**, the immediately following command executes. If **FALSE**, the immediately following command is **skipped**.
   - To branch multiple commands, put a `CmdGotoLabel` right after a Statement.
 - **Labels:** `CmdLabel` (`Name`) marks a target; `CmdGotoLabel` (`Label`) jumps to it.
-- **Disabled Commands:** `CmdBlank3` with `"IsDisabledCommand": true` and `"DisabledCommandJson": "{...}"` stores a temporarily disabled command.
+- **Disabled Commands:** `CmdBlank3` with `"DisabledCommandJson": "{...}"` stores a temporarily disabled command (`IsDisabledCommand` is read-only computed).
 - **Variables & Math (`Bot.ResolveVars`):**
   - `{PLAYERNAME}` expands to current player username.
   - `[varName]` expands from `Tempvariable` (strings) or `Tempvalues` (ints), up to 5 nested levels.
   - Pure math strings (matching `^[0-9+\-*\/%.()\s]+$`) are evaluated automatically via `DataTable.Compute` (e.g., `"[count]+1"`).
+- **Packet Placeholders (`CmdPacket` / `CmdPacketDelay`):**
+  - `{ROOM_ID}` expands to `World.RoomId`, `{ROOM_NUMBER}` to `World.RoomNumber`, `{GETMAP}` to `Player.Map`.
+  - `PLAYERNAME` (or `{PLAYERNAME}`) expands to `Player.Username`.
+  - `1e<digits>` (e.g. `1e99`) randomizes to `1001`-`99999`; repeated `--` collapses to `-`.
+- **Assembly Name:** Always emit `, Grimoire` in `$type` (canonical). `GrimoireSerializationBinder` maps `, Grimoire` <-> `, GrimCodex Ruffle` automatically.
 
 ## 3. Root Configuration Schema
 
@@ -113,8 +118,26 @@ Authoritative reference generated directly from `grim/Grimoire/Botting/`. Readin
 | `SafeRelogin` | `bool` | Turn in max available quantity safely |
 | `Text` | `string` | Display label |
 
+### InventoryItem (`Grimoire.Game.Data.InventoryItem, Grimoire`) - used in Boosts
+| JSON Property | Type | Description |
+| :--- | :--- | :--- |
+| `ItemID` | `int` | Numeric AQW Item ID (NOT `Id`!) |
+| `sName` | `string` | Exact item name (NOT `Name`!) |
+| `iQty` | `int` | Quantity (optional) |
+| `iEnh` | `int` | Enhancement ID (optional; see `forgeID`) |
+| `CharItemId` | `int` | Character item instance ID (optional) |
+
 ### Server (`Grimoire.Game.Data.Server, Grimoire`)
 Properties: `sName` (string), `sIP` (string), `iPort` (int).
+
+## 4b. Special Engine Features (All .gbot Capabilities)
+
+- **Multi-Skill-Set Rotation (`CmdSkillSet`):** Add a `Skill` with `Type: 2` (Label) and `Text: "BOSS"` in `Skills`, followed by its skills. Call `CmdSkillSet` with `Name: "BOSS"` (case-insensitive).
+- **Built-in `AutoZone` / `CmdSpecialHandler` Zones:** `"Auto Zone - Ultradage"`, `"Auto Zone - Dark Carnax"`, `"Auto Zone - Astral Empyrean"`, `"Auto Zone - Astral Empyrean P1"`, `"Auto Zone - Astral Empyrean P2"`, `"Auto Zone - Queen Iona"`, `"Auto Zone - Colossal Vordred"`.
+- **`CmdToggleProvoke.Type`:** `0` = Off, `1` = On, any other int = Toggle.
+- **`CmdTauntcycle`:** `type` `0` Start / `1` Stop. `order <= 0` picks turn dynamically from `World.PlayersInMap`; `>= 1` is fixed 1-based slot.
+- **`CmdSpecialAnims` / `CmdDelayedAnims`:** `Value1` takes comma-separated warning substrings. Optional `Value2` skill index casts immediately without skipping the next command.
+- **`CmdKillFor` Quest Mode:** Valid integer string in `QuestId` auto-accepts the quest before killing.
 
 ## 5. Enums (Serialize as Integer)
 
@@ -156,7 +179,7 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 
 #### `CmdKillFor`
 - `$type`: `Grimoire.Botting.Commands.Combat.CmdKillFor, Grimoire`
-- **Behavior:** Repeatedly kills Monster until ItemName reaches Quantity. ItemType: 0 = Items (inventory), 1 = TempItems.
+- **Behavior:** Repeatedly kills Monster until ItemName reaches Quantity. ItemType: 0=Items, 1=TempItems. Optional QuestId auto-accepts the quest.
 - **Properties:** `Monster` (`string`), `ItemName` (`string`), `ItemType` (`ItemType`), `Quantity` (`string`), `KillPriority` (`string` = ""), `AntiCounter` (`bool` = false), `QuestId` (`string`), `DelayAfterKill` (`int` = 500)
 
 #### `CmdQuestHunt`
@@ -317,8 +340,8 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 
 #### `CmdBlank3`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdBlank3, Grimoire`
-- **Behavior:** Styled comment/divider OR disabled command wrapper (IsDisabledCommand=true, stores JSON in DisabledCommandJson).
-- **Properties:** `Text` (`string`), `Alpha` (`int`), `R` (`int`), `G` (`int`), `B` (`int`), `AlignLeft` (`bool`), `DisabledCommandJson` (`string`), `IsDisabledCommand` (`bool`, computed read-only)
+- **Behavior:** Styled comment/divider OR disabled command wrapper (stores serialized command JSON in DisabledCommandJson; IsDisabledCommand is read-only computed).
+- **Properties:** `Text` (`string`), `Alpha` (`int`), `R` (`int`), `G` (`int`), `B` (`int`), `AlignLeft` (`bool`), `DisabledCommandJson` (`string`), `IsDisabledCommand` (`bool (read-only)`)
 
 #### `CmdBotDelay`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdBotDelay, Grimoire`
@@ -432,7 +455,7 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 
 #### `CmdSpecialHandler`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdSpecialHandler, Grimoire`
-- **Behavior:** Starts/stops/switches special boss handler for Zone (0=Start, 1=Stop, 2=Switch).
+- **Behavior:** Starts/stops/switches built-in boss handler (0=Start, 1=Stop, 2=Switch). Zones: 'Auto Zone - Ultradage', 'Auto Zone - Dark Carnax', 'Auto Zone - Astral Empyrean' (and P1/P2), 'Auto Zone - Queen Iona', 'Auto Zone - Colossal Vordred'.
 - **Properties:** `Zone` (`string`), `Mode` (`SpecialMode`)
 
 #### `CmdStop`
@@ -442,12 +465,12 @@ Properties: `sName` (string), `sIP` (string), `iPort` (int).
 
 #### `CmdTauntcycle`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdTauntcycle, Grimoire`
-- **Behavior:** Starts/stops automated Loop Taunt cycle (type: 0=Start, 1=Stop).
+- **Behavior:** Starts/stops automated Loop Taunt cycle (type: 0=Start, 1=Stop). order <= 0 picks turn dynamically from World.PlayersInMap; >= 1 is fixed 1-based slot.
 - **Properties:** `type` (`option`), `cycle` (`int` = 2), `target` (`string` = "*"), `second` (`int` = 14), `order` (`int` = -1)
 
 #### `CmdToggleProvoke`
 - `$type`: `Grimoire.Botting.Commands.Misc.CmdToggleProvoke, Grimoire`
-- **Behavior:** Toggles or sets provoke mode by Type int.
+- **Behavior:** Sets provoke mode: Type 0=Off, 1=On, any other integer=Toggle.
 - **Properties:** `Type` (`int`)
 
 ### Category: Quest (4)
@@ -681,5 +704,4 @@ If **TRUE**, executes next command; if **FALSE**, skips next command.
 - [ ] Statements are immediately followed by the single command they guard (or a `CmdGotoLabel`).
 - [ ] `CmdLabel` names match `CmdGotoLabel` labels exactly.
 - [ ] Private rooms use `mapname-a` or `mapname-1e99`; statements like `CmdMapIsNot` compare against the base map name without room suffix (e.g., `"battleon"`).
-
 

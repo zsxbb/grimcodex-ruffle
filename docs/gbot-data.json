@@ -1,4 +1,4 @@
-﻿{
+{
     "meta":  {
                  "title":  "GrimCodex .gbot Specification",
                  "format":  "Newtonsoft.Json with TypeNameHandling.All \u0026 GrimoireSerializationBinder",
@@ -547,7 +547,7 @@
                          "text":  null,
                          "desc1":  null,
                          "desc2":  null,
-                         "note":  "Repeatedly kills Monster until ItemName reaches Quantity. ItemType: 0 = Items (inventory), 1 = TempItems.",
+                         "note":  "Repeatedly kills Monster until ItemName reaches Quantity. ItemType: 0=Items, 1=TempItems. Optional QuestId auto-accepts the quest.",
                          "props":  [
                                        {
                                            "name":  "Monster",
@@ -1415,7 +1415,7 @@
                          "text":  null,
                          "desc1":  null,
                          "desc2":  null,
-                         "note":  "Styled comment/divider OR disabled command wrapper (IsDisabledCommand=true, stores JSON in DisabledCommandJson).",
+                         "note":  "Styled comment/divider OR disabled command wrapper (stores serialized command JSON in DisabledCommandJson; IsDisabledCommand is read-only computed).",
                          "props":  [
                                        {
                                            "name":  "Text",
@@ -1454,8 +1454,8 @@
                                        },
                                        {
                                            "name":  "IsDisabledCommand",
-                                           "type":  "bool",
-                                           "default":  "\u003e !string.IsNullOrEmpty(DisabledCommandJson)"
+                                           "type":  "bool (read-only)",
+                                           "default":  null
                                        }
                                    ]
                      },
@@ -1996,7 +1996,7 @@
                          "text":  null,
                          "desc1":  null,
                          "desc2":  null,
-                         "note":  "Starts/stops/switches special boss handler for Zone (0=Start, 1=Stop, 2=Switch).",
+                         "note":  "Starts/stops/switches built-in boss handler (0=Start, 1=Stop, 2=Switch). Zones: \u0027Auto Zone - Ultradage\u0027, \u0027Auto Zone - Dark Carnax\u0027, \u0027Auto Zone - Astral Empyrean\u0027 (and P1/P2), \u0027Auto Zone - Queen Iona\u0027, \u0027Auto Zone - Colossal Vordred\u0027.",
                          "props":  [
                                        {
                                            "name":  "Zone",
@@ -2039,7 +2039,7 @@
                          "text":  null,
                          "desc1":  null,
                          "desc2":  null,
-                         "note":  "Starts/stops automated Loop Taunt cycle (type: 0=Start, 1=Stop).",
+                         "note":  "Starts/stops automated Loop Taunt cycle (type: 0=Start, 1=Stop). order \u003c= 0 picks turn dynamically from World.PlayersInMap; \u003e= 1 is fixed 1-based slot.",
                          "props":  [
                                        {
                                            "name":  "type",
@@ -2078,7 +2078,7 @@
                          "text":  null,
                          "desc1":  null,
                          "desc2":  null,
-                         "note":  "Toggles or sets provoke mode by Type int.",
+                         "note":  "Sets provoke mode: Type 0=Off, 1=On, any other integer=Toggle.",
                          "props":  [
                                        {
                                            "name":  "Type",
@@ -2127,7 +2127,7 @@
                          "text":  "Delayed Anims",
                          "desc1":  "Animation message (or messages, comma-separated)",
                          "desc2":  "Skill to use (optional)",
-                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "note":  "Checks comma-separated boss animation messages (Value1). If Value2 is a skill index, casts immediately without skipping the next command; otherwise acts as a normal IF statement.",
                          "props":  [
                                        {
                                            "name":  "delayPreskill",
@@ -3220,7 +3220,7 @@
                          "text":  "Special Anims",
                          "desc1":  "Animation message (or messages, comma-separated)",
                          "desc2":  "Skill index to use (optional)",
-                         "note":  "Conditional IF statement. Evaluates condition; if TRUE runs next command, if FALSE skips next command.",
+                         "note":  "Checks comma-separated boss animation messages (Value1). If Value2 is a skill index, casts immediately without skipping the next command; otherwise acts as a normal IF statement.",
                          "props":  [
 
                                    ]
