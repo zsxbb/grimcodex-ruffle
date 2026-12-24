@@ -970,11 +970,13 @@
       }
       valOut.hidden = false;
       valOut.className = `validator-result ${res.ok ? "ok" : "err"}`;
-      let html = res.ok
-        ? `<strong>Valid .gbot structure</strong> (${res.commandCount} commands checked${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ""}).`
-        : `<strong>Found ${res.errors.length} error(s)</strong>${res.warnings.length ? ` and ${res.warnings.length} warning(s)` : ""}.`;
+      const verdict = res.ok ? "VALID" : "NOT VALID";
+      const meta = res.ok
+        ? `${res.commandCount} commands checked${res.warnings.length ? ` · ${res.warnings.length} warning(s)` : ""}`
+        : `${res.errors.length} error(s)${res.warnings.length ? ` · ${res.warnings.length} warning(s)` : ""}`;
+      let html = `<div class="verdict-row"><span class="verdict-title">${verdict}</span><span class="verdict-meta">${esc(meta)}</span></div>`;
       if (res.errors.length) {
-        html += `<ul>${res.errors.map((e) => `<li style="color:#f2687e;">${esc(e)}</li>`).join("")}</ul>`;
+        html += `<ul>${res.errors.map((e) => `<li style="color:#fecdd3;">${esc(e)}</li>`).join("")}</ul>`;
       }
       if (res.warnings.length) {
         html += `<ul>${res.warnings.map((w) => `<li style="color:#f9b949;">Warning: ${esc(w)}</li>`).join("")}</ul>`;

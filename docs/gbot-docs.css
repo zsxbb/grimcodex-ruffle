@@ -998,6 +998,36 @@
   color: #fecdd3;
 }
 
+.verdict-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.verdict-title {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+.validator-result.ok .verdict-title {
+  color: #4ade80;
+}
+
+.validator-result.err .verdict-title {
+  color: #f2687e;
+}
+
+.verdict-meta {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 .validator-result ul {
   margin: 0.45rem 0 0;
   padding-left: 1.2rem;
