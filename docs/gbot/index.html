@@ -7,7 +7,7 @@
   <meta name="description"
     content="Complete .gbot format reference for GrimCodex Ruffle and Grimoire: all 153 commands, 87 IF statements, configuration schema, enums, examples, and validator.">
   <meta name="theme-color" content="#0A0809">
-  <title>.gbot Reference — GrimCodex Ruffle</title>
+  <title>.gbot reference in grimcodexxxxxxxxx</title>
   <link rel="icon" type="image/png" href="../assets/grimcodex-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,13 +41,16 @@
       <a class="toc-link" href="#overview">Overview</a>
       <a class="toc-link" href="#serialization">Serialization rules</a>
       <a class="toc-link" href="#execution">Execution &amp; variables</a>
-      <a class="toc-link" href="#config-schema">Configuration <span class="toc-count" id="toc-config-count">51</span></a>
+      <a class="toc-link" href="#config-schema">Configuration <span class="toc-count"
+          id="toc-config-count">51</span></a>
       <a class="toc-link" href="#nested-objects">Skill, Quest, Server</a>
       <a class="toc-link" href="#enums">Enums <span class="toc-count" id="toc-enums-count">11</span></a>
 
       <p class="toc-group-label">Commands</p>
       <a class="toc-link" href="#commands">All commands <span class="toc-count" id="toc-actions-count">66</span></a>
-      <a class="toc-link" href="#commands" onclick="document.querySelector('[data-cat=&quot;Misc/Statements&quot;]')?.click()">IF statements <span class="toc-count" id="toc-statements-count">87</span></a>
+      <a class="toc-link" href="#commands"
+        onclick="document.querySelector('[data-cat=&quot;Misc/Statements&quot;]')?.click()">IF statements <span
+          class="toc-count" id="toc-statements-count">87</span></a>
 
       <p class="toc-group-label">Tools</p>
       <a class="toc-link" href="#examples">Examples</a>
@@ -120,7 +123,8 @@
               </tr>
               <tr>
                 <td><code>Commands</code></td>
-                <td><code>System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib</code></td>
+                <td><code>System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib</code>
+                </td>
               </tr>
               <tr>
                 <td><code>Skills</code></td>
@@ -132,7 +136,9 @@
               </tr>
               <tr>
                 <td><code>Boosts</code></td>
-                <td><code>System.Collections.Generic.List`1[[Grimoire.Game.Data.InventoryItem, Grimoire]], mscorlib</code></td>
+                <td>
+                  <code>System.Collections.Generic.List`1[[Grimoire.Game.Data.InventoryItem, Grimoire]], mscorlib</code>
+                </td>
               </tr>
               <tr>
                 <td><code>Drops</code> / <code>NotifyUponDrop</code> / <code>Items</code></td>
@@ -166,7 +172,8 @@
               </tr>
               <tr>
                 <td>Labels</td>
-                <td><code>CmdLabel</code> (<code>Name</code>) marks a target; <code>CmdGotoLabel</code> (<code>Label</code>) jumps to it.</td>
+                <td><code>CmdLabel</code> (<code>Name</code>) marks a target; <code>CmdGotoLabel</code>
+                  (<code>Label</code>) jumps to it.</td>
               </tr>
               <tr>
                 <td>Disabled command</td>
@@ -178,15 +185,21 @@
               </tr>
               <tr>
                 <td>Variables</td>
-                <td><code>[varName]</code> resolves from <code>Tempvariable</code> (<code>CmdInt2</code>) or <code>Tempvalues</code> (<code>CmdInt</code>), up to 5 nested levels.</td>
+                <td><code>[varName]</code> resolves from <code>Tempvariable</code> (<code>CmdInt2</code>) or
+                  <code>Tempvalues</code> (<code>CmdInt</code>), up to 5 nested levels.
+                </td>
               </tr>
               <tr>
                 <td>Math</td>
-                <td>Strings matching <code>^[0-9+\-*\/%.()\s]+$</code> after variable substitution evaluate via <code>DataTable.Compute</code> (e.g. <code>"[count]+1"</code>).</td>
+                <td>Strings matching <code>^[0-9+\-*\/%.()\s]+$</code> after variable substitution evaluate via
+                  <code>DataTable.Compute</code> (e.g. <code>"[count]+1"</code>).
+                </td>
               </tr>
               <tr>
                 <td>Room suffix</td>
-                <td><code>CmdJoin</code> and <code>CmdShortHunt</code> accept <code>"battleon-a"</code>, while <code>CmdMapIs</code> / <code>CmdMapIsNot</code> check base map name only (<code>"battleon"</code>).</td>
+                <td><code>CmdJoin</code> and <code>CmdShortHunt</code> accept <code>"battleon-a"</code>, while
+                  <code>CmdMapIs</code> / <code>CmdMapIsNot</code> check base map name only (<code>"battleon"</code>).
+                </td>
               </tr>
             </tbody>
           </table>
@@ -195,9 +208,11 @@
 
       <section class="gbot-section" id="config-schema">
         <h2>Configuration keys</h2>
-        <p class="gbot-section-lead">All properties on <code>Grimoire.Botting.Configuration</code>. Omit fields you want to leave at default.</p>
+        <p class="gbot-section-lead">All properties on <code>Grimoire.Botting.Configuration</code>. Omit fields you want
+          to leave at default.</p>
         <div class="gbot-search-row" style="margin-bottom:1rem;">
-          <input type="search" id="config-search" class="gbot-input" placeholder="Filter config keys (Pickup, Relogin, Delay, Rest)...">
+          <input type="search" id="config-search" class="gbot-input"
+            placeholder="Filter config keys (Pickup, Relogin, Delay, Rest)...">
         </div>
         <div class="table-wrap">
           <table class="gbot-table">
@@ -232,7 +247,8 @@
                   <code>Type</code> (<code>0</code> Normal, <code>1</code> Safe, <code>2</code> Label),
                   <code>SType</code> (<code>0</code> &lt;=, <code>1</code> &gt;=, <code>2</code> ==),
                   <code>IsSafeMp</code> (true = MP%, false = HP%), <code>SafeValue</code> (0–100),
-                  <code>waitCd</code> (bool), <code>aura</code> (e.g. <code>"Void Aura&gt;=5"</code>, ops <code>&gt;=</code> <code>&lt;=</code> <code>=</code> <code>!=</code>).
+                  <code>waitCd</code> (bool), <code>aura</code> (e.g. <code>"Void Aura&gt;=5"</code>, ops
+                  <code>&gt;=</code> <code>&lt;=</code> <code>=</code> <code>!=</code>).
                 </td>
               </tr>
               <tr>
@@ -245,7 +261,9 @@
               </tr>
               <tr>
                 <td><strong>Server</strong><br><code>Grimoire.Game.Data.Server, Grimoire</code></td>
-                <td><code>sName</code> (string), <code>sIP</code> (string), <code>iPort</code> (int). Used by <code>AutoRelogin</code>.</td>
+                <td><code>sName</code> (string), <code>sIP</code> (string), <code>iPort</code> (int). Used by
+                  <code>AutoRelogin</code>.
+                </td>
               </tr>
             </tbody>
           </table>
@@ -266,7 +284,8 @@
 
         <div class="gbot-toolbar">
           <div class="gbot-search-row">
-            <input type="search" id="cmd-search" class="gbot-input" placeholder="Search commands (ShortHunt, KillFor, MapIsNot, Quest, Packet)...">
+            <input type="search" id="cmd-search" class="gbot-input"
+              placeholder="Search commands (ShortHunt, KillFor, MapIsNot, Quest, Packet)...">
             <span class="gbot-match-count" id="cmd-match-count">Loading...</span>
           </div>
           <div class="pill-row" id="cat-pills"></div>
@@ -356,7 +375,8 @@
           Paste any <code>.gbot</code> JSON to check syntax, list wrappers, known command types,
           <code>QuestID</code>, integer <code>ItemType</code>, and label targets.
         </p>
-        <textarea id="validator-input" class="validator-textarea" aria-label=".gbot JSON to validate" placeholder="Paste .gbot JSON here..."></textarea>
+        <textarea id="validator-input" class="validator-textarea" aria-label=".gbot JSON to validate"
+          placeholder="Paste .gbot JSON here..."></textarea>
         <div class="validator-actions">
           <button type="button" id="run-validate" class="gbot-btn gbot-btn-solid">Validate .gbot</button>
           <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
@@ -369,14 +389,34 @@
         <div class="table-wrap">
           <table class="gbot-table">
             <tbody>
-              <tr><td>Root has <code>"$type": "Grimoire.Botting.Configuration, Grimoire"</code>.</td></tr>
-              <tr><td>Every <code>List&lt;T&gt;</code> uses <code>{ "$type": "System.Collections.Generic.List`1[[...]], mscorlib", "$values": [...] }</code>.</td></tr>
-              <tr><td>Every command, skill, and quest object uses its exact <code>"$type"</code>.</td></tr>
-              <tr><td>Quest objects use <code>QuestID</code> (int), never <code>Id</code>.</td></tr>
-              <tr><td><code>ItemType</code> is integer <code>0</code> (Items) or <code>1</code> (TempItems).</td></tr>
-              <tr><td>Statements guard only the next command (use <code>CmdGotoLabel</code> for multi-step branches).</td></tr>
-              <tr><td>Every <code>CmdGotoLabel.Label</code> matches a <code>CmdLabel.Name</code>.</td></tr>
-              <tr><td>Base map names (without <code>-room</code>) are used in <code>CmdMapIs</code> / <code>CmdMapIsNot</code>.</td></tr>
+              <tr>
+                <td>Root has <code>"$type": "Grimoire.Botting.Configuration, Grimoire"</code>.</td>
+              </tr>
+              <tr>
+                <td>Every <code>List&lt;T&gt;</code> uses
+                  <code>{ "$type": "System.Collections.Generic.List`1[[...]], mscorlib", "$values": [...] }</code>.
+                </td>
+              </tr>
+              <tr>
+                <td>Every command, skill, and quest object uses its exact <code>"$type"</code>.</td>
+              </tr>
+              <tr>
+                <td>Quest objects use <code>QuestID</code> (int), never <code>Id</code>.</td>
+              </tr>
+              <tr>
+                <td><code>ItemType</code> is integer <code>0</code> (Items) or <code>1</code> (TempItems).</td>
+              </tr>
+              <tr>
+                <td>Statements guard only the next command (use <code>CmdGotoLabel</code> for multi-step branches).</td>
+              </tr>
+              <tr>
+                <td>Every <code>CmdGotoLabel.Label</code> matches a <code>CmdLabel.Name</code>.</td>
+              </tr>
+              <tr>
+                <td>Base map names (without <code>-room</code>) are used in <code>CmdMapIs</code> /
+                  <code>CmdMapIsNot</code>.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
