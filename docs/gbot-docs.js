@@ -135,7 +135,7 @@
     wrap.innerHTML = DATA.enums
       .map(
         (en) => `
-      <div class="enum-card">
+      <div class="enum-item">
         <h3>${esc(en.name)}</h3>
         <p class="enum-full">${esc(en.fullName)}</p>
         <ul>${en.values.map((v) => `<li>${esc(v)}</li>`).join("")}</ul>
@@ -204,8 +204,8 @@
     const sorted = Object.keys(tags).sort();
     row.hidden = false;
     row.innerHTML =
-      `<span style="font-family:var(--font-mono);font-size:0.75rem;color:var(--text-muted);align-self:center;margin-right:0.2rem;">IF Tag:</span>` +
-      `<button type="button" class="pill-btn tag-pill ${activeTag === "ALL" ? "active" : ""}" data-tag="ALL">All Tags</button>` +
+      `<span class="filter-label">IF tag:</span>` +
+      `<button type="button" class="pill-btn tag-pill ${activeTag === "ALL" ? "active" : ""}" data-tag="ALL">All</button>` +
       sorted
         .map(
           (t) =>
@@ -260,45 +260,43 @@
     }
 
     grid.innerHTML = list
-      .map((c, idx) => {
-        const badgeText = c.isStatement ? `IF · ${c.tag || "Statement"}` : c.category;
+      .map((c) => {
+        const catLabel = c.isStatement ? `IF · ${c.tag || "Statement"}` : c.category;
         let propsHtml = "";
         if (c.isStatement) {
           propsHtml = `
-            <div class="cmd-props">
-              <div class="cmd-prop-row"><span class="cmd-prop-name">Text</span><span class="cmd-prop-type">${esc(c.text || "-")}</span></div>
-              <div class="cmd-prop-row"><span class="cmd-prop-name">Value1</span><span class="cmd-prop-type">${esc(c.desc1 || "(unused)")}</span></div>
-              <div class="cmd-prop-row"><span class="cmd-prop-name">Value2</span><span class="cmd-prop-type">${esc(c.desc2 || "(unused)")}</span></div>
-            </div>`;
+            <p class="cmd-props">
+              <span class="cmd-prop"><strong>Text</strong>: ${esc(c.text || "-")}</span>
+              <span class="cmd-prop"><strong>Value1</strong>: ${esc(c.desc1 || "unused")}</span>
+              <span class="cmd-prop"><strong>Value2</strong>: ${esc(c.desc2 || "unused")}</span>
+            </p>`;
         } else if (c.props && c.props.length > 0) {
           propsHtml = `
-            <div class="cmd-props">
+            <p class="cmd-props">
               ${c.props
                 .map(
                   (p) =>
-                    `<div class="cmd-prop-row"><span class="cmd-prop-name">${esc(p.name)}</span><span class="cmd-prop-type">${esc(p.type)}${p.default !== null && p.default !== undefined && p.default !== "" ? ` = ${esc(p.default)}` : ""}</span></div>`
+                    `<span class="cmd-prop"><strong>${esc(p.name)}</strong>: ${esc(p.type)}${p.default !== null && p.default !== undefined && p.default !== "" ? ` = ${esc(p.default)}` : ""}</span>`
                 )
                 .join("")}
-            </div>`;
-        } else {
-          propsHtml = `<div class="cmd-props"><span style="color:var(--text-muted);font-family:var(--font-mono);font-size:0.74rem;">No properties</span></div>`;
+            </p>`;
         }
 
         return `
-          <article class="cmd-card" data-cmd-idx="${idx}">
-            <div class="cmd-card-top">
-              <h3 class="cmd-name">${esc(c.className)}</h3>
-              <span class="cmd-badge ${c.isStatement ? "stmt" : ""}">${esc(badgeText)}</span>
+          <article class="cmd-row">
+            <div class="cmd-row-head">
+              <div class="cmd-title-group">
+                <h3 class="cmd-name">${esc(c.className)}</h3>
+                <span class="cmd-cat ${c.isStatement ? "stmt" : ""}">${esc(catLabel)}</span>
+              </div>
+              <div class="cmd-row-actions">
+                <button type="button" class="copy-mini" data-copy-type="${esc(c.dollarType)}">Copy $type</button>
+                <button type="button" class="copy-mini" data-copy-json="${esc(c.dollarType)}">Copy JSON</button>
+              </div>
             </div>
-            <div class="cmd-type-line" title="${esc(c.dollarType)}">
-              <span>${esc(c.dollarType)}</span>
-              <button type="button" class="copy-mini" data-copy-type="${esc(c.dollarType)}">$type</button>
-            </div>
-            ${c.note ? `<p class="cmd-note">${esc(c.note)}</p>` : ""}
+            <p class="cmd-type">${esc(c.dollarType)}</p>
+            ${c.note ? `<p class="cmd-desc">${esc(c.note)}</p>` : ""}
             ${propsHtml}
-            <div class="cmd-card-actions">
-              <button type="button" class="copy-mini" data-copy-json="${esc(c.dollarType)}">Copy JSON Template</button>
-            </div>
           </article>`;
       })
       .join("");
