@@ -435,21 +435,23 @@
       });
     });
 
-    const copySpecBtn = document.getElementById("copy-full-spec");
-    if (copySpecBtn) {
-      copySpecBtn.addEventListener("click", async () => {
-        if (!SPEC_MD) {
-          try {
-            const res = await fetch("./gbot-spec.md");
-            SPEC_MD = await res.text();
-          } catch {
-            toast("Failed to load gbot-spec.md");
-            return;
-          }
+    const handleCopyFullSpec = async () => {
+      if (!SPEC_MD) {
+        try {
+          const res = await fetch("./gbot-spec.md");
+          SPEC_MD = await res.text();
+        } catch {
+          toast("Failed to load gbot-spec.md");
+          return;
         }
-        copyText(SPEC_MD, "Copied full AI spec (.md)!");
-      });
-    }
+      }
+      copyText(SPEC_MD, "Copied full AI spec (.md)!");
+    };
+
+    ["copy-full-spec", "copy-full-spec-hero"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.addEventListener("click", handleCopyFullSpec);
+    });
 
     const valBtn = document.getElementById("run-validate");
     const valInput = document.getElementById("validator-input");

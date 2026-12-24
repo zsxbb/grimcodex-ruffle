@@ -180,10 +180,73 @@
   letter-spacing: 0.02em;
 }
 
+.gbot-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.75rem;
+  flex-wrap: wrap;
+}
+
+.gbot-hero-copy {
+  flex: 1;
+  min-width: 280px;
+}
+
+.gbot-hero-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.gbot-btn-hero-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 1rem 1.75rem;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--accent-solid);
+  color: #fff;
+  border: 1px solid #d43754;
+  border-radius: var(--radius-sharp);
+  box-shadow: 0 8px 24px rgba(180, 30, 58, 0.35);
+  transition: background-color 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+}
+
+.gbot-btn-hero-copy:hover {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.gbot-btn-hero-copy:active {
+  transform: translateY(0);
+}
+
+.gbot-hero-dl {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 0.25rem;
+}
+
+.gbot-hero-dl:hover {
+  color: var(--accent);
+}
+
 .gbot-hero p {
   margin: 0 0 1.25rem;
   color: var(--text-muted);
-  max-width: 72ch;
+  max-width: 68ch;
 }
 
 .gbot-stats {

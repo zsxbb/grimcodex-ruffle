@@ -14,8 +14,8 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./styles.css?v=3">
-  <link rel="stylesheet" href="./gbot-docs.css?v=1">
-  <script src="./gbot-docs.js?v=1" defer></script>
+  <link rel="stylesheet" href="./gbot-docs.css?v=2">
+  <script src="./gbot-docs.js?v=2" defer></script>
 </head>
 
 <body class="gbot-body">
@@ -62,13 +62,27 @@
 
     <main>
       <section class="gbot-hero" id="overview">
-        <p class="gbot-eyebrow">Authoritative Source: grim/Grimoire/Botting/</p>
-        <h1>Complete .gbot Format Documentation</h1>
-        <p>
-          Everything an AI agent or human developer needs to build valid, full-featured <code>.gbot</code> files for
-          GrimCodex Ruffle and Grimoire. Click <strong>Copy Full AI Spec</strong> above (or fetch
-          <code>./gbot-spec.md</code>) to hand any AI the entire schema in one shot.
-        </p>
+        <div class="gbot-hero-top">
+          <div class="gbot-hero-copy">
+            <p class="gbot-eyebrow">Authoritative Source: grim/Grimoire/Botting/</p>
+            <h1>Complete .gbot Format Documentation</h1>
+            <p>
+              All commands, options, and examples for writing <code>.gbot</code> scripts in GrimCodex Ruffle and
+              Grimoire. Copy the full guide and paste it straight into your AI.
+            </p>
+          </div>
+          <div class="gbot-hero-cta">
+            <button type="button" id="copy-full-spec-hero" class="gbot-btn-hero-copy">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>Copy AI Spec</span>
+            </button>
+            <a href="./gbot-spec.md" download="gbot-spec.md" class="gbot-hero-dl">Download gbot-spec.md</a>
+          </div>
+        </div>
         <div class="gbot-stats">
           <div class="gbot-stat">
             <div class="gbot-stat-val" id="stat-total">153</div>
