@@ -10,7 +10,7 @@
 /codex-rs/
 /dist-rs/
 /engine/ruffle/desktop/src/codex_host.rs
-
+/AdobeAIRSDK/
 ## Rust engine build artifacts & temp
 /engine/target/
 /engine/pgo-extracted/

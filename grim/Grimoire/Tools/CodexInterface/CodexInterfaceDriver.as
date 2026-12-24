@@ -199,10 +199,15 @@ package {
         private var _ownedMaxStkByName:Object = {};
         private var _questOwnedRowState:Dictionary = new Dictionary(true);
         private var _questOwnedActiveRows:Array = [];
-        private var _questOwnedNamesCache:Array = [];
         private var _questScanRoots:Array = [];
         private var _questReqLayerState:Dictionary = new Dictionary(true);
         private var _questReqActiveCores:Array = [];
+        private var _shopSeenGen:int = 0;
+        private var _questSeenGen:int = 0;
+        private var _hookedUi:DisplayObjectContainer = null;
+        private var _uiDirty:Boolean = true;
+        private var _lastUiChildCount:int = -1;
+        private var _lastQuestScanFrame:int = -999;
         private static const QUEST_REQ_LAYER_NAME:String = "__grimQuestReqBadges";
         private static const QUEST_REQ_TFMT:TextFormat = new TextFormat("Arial", 9, 0xFFFFFF, true);
         private var _ownedInvRef:Array = null;
@@ -225,6 +230,10 @@ package {
         private var _foundOptFrames:Array = [];
         private var _optDirty:Boolean = true;
         private var _optLastSig:int = -1;
+        private var _cachedMcORoot:DisplayObjectContainer = null;
+        private var _cachedMcOUi:DisplayObjectContainer = null;
+        private var _lastOptRefFrame:int = -999;
+        private var _voiceBadgeSeenGen:int = 0;
         private var _voiceUiMap:Dictionary = new Dictionary(false);
         private var _voiceRevSeen:int = -1;
         private var _voiceEnabled:Boolean = false;
@@ -548,6 +557,17 @@ package {
                             cleanupWhoUserList();
                             cleanupAreaStatsOverlay();
                             disposeLoginScene();
+                            _cachedMcORoot = null;
+                            _cachedMcOUi = null;
+                            _scanShopFrames.length = 0;
+                            _questScanRoots.length = 0;
+                            if (_focusExitStage != null) {
+                                try {
+                                    _focusExitStage.removeEventListener(Event.EXIT_FRAME, onFocusExitFrame);
+                                    _focusExitStage.removeEventListener(Event.RENDER, onStageRender);
+                                } catch (eStg:*) {}
+                                _focusExitStage = null;
+                            }
                             removeEventListener(Event.ENTER_FRAME, onEnterFrame);
                             return;
                         }
@@ -600,14 +620,36 @@ package {
             if (_gameRoot == null) return;
             try {
                 var ui:Object = _gameRoot.ui;
+                var uiDoc:DisplayObjectContainer = ui as DisplayObjectContainer;
+                if (uiDoc != _hookedUi) {
+                    if (_hookedUi != null) {
+                        try {
+                            _hookedUi.removeEventListener(Event.ADDED, onUiTreeMutated);
+                            _hookedUi.removeEventListener(Event.REMOVED, onUiTreeMutated);
+                        } catch (eU0:*) {}
+                    }
+                    _hookedUi = uiDoc;
+                    if (_hookedUi != null) {
+                        _hookedUi.addEventListener(Event.ADDED, onUiTreeMutated, false, 0, false);
+                        _hookedUi.addEventListener(Event.REMOVED, onUiTreeMutated, false, 0, false);
+                        _uiDirty = true;
+                    }
+                }
                 var popup:DisplayObjectContainer = (ui != null) ? (ui.mcPopup as DisplayObjectContainer) : null;
                 if (popup == _hookedPopup) return;
-                cleanupPopupHook();
+                if (_hookedPopup != null) {
+                    try {
+                        _hookedPopup.removeEventListener(Event.ADDED, onPopupTreeMutated);
+                        _hookedPopup.removeEventListener(Event.REMOVED, onPopupTreeMutated);
+                    } catch (eP0:*) {}
+                    _hookedPopup = null;
+                }
                 if (popup != null) {
                     _hookedPopup = popup;
                     popup.addEventListener(Event.ADDED, onPopupTreeMutated, false, 0, false);
                     popup.addEventListener(Event.REMOVED, onPopupTreeMutated, false, 0, false);
                     _popupDirty = true;
+                    _uiDirty = true;
                 }
             } catch (e:*) {}
         }
@@ -619,6 +661,27 @@ package {
                     _hookedPopup.removeEventListener(Event.REMOVED, onPopupTreeMutated);
                 } catch (e:*) {}
                 _hookedPopup = null;
+            }
+            if (_hookedUi != null) {
+                try {
+                    _hookedUi.removeEventListener(Event.ADDED, onUiTreeMutated);
+                    _hookedUi.removeEventListener(Event.REMOVED, onUiTreeMutated);
+                } catch (e2:*) {}
+                _hookedUi = null;
+            }
+            _lastUiChildCount = -1;
+            _uiDirty = true;
+            _cachedMcORoot = null;
+            _cachedMcOUi = null;
+        }
+
+        private function onUiTreeMutated(e:Event):void {
+            var tgt:DisplayObject = e.target as DisplayObject;
+            if (tgt != null && (tgt.parent === _hookedUi || (_hookedPopup != null && tgt.parent === _hookedPopup))) {
+                var nm:String = tgt.name;
+                if (nm == null || nm.indexOf("__grim") != 0) {
+                    _uiDirty = true;
+                }
             }
         }
 
@@ -665,6 +728,7 @@ package {
             if (tgt != null && isInsidePreviewSubtree(tgt)) return;
 
             _popupDirty = true;
+            _uiDirty = true;
             _optDirty = true;
             _stageMutatedSinceExit = true;
             try {
@@ -702,7 +766,7 @@ package {
                     _inPopupUpdate = false;
                 }
             }
-            if (!exitAlreadyRan || _popupDirty) {
+            if (_uiDirty || _popupDirty || _questScanRoots.length > 0 || _questOwnedActiveRows.length > 0 || _questReqActiveCores.length > 0) {
                 syncAllQuestOwnedBadges();
             }
             _stageMutatedSinceExit = false;
@@ -2596,7 +2660,7 @@ package {
         // =========================================================================
 
         private function refreshShopOwnedMapIfNeeded():void {
-            if (!_shopOwnedDirty && (_frameCounter - _lastShopOwnedFrame) < 10) return;
+            if (!_shopOwnedDirty && (_frameCounter - _lastShopOwnedFrame) < 20) return;
             _lastShopOwnedFrame = _frameCounter;
             try {
                 var world:Object = (_gameRoot != null) ? _gameRoot.world : null;
@@ -2662,8 +2726,6 @@ package {
                 var bankByName:Object = {};
                 var maxStkById:Object = {};
                 var maxStkByName:Object = {};
-                var ownedNames:Array = [];
-                var seenNm:Object = {};
                 var itemId:int;
                 var stk:int;
                 var nm:String;
@@ -2683,7 +2745,6 @@ package {
                         if (nm.length > 0) {
                             bagByName[nm] = (nm in bagByName ? int(bagByName[nm]) : 0) + q;
                             if (!(nm in maxStkByName) || stk > int(maxStkByName[nm])) maxStkByName[nm] = stk;
-                            if (!(nm in seenNm)) { seenNm[nm] = true; ownedNames.push(nm); }
                         }
                     }
                 }
@@ -2703,7 +2764,6 @@ package {
                         if (nm.length > 0) {
                             bankByName[nm] = (nm in bankByName ? int(bankByName[nm]) : 0) + q;
                             if (!(nm in maxStkByName) || stk > int(maxStkByName[nm])) maxStkByName[nm] = stk;
-                            if (!(nm in seenNm)) { seenNm[nm] = true; ownedNames.push(nm); }
                         }
                     }
                 }
@@ -2714,7 +2774,6 @@ package {
                 _ownedBankByName = bankByName;
                 _ownedMaxStkById = maxStkById;
                 _ownedMaxStkByName = maxStkByName;
-                _questOwnedNamesCache = ownedNames;
                 _shopOwnedGen++;
             } catch (e:*) {}
         }
@@ -2799,6 +2858,19 @@ package {
             }
             _shopOwnedActiveRows.length = 0;
             cleanupAllQuestOwnedBadges();
+            if (!_optShopOwnedEnabled || _gameRoot == null || (_store != null && _store["__grimCodexUiOwner"] != this)) {
+                _ownedBagById = {};
+                _ownedBankById = {};
+                _ownedBagByName = {};
+                _ownedBankByName = {};
+                _ownedMaxStkById = {};
+                _ownedMaxStkByName = {};
+                _ownedInvRef = null;
+                _ownedBankRef = null;
+                _ownedInvLen = -1;
+                _ownedBankLen = -1;
+                _shopOwnedDirty = true;
+            }
         }
 
         private function syncAllShopOwnedBadges():void {
@@ -2808,27 +2880,27 @@ package {
             }
             refreshShopOwnedMapIfNeeded();
 
-            var seenRows:Dictionary = new Dictionary(false);
+            var seenGen:int = ++_shopSeenGen;
             for (var m:int = 0; m < _scanShopFrames.length; m++) {
                 var frame:DisplayObjectContainer = _scanShopFrames[m] as DisplayObjectContainer;
                 if (frame == null || !frame.visible || frame.stage == null) continue;
                 var isMergeFrame:Boolean = (getQualifiedClassName(frame) == "LPFFrameMergeListAQ");
                 var isSellFrame:Boolean = isMergeFrame ? false : isShopFrameSellMode(frame);
-                scanShopRowsInContainer(frame, isSellFrame, isMergeFrame, seenRows, 0);
+                scanShopRowsInContainer(frame, isSellFrame, isMergeFrame, seenGen, 0);
             }
 
             // Hide badges on rows that were recycled out of view or moved outside shop frames
             for (var j:int = _shopOwnedActiveRows.length - 1; j >= 0; j--) {
                 var aRow:DisplayObjectContainer = _shopOwnedActiveRows[j] as DisplayObjectContainer;
-                if (aRow == null || !aRow.visible || aRow.stage == null || seenRows[aRow] == null) {
-                    var aSt:Object = (aRow != null) ? _shopOwnedRowState[aRow] : null;
+                var aSt:Object = (aRow != null) ? _shopOwnedRowState[aRow] : null;
+                if (aRow == null || !aRow.visible || aRow.stage == null || aSt == null || int(aSt.seenGen) != seenGen) {
                     if (aSt != null) hideShopOwnedBadgeState(aSt);
                     _shopOwnedActiveRows.splice(j, 1);
                 }
             }
         }
 
-        private function scanShopRowsInContainer(container:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean, seenRows:Dictionary, depth:int):void {
+        private function scanShopRowsInContainer(container:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean, seenGen:int, depth:int):void {
             if (container == null || !container.visible || depth > 3) return;
             var n:int = container.numChildren;
             for (var i:int = 0; i < n; i++) {
@@ -2836,12 +2908,11 @@ package {
                 if (c == null || !c.visible || !(c is DisplayObjectContainer)) continue;
                 var doc:DisplayObjectContainer = c as DisplayObjectContainer;
                 if (_shopOwnedRowState[doc] != null || getQualifiedClassName(doc) == "LPFElementInvAQRow") {
-                    seenRows[doc] = true;
-                    syncShopOwnedOnRow(doc, isSellFrame, isMergeFrame);
+                    syncShopOwnedOnRow(doc, isSellFrame, isMergeFrame, seenGen);
                     continue;
                 }
                 if (depth < 3) {
-                    scanShopRowsInContainer(doc, isSellFrame, isMergeFrame, seenRows, depth + 1);
+                    scanShopRowsInContainer(doc, isSellFrame, isMergeFrame, seenGen, depth + 1);
                 }
             }
         }
@@ -2875,9 +2946,10 @@ package {
             return rightLimit;
         }
 
-        private function syncShopOwnedOnRow(row:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean):void {
+        private function syncShopOwnedOnRow(row:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean, seenGen:int):void {
             if (row == null) return;
             var bSt:Object = _shopOwnedRowState[row];
+            if (bSt != null) bSt.seenGen = seenGen;
             var tfName:TextField = null;
             var iconHolder:DisplayObject = null;
 
@@ -2909,7 +2981,8 @@ package {
                     lastRightLimit: -1,
                     lastBadgeText: "",
                     lastActive: false,
-                    lastTfW: tfName.width
+                    lastTfW: tfName.width,
+                    seenGen: seenGen
                 };
                 _shopOwnedRowState[row] = bSt;
             }
@@ -3144,7 +3217,7 @@ package {
         }
 
         private function collectQuestRootsFromContainer(parentDoc:DisplayObjectContainer, depth:int):void {
-            if (parentDoc == null || !parentDoc.visible || depth > 2) return;
+            if (parentDoc == null || !parentDoc.visible || depth > 1) return;
             var n:int = parentDoc.numChildren;
             for (var i:int = 0; i < n; i++) {
                 var ch:DisplayObjectContainer = parentDoc.getChildAt(i) as DisplayObjectContainer;
@@ -3155,8 +3228,8 @@ package {
                     if (_questScanRoots.indexOf(ch) < 0) _questScanRoots.push(ch);
                     continue;
                 }
-                if (depth < 2 && ch.numChildren > 0 && ch.numChildren <= 40) {
-                    collectQuestRootsFromContainer(ch, depth + 1);
+                if (depth == 0 && ch === _hookedPopup && ch.numChildren > 0 && ch.numChildren <= 40) {
+                    collectQuestRootsFromContainer(ch, 1);
                 }
             }
         }
@@ -3165,27 +3238,52 @@ package {
             _questScanRoots.length = 0;
             if (_gameRoot == null) return;
             try {
-                var uiObj:DisplayObjectContainer = _gameRoot.ui as DisplayObjectContainer;
+                var uiObj:DisplayObjectContainer = (_hookedUi != null) ? _hookedUi : (_gameRoot.ui as DisplayObjectContainer);
                 if (uiObj != null) {
+                    _lastUiChildCount = uiObj.numChildren;
                     collectQuestRootsFromContainer(uiObj, 0);
-                }
-                if (_questScanRoots.length == 0 && _gameRoot is DisplayObjectContainer) {
-                    collectQuestRootsFromContainer(_gameRoot as DisplayObjectContainer, 0);
                 }
             } catch (eQ:*) {}
         }
 
         private function syncAllQuestOwnedBadges():void {
-            collectQuestRoots();
+            if (_gameRoot == null) return;
+            var uiObj:DisplayObjectContainer = _hookedUi;
+            if (uiObj == null) {
+                try { uiObj = _gameRoot.ui as DisplayObjectContainer; } catch (eU:*) {}
+            }
+            var uiCount:int = (uiObj != null) ? uiObj.numChildren : 0;
+
+            // Prune detached or hidden cached quest roots in O(1)
+            for (var qr:int = _questScanRoots.length - 1; qr >= 0; qr--) {
+                var cachedQf:DisplayObjectContainer = _questScanRoots[qr] as DisplayObjectContainer;
+                if (cachedQf == null || !cachedQf.visible || cachedQf.stage == null) {
+                    _questScanRoots.splice(qr, 1);
+                    _uiDirty = true;
+                }
+            }
+
+            // O(1) battle fast path: only inspect direct children of ui/mcPopup when UI mutated or safety interval elapsed
+            var needRootScan:Boolean = _uiDirty
+                || (uiCount != _lastUiChildCount)
+                || ((_frameCounter - _lastQuestScanFrame) >= 60);
+            if (needRootScan) {
+                _uiDirty = false;
+                _lastQuestScanFrame = _frameCounter;
+                collectQuestRoots();
+            }
+
             if (_questScanRoots.length == 0) {
-                if (_questOwnedActiveRows.length > 0) cleanupAllQuestOwnedBadges();
+                if (_questOwnedActiveRows.length > 0 || _questReqActiveCores.length > 0) {
+                    cleanupAllQuestOwnedBadges();
+                }
                 return;
             }
             if (_optShopOwnedEnabled) {
                 refreshShopOwnedMapIfNeeded();
             }
 
-            var seenCards:Dictionary = new Dictionary(false);
+            var seenGen:int = ++_questSeenGen;
             for (var r:int = 0; r < _questScanRoots.length; r++) {
                 var qFrame:DisplayObjectContainer = _questScanRoots[r] as DisplayObjectContainer;
                 if (qFrame == null || !qFrame.visible || qFrame.stage == null) continue;
@@ -3195,11 +3293,12 @@ package {
                     if (core == null) continue;
                     var coreDoc:DisplayObjectContainer = core as DisplayObjectContainer;
                     if (coreDoc != null) {
-                        seenCards[coreDoc] = true;
+                        var coreSt:Object = _questReqLayerState[coreDoc];
                         if (_optShopOwnedEnabled) {
-                            syncQuestReqOnCore(qFrame, coreDoc);
-                        } else if (_questReqLayerState[coreDoc] != null) {
-                            clearQuestReqLayer(_questReqLayerState[coreDoc]);
+                            syncQuestReqOnCore(qFrame, coreDoc, seenGen);
+                        } else if (coreSt != null) {
+                            clearQuestReqLayer(coreSt);
+                            coreSt.seenGen = seenGen;
                         }
                     }
                     for (var s:int = 0; s < QUEST_REW_CONTAINERS.length; s++) {
@@ -3210,12 +3309,15 @@ package {
                             var card:DisplayObjectContainer = rewCont.getChildAt(cIdx) as DisplayObjectContainer;
                             if (card == null || !card.visible) continue;
                             if (!("ItemID" in card) || !("bg" in card) || !("strName" in card)) continue;
-                            seenCards[card] = true;
                             styleQuestRewardQty(card);
                             if (_optShopOwnedEnabled) {
-                                syncQuestOwnedOnCard(card, qFrame);
-                            } else if (_questOwnedRowState[card] != null && _questOwnedRowState[card].lastActive) {
-                                hideQuestOwnedBadgeState(_questOwnedRowState[card]);
+                                syncQuestOwnedOnCard(card, qFrame, seenGen);
+                            } else {
+                                var offSt:Object = _questOwnedRowState[card];
+                                if (offSt != null) {
+                                    offSt.seenGen = seenGen;
+                                    if (offSt.lastActive) hideQuestOwnedBadgeState(offSt);
+                                }
                             }
                         }
                     }
@@ -3224,8 +3326,8 @@ package {
 
             for (var j:int = _questOwnedActiveRows.length - 1; j >= 0; j--) {
                 var aCard:DisplayObjectContainer = _questOwnedActiveRows[j] as DisplayObjectContainer;
-                if (aCard == null || !aCard.visible || aCard.stage == null || seenCards[aCard] == null) {
-                    var aSt:Object = (aCard != null) ? _questOwnedRowState[aCard] : null;
+                var aSt:Object = (aCard != null) ? _questOwnedRowState[aCard] : null;
+                if (aCard == null || !aCard.visible || aCard.stage == null || aSt == null || int(aSt.seenGen) != seenGen) {
                     if (aSt != null) hideQuestOwnedBadgeState(aSt);
                     _questOwnedActiveRows.splice(j, 1);
                 }
@@ -3233,8 +3335,8 @@ package {
 
             for (var jc:int = _questReqActiveCores.length - 1; jc >= 0; jc--) {
                 var aCore:DisplayObjectContainer = _questReqActiveCores[jc] as DisplayObjectContainer;
-                if (aCore == null || !aCore.visible || aCore.stage == null || seenCards[aCore] == null) {
-                    var rSt:Object = (aCore != null) ? _questReqLayerState[aCore] : null;
+                var rSt:Object = (aCore != null) ? _questReqLayerState[aCore] : null;
+                if (aCore == null || !aCore.visible || aCore.stage == null || rSt == null || int(rSt.seenGen) != seenGen) {
                     if (rSt != null) clearQuestReqLayer(rSt);
                     _questReqActiveCores.splice(jc, 1);
                 }
@@ -3334,7 +3436,7 @@ package {
             return false;
         }
 
-        private function syncQuestReqOnCore(qFrame:DisplayObjectContainer, coreDoc:DisplayObjectContainer):void {
+        private function syncQuestReqOnCore(qFrame:DisplayObjectContainer, coreDoc:DisplayObjectContainer, seenGen:int):void {
             if (qFrame == null || coreDoc == null) return;
             var qData:Object = null;
             var strReq:TextField = null;
@@ -3344,6 +3446,7 @@ package {
             } catch (eRd:*) {}
 
             var rSt:Object = _questReqLayerState[coreDoc];
+            if (rSt != null) rSt.seenGen = seenGen;
             var turnin:Array = (qData != null && ("turnin" in qData) && qData["turnin"] is Array) ? (qData["turnin"] as Array) : null;
             if (turnin == null || turnin.length == 0 || strReq == null || !strReq.visible || strReq.text == null || strReq.text.length == 0) {
                 if (rSt != null) clearQuestReqLayer(rSt);
@@ -3361,7 +3464,7 @@ package {
             }
 
             if (rSt == null) {
-                rSt = { layer: null, lastSig: "" };
+                rSt = { layer: null, lastSig: "", seenGen: seenGen };
                 _questReqLayerState[coreDoc] = rSt;
             }
             var layer:Sprite = rSt.layer as Sprite;
@@ -3553,7 +3656,7 @@ package {
             return clipRight;
         }
 
-        private function syncQuestOwnedOnCard(card:DisplayObjectContainer, rootDoc:DisplayObjectContainer):void {
+        private function syncQuestOwnedOnCard(card:DisplayObjectContainer, rootDoc:DisplayObjectContainer, seenGen:int):void {
             if (card == null) return;
             var qSt:Object = _questOwnedRowState[card];
             if (qSt == null) {
@@ -3566,9 +3669,12 @@ package {
                     lastBadgeText: "",
                     lastActive: false,
                     pillW: 0,
-                    pillH: 16
+                    pillH: 16,
+                    seenGen: seenGen
                 };
                 _questOwnedRowState[card] = qSt;
+            } else {
+                qSt.seenGen = seenGen;
             }
 
             var itemId:int = 0;
@@ -9599,17 +9705,26 @@ package {
 
         private function checkOptionsPreRender():void {
             if (_gameRoot == null) return;
-            var mcORoot:DisplayObjectContainer = null;
-            var mcOUi:DisplayObjectContainer = null;
+            var mcORoot:DisplayObjectContainer = _cachedMcORoot;
+            var mcOUi:DisplayObjectContainer = _cachedMcOUi;
             var popupDoc:DisplayObjectContainer = _hookedPopup;
-            try {
-                if ("mcO" in _gameRoot) mcORoot = _gameRoot["mcO"] as DisplayObjectContainer;
-                if ("ui" in _gameRoot && _gameRoot["ui"] != null) {
-                    var uiObj:Object = _gameRoot["ui"];
-                    if ("mcO" in uiObj) mcOUi = uiObj["mcO"] as DisplayObjectContainer;
-                    if (popupDoc == null && "mcPopup" in uiObj) popupDoc = uiObj["mcPopup"] as DisplayObjectContainer;
-                }
-            } catch (e0:*) {}
+            var refreshRefs:Boolean = _optDirty || _uiDirty || _popupDirty || (_optFrameList.length > 0)
+                || (popupDoc == null) || ((_frameCounter - _lastOptRefFrame) >= 30);
+            if (refreshRefs) {
+                _lastOptRefFrame = _frameCounter;
+                mcORoot = null;
+                mcOUi = null;
+                try {
+                    if ("mcO" in _gameRoot) mcORoot = _gameRoot["mcO"] as DisplayObjectContainer;
+                    var uiObj:Object = (_hookedUi != null) ? _hookedUi : (("ui" in _gameRoot) ? _gameRoot["ui"] : null);
+                    if (uiObj != null) {
+                        if ("mcO" in uiObj) mcOUi = uiObj["mcO"] as DisplayObjectContainer;
+                        if (popupDoc == null && "mcPopup" in uiObj) popupDoc = uiObj["mcPopup"] as DisplayObjectContainer;
+                    }
+                } catch (e0:*) {}
+                _cachedMcORoot = mcORoot;
+                _cachedMcOUi = mcOUi;
+            }
 
             var hasRootMcO:Boolean = (mcORoot != null && mcORoot.visible && mcORoot.stage != null);
             var hasUiMcO:Boolean = (mcOUi != null && mcOUi.visible && mcOUi.stage != null);
@@ -10899,7 +11014,7 @@ package {
             var myAv:Object = null;
             try { myAv = world.myAvatar; } catch (e0:*) {}
 
-            var seenHosts:Dictionary = new Dictionary(true);
+            var seenGen:int = ++_voiceBadgeSeenGen;
 
             // Helper pass over world.avatars + myAvatar
             var avatarsObj:Object = null;
@@ -10910,11 +11025,11 @@ package {
                     var av:Object = avatarsObj[key];
                     if (av == null) continue;
                     var isMe:Boolean = (av == myAv) || Boolean(av.isMyAvatar);
-                    syncAvatarVoiceBadge(av, isMe, seenHosts);
+                    syncAvatarVoiceBadge(av, isMe, seenGen);
                 }
             }
             if (myAv != null) {
-                syncAvatarVoiceBadge(myAv, true, seenHosts);
+                syncAvatarVoiceBadge(myAv, true, seenGen);
             }
 
             // Prune badges whose avatar left the cell or disconnected from voice
@@ -10922,15 +11037,17 @@ package {
                 var entry:Object = _voiceBadgeList[bi];
                 var host:DisplayObjectContainer = entry.host as DisplayObjectContainer;
                 var badge:Sprite = entry.badge as Sprite;
-                if (host == null || host.stage == null || !seenHosts[host]) {
+                if (host == null || host.stage == null || int(entry.seenGen) != seenGen) {
                     try { if (badge != null && badge.parent != null) badge.parent.removeChild(badge); } catch (e2:*) {}
                     if (host != null) delete _voiceBadges[host];
+                    entry.host = null;
+                    entry.badge = null;
                     _voiceBadgeList.splice(bi, 1);
                 }
             }
         }
 
-        private function syncAvatarVoiceBadge(av:Object, isMe:Boolean, seenHosts:Dictionary):void {
+        private function syncAvatarVoiceBadge(av:Object, isMe:Boolean, seenGen:int):void {
             var pMC:DisplayObjectContainer = null;
             try { pMC = av.pMC as DisplayObjectContainer; } catch (e0:*) {}
             if (pMC == null || pMC.stage == null || !pMC.visible) return;
@@ -10970,7 +11087,6 @@ package {
 
             // Always attach directly to pMC at top z-index (NOT pname, which sits at feet/can be hidden)
             var host:DisplayObjectContainer = pMC;
-            seenHosts[host] = true;
 
             var entry:Object = _voiceBadges[host];
             var badge:Sprite;
@@ -10980,10 +11096,11 @@ package {
                 badge.mouseEnabled = false;
                 badge.mouseChildren = false;
                 host.addChild(badge);
-                entry = { host: host, badge: badge, lastMode: "", lastPhase: -1 };
+                entry = { host: host, badge: badge, lastMode: "", lastPhase: -1, seenGen: seenGen };
                 _voiceBadges[host] = entry;
                 _voiceBadgeList.push(entry);
             } else {
+                entry.seenGen = seenGen;
                 badge = entry.badge as Sprite;
                 if (badge.parent != host) host.addChild(badge);
             }
@@ -11275,6 +11392,11 @@ package {
                     try { if (nativeHp != null) nativeHp.alpha = 1.0; } catch (eA:*) {}
                     try { if (box != null && box.parent != null) box.parent.removeChild(box); } catch (eR:*) {}
                     if (host != null) delete _hpOverlays[host];
+                    entry.host = null;
+                    entry.nativeHp = null;
+                    entry.mcChar = null;
+                    entry.box = null;
+                    entry.barShape = null;
                     _hpOverlayList.splice(hi, 1);
                 }
             }
@@ -11291,17 +11413,19 @@ package {
             var pName:String = pMC.name;
             if (pName == "grimOutfitPreviewMC" || pName == "__grimLoginAvatar") return;
 
-            var nativeHp:DisplayObject = null;
-            try {
-                if ("hpBar" in pMC) nativeHp = pMC["hpBar"] as DisplayObject;
-            } catch (eN:*) {}
+            var host:DisplayObjectContainer = pMC;
+            var entry:Object = _hpOverlays[host];
+            var nativeHp:DisplayObject = (entry != null) ? (entry.nativeHp as DisplayObject) : null;
+            if (nativeHp == null || nativeHp.parent != host) {
+                nativeHp = null;
+                try {
+                    if ("hpBar" in host) nativeHp = host["hpBar"] as DisplayObject;
+                } catch (eN:*) {}
+            }
             if (nativeHp == null || !nativeHp.visible) return;
 
             // Keep nativeHp.visible under AQW control so [V] toggle still flips it, while hiding thin stock graphic
             if (nativeHp.alpha != 0) nativeHp.alpha = 0;
-
-            var host:DisplayObjectContainer = pMC;
-            var entry:Object = _hpOverlays[host];
             var box:Sprite;
             var barShape:Shape;
             if (entry == null) {
@@ -11317,6 +11441,8 @@ package {
                 entry = {
                     host: host,
                     nativeHp: nativeHp,
+                    mcChar: null,
+                    mcCharCheckFrame: -999,
                     box: box,
                     barShape: barShape,
                     seenGen: gen,
@@ -11345,8 +11471,13 @@ package {
             var charScale:Number = 1.0;
             var charX:Number = 0;
             var charY:Number = 0;
-            var mcCharObj:DisplayObject = null;
-            if ("mcChar" in host) mcCharObj = host["mcChar"] as DisplayObject;
+            var mcCharObj:DisplayObject = entry.mcChar as DisplayObject;
+            if (mcCharObj == null || mcCharObj.parent != host || (_frameCounter - int(entry.mcCharCheckFrame)) >= 32) {
+                entry.mcCharCheckFrame = _frameCounter;
+                mcCharObj = null;
+                if ("mcChar" in host) mcCharObj = host["mcChar"] as DisplayObject;
+                entry.mcChar = mcCharObj;
+            }
             if (mcCharObj != null) {
                 var mcSy:Number = Math.abs(mcCharObj.scaleY);
                 if (mcSy >= 0.25 && mcSy <= 3.0) charScale = mcSy;

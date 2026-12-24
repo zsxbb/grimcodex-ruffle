@@ -82,6 +82,27 @@ Jika hanya menambah/mengubah skrip `.gbot` di `grim/CodexBank/`:
    git push origin main
    ```
 
+### D. Update `CodexInterfaceDriver.as` (UI In-Game AS3)
+Setiap kali mengedit `grim/Grimoire/Tools/CodexInterface/CodexInterfaceDriver.as`, compile secara lokal memakai **Apache Flex SDK 4.16.1 (`mxmlc.bat`)** + `playerglobal.swc` 32.0 (GitHub Actions tidak menjalankan compiler AS3 — CI langsung memakai Base64 yang tertanam di `CodexInterfacePayload.cs`):
+
+```powershell
+$env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\temurin-21"
+$flex = (Resolve-Path "AdobeAIRSDK\apache-flex-sdk-4.16.1-bin").Path
+$pg   = (Resolve-Path "AdobeAIRSDK\frameworks\libs\player\32.0\playerglobal.swc").Path
+$src  = (Resolve-Path "grim\Grimoire\Tools\CodexInterface\CodexInterfaceDriver.as").Path
+$out  = "$env:TEMP\grim_codex_interface_driver.swf"
+
+& "$flex\bin\mxmlc.bat" "-load-config=" "-source-path=$(Split-Path $src)" `
+  "-external-library-path=$pg" "-library-path=" `
+  "-target-player=32.0" "-swf-version=15" "-optimize=true" "-debug=false" `
+  "-static-link-runtime-shared-libraries=true" "-output=$out" "$src"
+```
+
+Setelah compile sukses (`CWS v15`), tanam byte `.swf` sebagai Base64 (128 karakter per baris) ke `DriverSwfBase64` di `grim/Grimoire/Tools/CodexInterface/CodexInterfacePayload.cs`, perbarui komentar ukuran byte-nya, lalu build aplikasi C# seperti skenario **A**.
+
+> [!NOTE]
+> Gunakan **Apache Flex SDK (`mxmlc.bat`)** dibanding compiler eksperimental FFDec: bytecode jauh lebih rapi dan kecil (~`106 KB` vs ~`136 KB`) serta pengecekan error/tipe data jauh lebih ketat. FFDec tetap dipakai hanya untuk decompile/inspeksi SWF.
+
 ---
 
 ## 3. Prosedur Rilis Versi Baru (`vX.Y.Z`)
@@ -187,6 +208,7 @@ Hasil paket siap upload akan berada di folder `release-artifacts\` (diabaikan ol
 1. **Visual Studio 2022 / Build Tools** dengan workload *.NET desktop development* + NuGet (`nuget restore "grim\Project Grimlite.sln"`).
 2. **Rust (`rustup`)** sesuai versi pada `engine/RUST_VERSION` (`rustup toolchain install <versi>`).
 3. **JDK 21** (Eclipse Temurin 21 di `PATH` / `JAVA_HOME`, atau portable di `%LOCALAPPDATA%\Programs\temurin-21`) untuk kompilasi `playerglobal` pada engine Rust.
+4. **Opsional (hanya jika mengedit `CodexInterfaceDriver.as`):** **Apache Flex SDK 4.16.1** (`bin\mxmlc.bat`) + `playerglobal.swc` 32.0 ditaruh di folder lokal `AdobeAIRSDK\` (sudah diabaikan oleh `.gitignore`, tidak dipakai di GitHub Actions).
 
 ---
 
