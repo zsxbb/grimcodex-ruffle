@@ -274,11 +274,11 @@
           propsHtml = `
             <p class="cmd-props">
               ${c.props
-                .map(
-                  (p) =>
-                    `<span class="cmd-prop"><strong>${esc(p.name)}</strong>: ${esc(p.type)}${p.default !== null && p.default !== undefined && p.default !== "" ? ` = ${esc(p.default)}` : ""}</span>`
-                )
-                .join("")}
+              .map(
+                (p) =>
+                  `<span class="cmd-prop"><strong>${esc(p.name)}</strong>: ${esc(p.type)}${p.default !== null && p.default !== undefined && p.default !== "" ? ` = ${esc(p.default)}` : ""}</span>`
+              )
+              .join("")}
             </p>`;
         }
 
@@ -462,9 +462,9 @@
     const dropzone = document.getElementById("verif-dropzone");
     const fileNameEl = document.getElementById("verif-filename");
     const clearBtn = document.getElementById("clear-verif");
+    const dlGbotBtn = document.getElementById("download-gbot");
     const valBtn = document.getElementById("run-validate");
     const valInput = document.getElementById("validator-input");
-    const valSampleBtn = document.getElementById("load-sample");
     const valOut = document.getElementById("validator-result");
     const previewList = document.getElementById("preview-list");
     const previewMeta = document.getElementById("preview-meta");
@@ -962,9 +962,11 @@
       try {
         lastParsedObj = JSON.parse(raw);
         renderPreview(lastParsedObj);
+        if (dlGbotBtn) dlGbotBtn.disabled = !res.ok;
       } catch {
         lastParsedObj = null;
         setSimButtons(false);
+        if (dlGbotBtn) dlGbotBtn.disabled = true;
         if (previewMeta) previewMeta.textContent = "Invalid JSON";
         if (previewList) previewList.innerHTML = `<p class="preview-empty" style="color:#f2687e;">Fix the JSON syntax error to preview commands.</p>`;
       }
@@ -1041,6 +1043,7 @@
             lastParsedObj = null;
             resetSim();
             setSimButtons(false);
+            if (dlGbotBtn) dlGbotBtn.disabled = true;
             if (previewMeta) previewMeta.textContent = "0 commands";
             if (previewList) previewList.innerHTML = `<p class="preview-empty">Upload or paste a <code>.gbot</code> file to see its commands rendered here.</p>`;
             if (valOut) {
@@ -1079,14 +1082,30 @@
       });
     }
 
-    if (valSampleBtn && valInput) {
-      valSampleBtn.addEventListener("click", () => {
-        const ex = document.getElementById("example-minimal");
-        if (ex) {
-          valInput.value = (ex.content ? ex.content.textContent : ex.textContent).trim();
-          if (fileNameEl) fileNameEl.hidden = true;
-          runValidation();
+    if (dlGbotBtn && valInput) {
+      dlGbotBtn.addEventListener("click", () => {
+        const raw = valInput.value.trim();
+        if (!raw) return;
+        let out = raw;
+        try {
+          out = JSON.stringify(JSON.parse(raw), null, 2);
+        } catch {
+          return;
         }
+        const uploadedName = fileNameEl && !fileNameEl.hidden ? fileNameEl.textContent.trim() : "";
+        const fname = uploadedName && uploadedName.toLowerCase().endsWith(".gbot")
+          ? uploadedName
+          : "bot.gbot";
+        const blob = new Blob([out], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast(`Downloaded ${fname}`);
       });
     }
 
@@ -1096,6 +1115,7 @@
         lastParsedObj = null;
         resetSim();
         setSimButtons(false);
+        if (dlGbotBtn) dlGbotBtn.disabled = true;
         if (fileInput) fileInput.value = "";
         if (fileNameEl) fileNameEl.hidden = true;
         if (previewFilter) previewFilter.value = "";
