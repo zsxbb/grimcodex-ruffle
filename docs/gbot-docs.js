@@ -439,17 +439,12 @@
       });
     });
 
-    const handleCopyFullSpec = async () => {
-      if (!SPEC_MD) {
-        try {
-          const res = await fetch("../gbot-spec.md");
-          SPEC_MD = await res.text();
-        } catch {
-          toast("Failed to load gbot-spec.md");
-          return;
-        }
-      }
-      copyText(SPEC_MD, "Copied full AI spec (.md)!");
+    const SPEC_RAW_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/docs/gbot-spec.md";
+    const handleCopyFullSpec = () => {
+      copyText(
+        `Read this .gbot specification and follow every rule strictly: ${SPEC_RAW_URL}`,
+        "Copied GitHub AI spec link!"
+      );
     };
 
     const copyHeroBtn = document.getElementById("copy-full-spec-hero");
