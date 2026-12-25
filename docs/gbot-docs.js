@@ -375,7 +375,7 @@
           return;
         }
         if (knownTypes.size > 0 && !knownTypes.has(t)) {
-          warnings.push(`Commands[${i}] uses unknown "$type": "${cmd["$type"]}".`);
+          errors.push(`Commands[${i}] uses unknown "$type": "${cmd["$type"]}" (GrimCodex cannot deserialize this type).`);
         }
         if (t === "Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire" && cmd.Name) {
           labels.add(cmd.Name);
@@ -383,11 +383,16 @@
         if (t === "Grimoire.Botting.Commands.Misc.CmdGotoLabel, Grimoire" && cmd.Label) {
           gotos.push({ idx: i, label: cmd.Label });
         }
-        if (cmd.Quest && "Id" in cmd.Quest && !("QuestID" in cmd.Quest)) {
-          errors.push(`Commands[${i}].Quest uses "Id" — Grimoire expects "QuestID" (integer)!`);
+        if (t === "Grimoire.Botting.Commands.Quest.CmdAcceptQuest, Grimoire" || t === "Grimoire.Botting.Commands.Quest.CmdCompleteQuest, Grimoire") {
+          const cmdName = t.split(",")[0].split(".").pop();
+          if (!cmd.Quest || typeof cmd.Quest !== "object") {
+            errors.push(`Commands[${i}] (${cmdName}) has null Quest — throws NullReferenceException in ToString() and Execute(). Use nested "Quest": { "$type": "Grimoire.Game.Data.Quest, Grimoire", "QuestID": <int> }.`);
+          } else if (!("QuestID" in cmd.Quest)) {
+            errors.push(`Commands[${i}].Quest has no "QuestID" — Quest.cs binds [JsonProperty("QuestID")], so Id defaults to 0${"Id" in cmd.Quest ? ' ("Id" is ignored)' : ""}.`);
+          }
         }
-        if ("ItemType" in cmd && typeof cmd.ItemType !== "number") {
-          errors.push(`Commands[${i}].ItemType should be an integer (0 = Items, 1 = TempItems), got ${JSON.stringify(cmd.ItemType)}.`);
+        if ("ItemType" in cmd && typeof cmd.ItemType !== "number" && cmd.ItemType !== "Items" && cmd.ItemType !== "TempItems") {
+          errors.push(`Commands[${i}].ItemType must be 0 ("Items") or 1 ("TempItems"), got ${JSON.stringify(cmd.ItemType)}.`);
         }
       });
 

@@ -1,4 +1,4 @@
-﻿# .gbot Action Commands: Combat, Map, Quest
+# .gbot Action Commands: Combat, Map, Quest
 
 Part of GrimCodex .gbot Specification. Always emit exact `$type` strings below.
 
@@ -62,13 +62,15 @@ Part of GrimCodex .gbot Specification. Always emit exact `$type` strings below.
 ## Quest (4)
 
 - **`CmdAcceptQuest`** | `$type`: `Grimoire.Botting.Commands.Quest.CmdAcceptQuest, Grimoire`
-  - Accepts Quest (Quest.QuestID). ghostAccept=true sends acceptQuest XT packet directly.
+  - Accepts Quest via nested `Quest` object (NOT flat `QuestId`!). `ghostAccept=true` sends acceptQuest XT packet directly.
+  - Shape: `{"$type":"Grimoire.Botting.Commands.Quest.CmdAcceptQuest, Grimoire","Quest":{"$type":"Grimoire.Game.Data.Quest, Grimoire","QuestID":4849}}`
   - Props: `Quest`(`Game.Data.Quest`), `ghostAccept`(`bool`=false)
 - **`CmdAddQuestList`** | `$type`: `Grimoire.Botting.Commands.Quest.CmdAddQuestList, Grimoire`
   - Adds quest Id (optional ItemId select reward, SafeRelogin) to active auto-quest list.
   - Props: `Id`(`int`), `ItemId`(`string`), `SafeRelogin`(`bool`)
 - **`CmdCompleteQuest`** | `$type`: `Grimoire.Botting.Commands.Quest.CmdCompleteQuest, Grimoire`
-  - Turns in Quest (CompleteTry times). ReAccept=true re-accepts after turn-in; InBlank=true jumps to blank cell first.
+  - Turns in Quest via nested `Quest` object (NOT flat `QuestId`!). `CompleteTry` times; `ReAccept=true` re-accepts; `InBlank=true` jumps to blank cell first.
+  - Shape: `{"$type":"Grimoire.Botting.Commands.Quest.CmdCompleteQuest, Grimoire","Quest":{"$type":"Grimoire.Game.Data.Quest, Grimoire","QuestID":4849},"CompleteTry":1}`
   - Props: `Quest`(`Game.Data.Quest`), `CompleteTry`(`int`=1), `ReAccept`(`bool`=false), `InBlank`(`bool`=false)
 - **`CmdRemoveQuestList`** | `$type`: `Grimoire.Botting.Commands.Quest.CmdRemoveQuestList, Grimoire`
   - Removes quest Id from active auto-quest list.
