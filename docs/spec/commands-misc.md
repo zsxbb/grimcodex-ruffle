@@ -1,0 +1,104 @@
+﻿# .gbot Action Commands: Misc
+
+Part of GrimCodex .gbot Specification. Always emit exact `$type` strings below.
+
+## Misc (32)
+
+- **`CmdBackgroundPacket`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBackgroundPacket, Grimoire`
+  - Starts/stops a repeating background packet task. ActionW: 0=ADD, 1=STOP.
+  - Props: `ActionW`(`Action`), `Label`(`string`), `Packet`(`string`), `Delay`(`int`=500)
+- **`CmdBankList`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBankList, Grimoire`
+  - Loads/refreshes bank item list from server.
+  - Props: *(none)*
+- **`CmdBeep`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBeep, Grimoire`
+  - Plays system beep Times times.
+  - Props: `Times`(`int`=10)
+- **`CmdBlank`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBlank, Grimoire`
+  - Empty visual spacer command (no-op).
+  - Props: *(none)*
+- **`CmdBlank2`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBlank2, Grimoire`
+  - Text comment / divider line in command list (no-op).
+  - Props: `Text`(`string`)
+- **`CmdBlank3`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBlank3, Grimoire`
+  - Styled comment/divider OR disabled command wrapper (stores serialized command JSON in DisabledCommandJson; IsDisabledCommand is read-only computed).
+  - Props: `Text`(`string`), `Alpha`(`int`), `R`(`int`), `G`(`int`), `B`(`int`), `AlignLeft`(`bool`), `DisabledCommandJson`(`string`), `IsDisabledCommand`(`bool (read-only)`)
+- **`CmdBotDelay`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdBotDelay, Grimoire`
+  - Changes Configuration.BotDelay at runtime (ms).
+  - Props: `Delay`(`int`)
+- **`CmdChange`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdChange, Grimoire`
+  - Changes displayed player name (Guild=false) or guild name (Guild=true) client-side.
+  - Props: `Guild`(`bool`), `Text`(`string`)
+- **`CmdClearTemp`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdClearTemp, Grimoire`
+  - Clears temporary runtime variables (Tempvalues / Tempvariable).
+  - Props: *(none)*
+- **`CmdClientMessage`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdClientMessage, Grimoire`
+  - Prints custom chat message in client UI.
+  - Props: `Messages`(`string`), `IsWarning`(`bool`=false), `MsgType`(`string`="server"), `SenderName`(`string`="SERVER"), `HexColor`(`string`)
+- **`CmdDelay`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdDelay, Grimoire`
+  - Waits Delay milliseconds before executing next command.
+  - Props: `Delay`(`int`)
+- **`CmdGotoLabel`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdGotoLabel, Grimoire`
+  - Jumps execution index to the matching CmdLabel with Name == Label.
+  - Props: `Label`(`string`)
+- **`CmdGotoPlayer`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdGotoPlayer, Grimoire`
+  - Executes /goto PlayerName.
+  - Props: `PlayerName`(`string`)
+- **`CmdIndex`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdIndex, Grimoire`
+  - Modifies bot command index directly. Type: 0=Up, 1=Down, 2=Goto.
+  - Props: `Type`(`IndexCommand`), `Index`(`int`), `IndexString`(`string`="")
+- **`CmdInt`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdInt, Grimoire`
+  - Modifies integer variable in Tempvalues. type: 0=Set, 1=Upper (+Value), 2=Lower (-Value).
+  - Props: `type`(`Types`), `Int`(`string`), `Value`(`int`)
+- **`CmdInt2`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdInt2, Grimoire`
+  - Sets string/expression variable in Tempvariable (supports [var] interpolation and math).
+  - Props: `IntKey`(`string`), `Value`(`string`)
+- **`CmdLabel`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire`
+  - Jump target marker used by CmdGotoLabel.
+  - Props: `Name`(`string`)
+- **`CmdLoadBot`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdLoadBot, Grimoire`
+  - Loads and starts another .gbot file (BotFileName / BotFilePath). Can pass drop list & skill preset.
+  - Props: `BotFileName`(`string`), `BotFilePath`(`string`), `PassDropList`(`bool`=true), `PassSkillPreset`(`bool`=false)
+- **`CmdLog`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdLog, Grimoire`
+  - Writes Text to bot log (Debug / ModMessage options).
+  - Props: `Text`(`string`), `Debug`(`bool`=false), `ModMessage`(`bool`=false)
+- **`CmdLogout`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdLogout, Grimoire`
+  - Logs out current character.
+  - Props: *(none)*
+- **`CmdPacket`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdPacket, Grimoire`
+  - Sends raw XT/server (or client) Packet SpamTimes times with Delay ms.
+  - Props: `Packet`(`string`), `SpamTimes`(`int`=1), `Delay`(`int`=1000), `ForClient`(`bool`=false), `Client`(`bool`=false)
+- **`CmdPacketDelay`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdPacketDelay, Grimoire`
+  - Sends raw Packet after Delay ms (Client=true sends to client instead of server).
+  - Props: `Packet`(`string`), `Client`(`bool`=false), `Delay`(`int`)
+- **`CmdPacketSpammer`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdPacketSpammer, Grimoire`
+  - Controls built-in PacketSpammer (0=Add, 1=Remove, 2=Start, 3=Stop, 4=Clear, 5=Restart, 6=SetDelay).
+  - Props: `Packet`(`string`), `Spammer`(`PacketSpammer`), `type`(`CommandType`), `Delay`(`int`)
+- **`CmdPing`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdPing, Grimoire`
+  - Plays Count beeps and optionally shows a MessageBox (PopMsg=true).
+  - Props: `PopMsg`(`bool`=false), `Count`(`int`=10)
+- **`CmdProvoke`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdProvoke, Grimoire`
+  - Sets Configuration.ProvokeMonsters = Set.
+  - Props: `Set`(`bool`)
+- **`CmdRestart`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdRestart, Grimoire`
+  - Restarts the bot from index 0.
+  - Props: *(none)*
+- **`CmdReturn`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdReturn, Grimoire`
+  - Returns to previously stored return index/position.
+  - Props: *(none)*
+- **`CmdSetFPS`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdSetFPS, Grimoire`
+  - Sets Flash/Ruffle target FPS.
+  - Props: `FPS`(`int`)
+- **`CmdSpecialHandler`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdSpecialHandler, Grimoire`
+  - Starts/stops/switches built-in boss handler (0=Start, 1=Stop, 2=Switch). Zones: 'Auto Zone - Ultradage', 'Auto Zone - Dark Carnax', 'Auto Zone - Astral Empyrean' (and P1/P2), 'Auto Zone - Queen Iona', 'Auto Zone - Colossal Vordred'.
+  - Props: `Zone`(`string`), `Mode`(`SpecialMode`)
+- **`CmdStop`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdStop, Grimoire`
+  - Stops bot execution. KeepLagkiller=true preserves lag killer state.
+  - Props: `KeepLagkiller`(`bool`=false)
+- **`CmdTauntcycle`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdTauntcycle, Grimoire`
+  - Starts/stops automated Loop Taunt cycle (type: 0=Start, 1=Stop). order <= 0 picks turn dynamically from World.PlayersInMap; >= 1 is fixed 1-based slot.
+  - Props: `type`(`option`), `cycle`(`int`=2), `target`(`string`="*"), `second`(`int`=14), `order`(`int`=-1)
+- **`CmdToggleProvoke`** | `$type`: `Grimoire.Botting.Commands.Misc.CmdToggleProvoke, Grimoire`
+  - Sets provoke mode: Type 0=Off, 1=On, any other integer=Toggle.
+  - Props: `Type`(`int`)
+
+
