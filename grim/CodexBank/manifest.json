@@ -1,5 +1,5 @@
 {
-  "app_version": "1.5.2",
+  "app_version": "1.5.3",
   "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
@@ -500,5 +500,5 @@
     }
   ],
   "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip",
-  "engine_dll_sha256": "5FD7D341C6CDA90109F15E4DFEC3A17A14C7752A0F4C9E90FFE2149381458C67"
+  "engine_dll_sha256": "D355A8C13534EE55A615511AC23A8EC3B1E71535DAD99C737925B69471E0D257"
 }
