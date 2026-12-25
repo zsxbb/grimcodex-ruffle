@@ -1335,8 +1335,12 @@ namespace Grimoire.UI
                 }
                 else
                 {
-                    boxFill = _isHovered ? Blend(UISkinManager.NormalColor, UISkinManager.HoverColor, 0.45f) : UISkinManager.NormalColor;
-                    boxBorder = _isHovered ? GetSoftBorderColor(0.95f) : GetSoftBorderColor(0.72f);
+                    boxFill = _isHovered
+                        ? Blend(UISkinManager.NormalColor, UISkinManager.TextColor, 0.22f)
+                        : Blend(UISkinManager.NormalColor, UISkinManager.TextColor, 0.12f);
+                    boxBorder = _isHovered
+                        ? accent
+                        : Blend(GetSoftBorderColor(1f), UISkinManager.TextColor, 0.45f);
                 }
 
                 using (GraphicsPath path = CreateRoundedRectPath(boxRect, 3.8f * dpi))

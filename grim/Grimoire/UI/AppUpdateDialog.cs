@@ -116,35 +116,13 @@ namespace Grimoire.UI
 
                 using (HttpClient client = CreateDownloadHttpClient())
                 {
-                    progressBar.Value = 0;
-                    await DownloadFileWithProgressAsync(client, downloadUrl, engineZipTemp, "Downloading engine", cancellationToken);
-                }
-
-                lblStatus.Text = "Extracting Ruffle engine...";
-                await Task.Run(() =>
-                {
-                    using (FileStream zipStream = new FileStream(engineZipTemp, FileMode.Open, FileAccess.Read, FileShare.Read, DownloadBufferSize))
-                    using (ZipArchive archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
-                    {
-                        ZipArchiveEntry entry = archive.Entries.FirstOrDefault(e =>
-                            e.Name.Equals("grimcodex_engine.dll", StringComparison.OrdinalIgnoreCase));
-                        if (entry == null)
-                            throw new InvalidDataException("grimcodex_engine.dll not found inside engine archive.");
-
-                        using (Stream entryStream = entry.Open())
-                        using (FileStream outStream = new FileStream(engineTemp, FileMode.Create, FileAccess.Write, FileShare.None, DownloadBufferSize))
-                        {
-                            entryStream.CopyTo(outStream, DownloadBufferSize);
-                        }
-                    }
-                }, cancellationToken);
-
-                TryDeleteFile(engineZipTemp);
-
-                if (!string.IsNullOrWhiteSpace(expectedSha) &&
-                    !CodexBankManager.Instance.VerifyHash(engineTemp, expectedSha))
-                {
-                    throw new InvalidDataException("Engine SHA-256 verification failed.");
+                    await DownloadExtractAndVerifyEngineAsync(
+                        client,
+                        downloadUrl,
+                        expectedSha,
+                        engineZipTemp,
+                        engineTemp,
+                        cancellationToken);
                 }
 
                 if (File.Exists(finalEnginePath))
@@ -368,41 +346,147 @@ namespace Grimoire.UI
             }
         }
 
-        private async Task DownloadFileWithProgressAsync(HttpClient client, string url, string destinationPath, string label, CancellationToken cancellationToken)
+        private async Task DownloadFileWithProgressAsync(
+            HttpClient client,
+            string url,
+            string destinationPath,
+            string label,
+            CancellationToken cancellationToken,
+            bool allowParallel = true)
         {
-            if (await TryDownloadParallelRangeAsync(client, url, destinationPath, label, cancellationToken).ConfigureAwait(false))
+            if (allowParallel &&
+                await TryDownloadParallelRangeAsync(client, url, destinationPath, label, cancellationToken).ConfigureAwait(false))
                 return;
 
-            using (HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
             {
-                response.EnsureSuccessStatusCode();
-
-                long? totalBytes = response.Content.Headers.ContentLength;
-                Stopwatch sw = Stopwatch.StartNew();
-                long lastUiMs = 0;
-
-                using (Stream contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                using (FileStream fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, DownloadBufferSize, true))
+                req.Headers.CacheControl = new CacheControlHeaderValue
                 {
-                    byte[] buffer = new byte[DownloadBufferSize];
-                    long totalRead = 0;
-                    int bytesRead;
+                    NoCache = true,
+                    NoStore = true
+                };
+                using (HttpResponseMessage response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                {
+                    response.EnsureSuccessStatusCode();
 
-                    while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
+                    long? totalBytes = response.Content.Headers.ContentLength;
+                    Stopwatch sw = Stopwatch.StartNew();
+                    long lastUiMs = 0;
+
+                    using (Stream contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (FileStream fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, DownloadBufferSize, true))
                     {
-                        await fileStream.WriteAsync(buffer, 0, bytesRead, cancellationToken).ConfigureAwait(false);
-                        totalRead += bytesRead;
+                        byte[] buffer = new byte[DownloadBufferSize];
+                        long totalRead = 0;
+                        int bytesRead;
 
-                        long nowMs = sw.ElapsedMilliseconds;
-                        if (nowMs - lastUiMs >= UiProgressIntervalMs)
+                        while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
                         {
-                            lastUiMs = nowMs;
-                            PostProgressUi(label, totalRead, totalBytes, sw.Elapsed.TotalSeconds);
-                        }
-                    }
+                            await fileStream.WriteAsync(buffer, 0, bytesRead, cancellationToken).ConfigureAwait(false);
+                            totalRead += bytesRead;
 
-                    PostProgressUi(label, totalRead, totalBytes, sw.Elapsed.TotalSeconds);
+                            long nowMs = sw.ElapsedMilliseconds;
+                            if (nowMs - lastUiMs >= UiProgressIntervalMs)
+                            {
+                                lastUiMs = nowMs;
+                                PostProgressUi(label, totalRead, totalBytes, sw.Elapsed.TotalSeconds);
+                            }
+                        }
+
+                        PostProgressUi(label, totalRead, totalBytes, sw.Elapsed.TotalSeconds);
+                    }
                 }
+            }
+        }
+
+        private async Task ExtractEngineDllAsync(string zipPath, string dllDestPath, CancellationToken cancellationToken)
+        {
+            lblStatus.Text = "Extracting Ruffle engine...";
+            await Task.Run(() =>
+            {
+                using (FileStream zipStream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, DownloadBufferSize))
+                using (ZipArchive archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
+                {
+                    ZipArchiveEntry entry = archive.Entries.FirstOrDefault(e =>
+                        e.Name.Equals("grimcodex_engine.dll", StringComparison.OrdinalIgnoreCase));
+                    if (entry == null)
+                        throw new InvalidDataException("grimcodex_engine.dll not found inside engine archive.");
+
+                    using (Stream entryStream = entry.Open())
+                    using (FileStream outStream = new FileStream(dllDestPath, FileMode.Create, FileAccess.Write, FileShare.None, DownloadBufferSize))
+                    {
+                        entryStream.CopyTo(outStream, DownloadBufferSize);
+                    }
+                }
+            }, cancellationToken);
+        }
+
+        private static string AppendCacheBuster(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return url;
+            string sep = url.Contains("?") ? "&" : "?";
+            return $"{url}{sep}t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+        }
+
+        private static string ShortHash(string hash)
+        {
+            if (string.IsNullOrEmpty(hash)) return "none";
+            return hash.Length <= 8 ? hash : hash.Substring(0, 8);
+        }
+
+        private async Task DownloadExtractAndVerifyEngineAsync(
+            HttpClient client,
+            string downloadUrl,
+            string expectedSha,
+            string engineZipTemp,
+            string targetEnginePath,
+            CancellationToken cancellationToken)
+        {
+            progressBar.Value = 0;
+            await DownloadFileWithProgressAsync(client, downloadUrl, engineZipTemp, "Downloading engine", cancellationToken, allowParallel: true);
+            await ExtractEngineDllAsync(engineZipTemp, targetEnginePath, cancellationToken);
+            TryDeleteFile(engineZipTemp);
+
+            if (string.IsNullOrWhiteSpace(expectedSha))
+                return;
+
+            string actualSha = CodexBankManager.Instance.ComputeSha256(targetEnginePath);
+            if (string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            // 1. Re-fetch manifest once in case the cached hash was stale during a fresh release rollout.
+            lblStatus.Text = "Re-checking engine hash...";
+            try
+            {
+                CodexManifest fresh = await CodexBankManager.Instance.FetchManifestAsync();
+                if (fresh != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(fresh.EngineDllDownloadUrl))
+                        downloadUrl = fresh.EngineDllDownloadUrl.Trim();
+                    if (!string.IsNullOrWhiteSpace(fresh.EngineDllSha256))
+                    {
+                        expectedSha = fresh.EngineDllSha256.Trim();
+                        if (string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase))
+                            return;
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Retry once using a clean single-stream download (no parallel range chunks, cache-busted).
+            progressBar.Value = 0;
+            TryDeleteFile(targetEnginePath);
+            string retryUrl = AppendCacheBuster(downloadUrl);
+            await DownloadFileWithProgressAsync(client, retryUrl, engineZipTemp, "Retrying engine", cancellationToken, allowParallel: false);
+            await ExtractEngineDllAsync(engineZipTemp, targetEnginePath, cancellationToken);
+            TryDeleteFile(engineZipTemp);
+
+            actualSha = CodexBankManager.Instance.ComputeSha256(targetEnginePath);
+            if (!string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(
+                    $"Engine SHA-256 verification failed (expected {ShortHash(expectedSha)}, got {ShortHash(actualSha)}).");
             }
         }
 
@@ -425,35 +509,13 @@ namespace Grimoire.UI
                     if (CodexBankManager.Instance.NeedsEngineUpdate(_manifest))
                     {
                         Directory.CreateDirectory(runtimeDir);
-                        progressBar.Value = 0;
-                        await DownloadFileWithProgressAsync(client, _manifest.EngineDllDownloadUrl, engineZipTemp, "Downloading engine", cancellationToken);
-
-                        lblStatus.Text = "Extracting Ruffle engine...";
-                        await Task.Run(() =>
-                        {
-                            using (FileStream zipStream = new FileStream(engineZipTemp, FileMode.Open, FileAccess.Read, FileShare.Read, DownloadBufferSize))
-                            using (ZipArchive archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
-                            {
-                                ZipArchiveEntry entry = archive.Entries.FirstOrDefault(e =>
-                                    e.Name.Equals("grimcodex_engine.dll", StringComparison.OrdinalIgnoreCase));
-                                if (entry == null)
-                                    throw new InvalidDataException("grimcodex_engine.dll not found inside engine archive.");
-
-                                using (Stream entryStream = entry.Open())
-                                using (FileStream outStream = new FileStream(targetEnginePath, FileMode.Create, FileAccess.Write, FileShare.None, DownloadBufferSize))
-                                {
-                                    entryStream.CopyTo(outStream, DownloadBufferSize);
-                                }
-                            }
-                        }, cancellationToken);
-
-                        TryDeleteFile(engineZipTemp);
-
-                        if (!string.IsNullOrWhiteSpace(_manifest.EngineDllSha256) &&
-                            !CodexBankManager.Instance.VerifyHash(targetEnginePath, _manifest.EngineDllSha256.Trim()))
-                        {
-                            throw new InvalidDataException("Engine SHA-256 verification failed.");
-                        }
+                        await DownloadExtractAndVerifyEngineAsync(
+                            client,
+                            _manifest.EngineDllDownloadUrl,
+                            (_manifest.EngineDllSha256 ?? string.Empty).Trim(),
+                            engineZipTemp,
+                            targetEnginePath,
+                            cancellationToken);
 
                         updatedEngine = true;
                     }

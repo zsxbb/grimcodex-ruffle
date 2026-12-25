@@ -22,11 +22,18 @@ namespace Grimoire.Tools.Maid
         public bool WaitSkill { get; set; } = false;
         public bool AntiCounter { get; set; } = true;
         public bool CopyWalk { get; set; } = false;
+        public bool UseHeal { get; set; } = false;
+        public string HealSkills { get; set; } = DefaultHealSkills;
+        public int HealHealthPercent { get; set; } = DefaultHealHealthPercent;
+        public bool AttackPriorityEnabled { get; set; } = false;
+        public string AttackPriority { get; set; } = "";
         public bool StartHidden { get; set; } = true;
 
         public const string AutoServerOption = "With Master";
         public const string LegacyAutoServerOption = "Auto (Follow Main)";
         public const string DefaultSkillCombo = "1,2,3,4";
+        public const string DefaultHealSkills = "1,2";
+        public const int DefaultHealHealthPercent = 40;
 
         public static bool IsWithMasterServer(string serverName)
         {
@@ -142,6 +149,12 @@ namespace Grimoire.Tools.Maid
                                     item.ServerName = "";
                                 if (string.IsNullOrWhiteSpace(item.SkillCombo))
                                     item.SkillCombo = MaidCodexAccountConfig.DefaultSkillCombo;
+                                if (item.HealSkills == null)
+                                    item.HealSkills = MaidCodexAccountConfig.DefaultHealSkills;
+                                if (item.HealHealthPercent < 1 || item.HealHealthPercent > 99)
+                                    item.HealHealthPercent = MaidCodexAccountConfig.DefaultHealHealthPercent;
+                                if (item.AttackPriority == null)
+                                    item.AttackPriority = "";
                                 item.JoinMap = "";
                                 item.StartHidden = true;
                             }

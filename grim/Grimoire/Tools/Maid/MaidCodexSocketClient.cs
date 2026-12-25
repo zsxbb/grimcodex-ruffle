@@ -126,6 +126,12 @@ namespace Grimoire.Tools.Maid
         private bool _waitSkill;
         private bool _antiCounter;
         private bool _copyWalk;
+        private bool _useHeal;
+        private List<string> _healSkillRefs;
+        private int _healHealthPercent = MaidCodexAccountConfig.DefaultHealHealthPercent;
+        private int _healCycleIdx;
+        private bool _attackPriorityEnabled;
+        private List<string> _attackPriorityList;
         private volatile bool _counterAttackActive;
         private int _counterAttackSeq;
         private string _pendingJoinMap;
@@ -200,7 +206,12 @@ namespace Grimoire.Tools.Maid
             bool autoGoto = true,
             bool autoAttack = true,
             bool antiCounter = true,
-            bool copyWalk = false)
+            bool copyWalk = false,
+            bool useHeal = false,
+            string healSkills = MaidCodexAccountConfig.DefaultHealSkills,
+            int healHealthPercent = MaidCodexAccountConfig.DefaultHealHealthPercent,
+            bool attackPriorityEnabled = false,
+            string attackPriority = "")
         {
             _username = (username ?? "").Trim();
             _password = password ?? "";
@@ -214,6 +225,11 @@ namespace Grimoire.Tools.Maid
             _waitSkill = waitSkill;
             _antiCounter = antiCounter;
             _copyWalk = copyWalk;
+            _useHeal = useHeal;
+            _healSkillRefs = ParseSkillCombo(healSkills, allowEmptyDefault: true);
+            _healHealthPercent = ClampHealthPercent(healHealthPercent);
+            _attackPriorityEnabled = attackPriorityEnabled;
+            _attackPriorityList = ParseAttackPriority(attackPriority);
             _autoGoto = autoGoto;
             _autoAttack = autoAttack;
             _onStatus = onStatus;
@@ -257,7 +273,30 @@ namespace Grimoire.Tools.Maid
             Log($"Joining {normalized}...");
         }
 
-        private static List<string> ParseSkillCombo(string comboText)
+        private static int ClampHealthPercent(int pct)
+        {
+            if (pct < 1) return 1;
+            if (pct > 99) return 99;
+            return pct;
+        }
+
+        private static List<string> ParseAttackPriority(string raw)
+        {
+            var result = new List<string>();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                string[] parts = raw.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string part in parts)
+                {
+                    string t = part.Trim();
+                    if (!string.IsNullOrEmpty(t))
+                        result.Add(t);
+                }
+            }
+            return result;
+        }
+
+        private static List<string> ParseSkillCombo(string comboText, bool allowEmptyDefault = false)
         {
             var result = new List<string>();
             if (!string.IsNullOrWhiteSpace(comboText))
@@ -297,7 +336,7 @@ namespace Grimoire.Tools.Maid
                 }
             }
 
-            if (result.Count == 0)
+            if (result.Count == 0 && !allowEmptyDefault)
             {
                 result.Add("a1");
                 result.Add("a2");
@@ -305,6 +344,172 @@ namespace Grimoire.Tools.Maid
                 result.Add("a4");
             }
             return result;
+        }
+
+        public void SetHealAndPriorityOptions(
+            bool useHeal,
+            string healSkills,
+            int healHealthPercent,
+            bool attackPriorityEnabled,
+            string attackPriority)
+        {
+            lock (_configLock)
+            {
+                _useHeal = useHeal;
+                _healSkillRefs = ParseSkillCombo(healSkills, allowEmptyDefault: true);
+                _healHealthPercent = ClampHealthPercent(healHealthPercent);
+                _attackPriorityEnabled = attackPriorityEnabled;
+                _attackPriorityList = ParseAttackPriority(attackPriority);
+            }
+        }
+
+        public List<string> GetDetectedClasses()
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var others = new List<string>();
+            string equipped;
+
+            lock (_stateLock)
+            {
+                equipped = (_equippedClass ?? "").Trim();
+                foreach (var item in _inventory)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Name) &&
+                        string.Equals(item.Slot, "ar", StringComparison.OrdinalIgnoreCase) &&
+                        seen.Add(item.Name.Trim()))
+                    {
+                        others.Add(item.Name.Trim());
+                    }
+                }
+                foreach (var item in _bank)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Name) &&
+                        string.Equals(item.Slot, "ar", StringComparison.OrdinalIgnoreCase) &&
+                        seen.Add(item.Name.Trim()))
+                    {
+                        others.Add(item.Name.Trim());
+                    }
+                }
+            }
+
+            others.Sort(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(equipped))
+            {
+                others.RemoveAll(c => c.Equals(equipped, StringComparison.OrdinalIgnoreCase));
+                others.Insert(0, equipped);
+            }
+            return others;
+        }
+
+        public async Task<List<string>> WaitAndGetDetectedClassesAsync(int waitBankMs, CancellationToken ct)
+        {
+            int waited = 0;
+            while (!ct.IsCancellationRequested && _isRunning && !_inventoryLoaded && waited < 6000)
+            {
+                await SafeDelay(150, ct).ConfigureAwait(false);
+                waited += 150;
+            }
+            int bankWait = 0;
+            while (!ct.IsCancellationRequested && _isRunning && !_bankLoaded && bankWait < waitBankMs)
+            {
+                await SafeDelay(150, ct).ConfigureAwait(false);
+                bankWait += 150;
+            }
+            return GetDetectedClasses();
+        }
+
+        public static async Task<(List<string> Classes, string Error)> DetectClassesHeadlessAsync(
+            string username,
+            string password,
+            string serverName,
+            CancellationToken ct)
+        {
+            using (var probe = new MaidCodexSocketClient(
+                username,
+                password,
+                className: "",
+                masterIgn: "",
+                serverName: serverName,
+                skillCombo: MaidCodexAccountConfig.DefaultSkillCombo,
+                waitSkill: false,
+                joinMap: "",
+                onStatus: null,
+                onLog: null,
+                autoGoto: false,
+                autoAttack: false))
+            {
+                probe._isRunning = true;
+                probe._cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var pct = probe._cts.Token;
+
+                try
+                {
+                    AuthResult auth = await probe.AuthenticateHttpAsync(
+                        probe._username,
+                        probe._password,
+                        probe._requestedServer,
+                        pct).ConfigureAwait(false);
+                    if (!auth.Success)
+                        return (new List<string>(), auth.ErrorMessage ?? "Login failed");
+
+                    probe._canonicalUsername = auth.Username;
+                    probe._authToken = auth.Token;
+                    probe._activeServerName = auth.ServerName;
+
+                    bool connected = await probe.ConnectAndLoginSfsAsync(auth, pct).ConfigureAwait(false);
+                    if (!connected)
+                        return (new List<string>(), "Failed to connect to server");
+
+                    int waited = 0;
+                    bool retriedInv = false;
+                    while (!pct.IsCancellationRequested && probe._isConnected && !probe._inventoryLoaded && waited < 8000)
+                    {
+                        if (!retriedInv && waited >= 2500 && probe._sfsUserId > 0 && probe._roomId > 0)
+                        {
+                            retriedInv = true;
+                            probe.SendRaw($"%xt%zm%retrieveUserDatas%{probe._roomId}%{probe._sfsUserId}%");
+                            probe.SendRaw($"%xt%zm%retrieveInventory%{probe._roomId}%{probe._sfsUserId}%");
+                        }
+                        await SafeDelay(150, pct).ConfigureAwait(false);
+                        waited += 150;
+                    }
+
+                    int bankWait = 0;
+                    while (!pct.IsCancellationRequested && probe._isConnected && !probe._bankLoaded && bankWait < 4000)
+                    {
+                        await SafeDelay(150, pct).ConfigureAwait(false);
+                        bankWait += 150;
+                    }
+
+                    var classes = probe.GetDetectedClasses();
+                    if (classes.Count == 0 && !probe._inventoryLoaded)
+                        return (classes, "Timed out waiting for inventory");
+
+                    return (classes, null);
+                }
+                catch (OperationCanceledException)
+                {
+                    return (new List<string>(), "Detect cancelled");
+                }
+                catch (Exception ex)
+                {
+                    return (new List<string>(), ex.Message);
+                }
+                finally
+                {
+                    probe._isRunning = false;
+                    try
+                    {
+                        if (probe._isConnected && probe._isLoggedIn)
+                        {
+                            probe.SendRaw("<msg t='sys'><body action='logout' r='-1'></body></msg>");
+                            await Task.Delay(150).ConfigureAwait(false);
+                        }
+                    }
+                    catch { }
+                    probe.CloseSocket();
+                }
+            }
         }
 
         public void SetCombatAndFollowOptions(bool antiCounter, bool copyWalk)
@@ -373,7 +578,12 @@ namespace Grimoire.Tools.Maid
             bool waitSkill,
             string joinMap,
             bool antiCounter = true,
-            bool copyWalk = false)
+            bool copyWalk = false,
+            bool useHeal = false,
+            string healSkills = MaidCodexAccountConfig.DefaultHealSkills,
+            int healHealthPercent = MaidCodexAccountConfig.DefaultHealHealthPercent,
+            bool attackPriorityEnabled = false,
+            string attackPriority = "")
         {
             string newClass = (className ?? "").Trim();
             string newMaster = (masterIgn ?? "").Trim();
@@ -395,6 +605,11 @@ namespace Grimoire.Tools.Maid
                 _waitSkill = waitSkill;
                 _antiCounter = antiCounter;
                 _copyWalk = copyWalk;
+                _useHeal = useHeal;
+                _healSkillRefs = ParseSkillCombo(healSkills, allowEmptyDefault: true);
+                _healHealthPercent = ClampHealthPercent(healHealthPercent);
+                _attackPriorityEnabled = attackPriorityEnabled;
+                _attackPriorityList = ParseAttackPriority(attackPriority);
             }
 
             if (!antiCounter)
@@ -2268,6 +2483,38 @@ namespace Grimoire.Tools.Maid
             SendRaw($"%xt%zm%moveToCell%{_roomId}%{cell}%{pad}%");
         }
 
+        private static int GetPriorityRank(MonsterEntry monster, List<string> priorityList)
+        {
+            if (priorityList == null || priorityList.Count == 0 || monster == null)
+                return int.MaxValue;
+
+            for (int i = 0; i < priorityList.Count; i++)
+            {
+                string token = priorityList[i];
+                if (string.IsNullOrWhiteSpace(token))
+                    continue;
+
+                if (token.StartsWith("id.", StringComparison.OrdinalIgnoreCase) ||
+                    token.StartsWith("id:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (token.Length > 3 &&
+                        string.Equals(monster.MonMapId.ToString(), token.Substring(3).Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return i;
+                    }
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(monster.Name) &&
+                    monster.Name.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return i;
+                }
+            }
+
+            return int.MaxValue;
+        }
+
         private bool TryCombatStep(ref int skillCycleIdx)
         {
             List<int> aliveMonsters;
@@ -2276,6 +2523,11 @@ namespace Grimoire.Tools.Maid
             List<string> comboRefs;
             bool waitSkill;
             bool antiCounter;
+            bool useHeal;
+            List<string> healRefs;
+            int healHealthPercent;
+            bool attackPriorityEnabled;
+            List<string> attackPriorityList;
             string masterIgn;
 
             lock (_configLock)
@@ -2284,6 +2536,11 @@ namespace Grimoire.Tools.Maid
                 comboRefs = _skillComboRefs != null ? _skillComboRefs.ToList() : new List<string> { "a1", "a2", "a3", "a4" };
                 waitSkill = _waitSkill;
                 antiCounter = _antiCounter;
+                useHeal = _useHeal;
+                healRefs = _healSkillRefs != null ? _healSkillRefs.ToList() : new List<string>();
+                healHealthPercent = _healHealthPercent;
+                attackPriorityEnabled = _attackPriorityEnabled;
+                attackPriorityList = _attackPriorityList != null ? _attackPriorityList.ToList() : new List<string>();
             }
 
             if (antiCounter && _counterAttackActive)
@@ -2291,11 +2548,24 @@ namespace Grimoire.Tools.Maid
 
             lock (_stateLock)
             {
-                aliveMonsters = _monsters.Values
-                    .Where(m => m.Cell.Equals(_myCell, StringComparison.OrdinalIgnoreCase) && m.State != 0 && m.Hp > 0)
-                    .OrderBy(m => m.Hp)
-                    .Select(m => m.MonMapId)
-                    .ToList();
+                var aliveEntries = _monsters.Values
+                    .Where(m => m.Cell.Equals(_myCell, StringComparison.OrdinalIgnoreCase) && m.State != 0 && m.Hp > 0);
+
+                if (attackPriorityEnabled && attackPriorityList.Count > 0)
+                {
+                    aliveMonsters = aliveEntries
+                        .OrderBy(m => GetPriorityRank(m, attackPriorityList))
+                        .ThenBy(m => m.Hp)
+                        .Select(m => m.MonMapId)
+                        .ToList();
+                }
+                else
+                {
+                    aliveMonsters = aliveEntries
+                        .OrderBy(m => m.Hp)
+                        .Select(m => m.MonMapId)
+                        .ToList();
+                }
 
                 // Only activate skills (both attack and buff) when at least one alive monster is in the current cell
                 if (aliveMonsters.Count == 0)
@@ -2380,6 +2650,54 @@ namespace Grimoire.Tools.Maid
             double sinceLastCastMs = (now - _lastAnyCastUtc).TotalMilliseconds;
             int activeGapMs = ActiveSkillMinGapMs + _spamBackoffMs;
             int autoGapMs = AutoAttackMinGapMs + _spamBackoffMs;
+
+            // Headless conditional heal/skill override (matches MaidRemake.isHealthUnder)
+            if (useHeal && healRefs.Count > 0 && _myHpMax > 0 && _myHp <= (_myHpMax * healHealthPercent / 100))
+            {
+                if (_healCycleIdx >= healRefs.Count)
+                    _healCycleIdx = 0;
+
+                bool anyHealAffordable = false;
+                for (int attempt = 0; attempt < healRefs.Count; attempt++)
+                {
+                    int idx = (_healCycleIdx + attempt) % healRefs.Count;
+                    string href = healRefs[idx];
+                    SkillEntry hs = skills.FirstOrDefault(s => s.Ref.Equals(href, StringComparison.OrdinalIgnoreCase));
+                    if (hs == null)
+                        continue;
+
+                    double mpNeeded = hs.ManaCost * _manaCostMult;
+                    if (_myMp >= mpNeeded)
+                        anyHealAffordable = true;
+
+                    if (now >= hs.NextReadyUtc && _myMp >= mpNeeded)
+                    {
+                        int requiredGap = hs.Ref == "aa" ? autoGapMs : activeGapMs;
+                        if (sinceLastCastMs >= requiredGap)
+                        {
+                            CastSkill(hs, aliveMonsters, friendlyIds);
+                            int minCd = hs.Ref == "aa" ? 700 : 800;
+                            hs.NextReadyUtc = now.AddMilliseconds(Math.Max(minCd, hs.CooldownMs * cdMult) + CooldownStartDelayMs);
+                            _lastAnyCastUtc = now;
+                            _healCycleIdx = (idx + 1) % healRefs.Count;
+                        }
+                        return true;
+                    }
+                }
+
+                // Weave auto-attack if mana is too low for all configured heal skills
+                if (!anyHealAffordable)
+                {
+                    SkillEntry aaHeal = skills.FirstOrDefault(s => s.Ref == "aa");
+                    if (aaHeal != null && now >= aaHeal.NextReadyUtc && sinceLastCastMs >= autoGapMs)
+                    {
+                        CastSkill(aaHeal, aliveMonsters, friendlyIds);
+                        aaHeal.NextReadyUtc = now.AddMilliseconds(Math.Max(700, aaHeal.CooldownMs * cdMult) + CooldownStartDelayMs);
+                        _lastAnyCastUtc = now;
+                    }
+                }
+                return true;
+            }
 
             if (skillCycleIdx >= comboRefs.Count)
                 skillCycleIdx = 0;

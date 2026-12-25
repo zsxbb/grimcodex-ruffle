@@ -129,7 +129,7 @@ namespace Grimoire.Tools
         public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
         public const string EMOJI_INDEX_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/index.json";
         public const string EMOJI_RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/";
-        public const string CURRENT_APP_VERSION = "1.5.2";
+        public const string CURRENT_APP_VERSION = "1.5.3";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
@@ -651,6 +651,10 @@ namespace Grimoire.Tools
 
                 File.WriteAllText(batPath, batContent);
 
+                // Shut down active headless workers / bots cleanly before exiting so no handles linger.
+                try { Grimoire.UI.Maid.MaidCodexForm.ShutdownAllWorkers(); } catch { }
+                try { Grimoire.UI.BotManager.Instance?.ActiveBotEngine?.Stop(); } catch { }
+
                 ProcessStartInfo psi = new ProcessStartInfo
                 {
                     FileName = "cmd.exe",
@@ -781,6 +785,14 @@ namespace Grimoire.Tools
             if (string.Equals(directHash, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
+            }
+
+            // Never run LF/CRLF text normalization on binary files (avoids 30MB+ allocations on DLL/EXE).
+            string ext = Path.GetExtension(filePath).ToLowerInvariant();
+            if (ext == ".dll" || ext == ".exe" || ext == ".zip" || ext == ".swf" ||
+                ext == ".png" || ext == ".gif" || ext == ".jpg" || ext == ".jpeg" || ext == ".ico")
+            {
+                return false;
             }
 
             // 2. Resilient check for newline differences (LF vs CRLF) in text scripts/configs

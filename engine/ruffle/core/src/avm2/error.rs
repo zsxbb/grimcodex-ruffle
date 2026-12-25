@@ -409,6 +409,12 @@ make_error_fn!(make_error_1021, 1021, verify_error);
 make_error_fn!(make_error_1023, 1023, verify_error);
 make_error_fn!(make_error_1024, 1024, verify_error);
 
+/// Runtime Error #1023 (`Stack overflow occurred.`) for AVM2 recursion guard.
+#[inline(always)]
+pub fn make_stack_overflow_error<'gc>(activation: &mut Activation<'_, 'gc>) -> Error<'gc> {
+    make_error_no_args::<1023>(activation, error)
+}
+
 #[inline(never)]
 #[cold]
 pub fn make_error_1025<'gc>(activation: &mut Activation<'_, 'gc>, index: u32) -> Error<'gc> {

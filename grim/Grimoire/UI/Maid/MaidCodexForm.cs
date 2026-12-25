@@ -57,8 +57,8 @@ namespace Grimoire.UI.Maid
             this.AutoScaleDimensions = new SizeF(96F, 96F);
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.Text = "Maid Codex";
-            this.ClientSize = new Size(445, 425);
-            this.MinimumSize = new Size(415, 390);
+            this.ClientSize = new Size(525, 460);
+            this.MinimumSize = new Size(505, 432);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.Sizable;
             this.MaximizeBox = false;
@@ -390,8 +390,15 @@ namespace Grimoire.UI.Maid
             private DarkTextBox _txtUsername;
             private DarkTextBox _txtPassword;
             private DarkButton _btnTogglePassword;
-            private DarkTextBox _txtClass;
+            private ComboBox _cmbClass;
+            private DarkButton _btnDetectClass;
             private DarkCheckBox _chkAntiCounter;
+            private DarkCheckBox _chkUseHeal;
+            private DarkTextBox _txtHealSkills;
+            private DarkNumericUpDown _numHealPercent;
+            private TableLayoutPanel _healPctRow;
+            private DarkCheckBox _chkAttackPriority;
+            private DarkTextBox _txtAttackPriority;
             private DarkTextBox _txtMasterIgn;
             private DarkButton _btnUseMainIgn;
             private DarkCheckBox _chkCopyWalk;
@@ -419,6 +426,7 @@ namespace Grimoire.UI.Maid
             private bool _suppressEnableEvent;
             private bool _suppressServerEvent;
             private bool _userPickedServer;
+            private bool _isDetectingClasses;
 
             public bool IsRunning => _isRunning;
             public bool HasAnyModeEnabled =>
@@ -476,7 +484,7 @@ namespace Grimoire.UI.Maid
                     Padding = Padding.Empty
                 };
                 _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-                _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 114F));
+                _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200F));
                 _formColumns.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
                 _fieldsGrid = new TableLayoutPanel
@@ -537,22 +545,34 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(_txtPassword, 1, 1);
                 _fieldsGrid.Controls.Add(_btnTogglePassword, 2, 1);
 
-                // Row 2: Class (by name)
+                // Row 2: Class (editable dropdown populated by Detect button)
                 var lblClass = CreateFieldLabel("Class");
-                _txtClass = new DarkTextBox
+                _cmbClass = new ComboBox
                 {
                     Dock = DockStyle.Fill,
-                    Margin = new Padding(0, 3, 0, 4)
+                    DropDownStyle = ComboBoxStyle.DropDown,
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.FromArgb(46, 46, 56),
+                    ForeColor = Color.FromArgb(220, 220, 220),
+                    AutoCompleteMode = AutoCompleteMode.SuggestAppend,
+                    AutoCompleteSource = AutoCompleteSource.ListItems,
+                    IntegralHeight = false,
+                    MaxDropDownItems = 12,
+                    Margin = new Padding(0, 3, 6, 4)
                 };
-                _txtClass.TextChanged += (s, e) =>
+                _cmbClass.TextChanged += (s, e) =>
                 {
-                    Config.ClassName = _txtClass.Text.Trim();
+                    Config.ClassName = _cmbClass.Text.Trim();
                     _onConfigChanged?.Invoke();
                 };
 
+                _btnDetectClass = CreateCompactButton("Detect", 52);
+                _btnDetectClass.Margin = new Padding(0, 2, 0, 3);
+                _btnDetectClass.Click += async (s, e) => await DetectClassesAsync();
+
                 _fieldsGrid.Controls.Add(lblClass, 0, 2);
-                _fieldsGrid.Controls.Add(_txtClass, 1, 2);
-                _fieldsGrid.SetColumnSpan(_txtClass, 2);
+                _fieldsGrid.Controls.Add(_cmbClass, 1, 2);
+                _fieldsGrid.Controls.Add(_btnDetectClass, 2, 2);
 
                 // Row 3: Skill Combo (directly under Class)
                 var lblCombo = CreateFieldLabel("Skill Combo");
@@ -694,31 +714,32 @@ namespace Grimoire.UI.Maid
                 {
                     Text = "Options",
                     Dock = DockStyle.Fill,
-                    AutoSize = false,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
                     Margin = new Padding(8, 2, 0, 2),
-                    Padding = new Padding(6, 16, 6, 6)
+                    Padding = new Padding(7, 16, 7, 10)
                 };
 
                 var optionsStack = new TableLayoutPanel
                 {
-                    Dock = DockStyle.Fill,
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
                     ColumnCount = 1,
-                    RowCount = 4,
+                    RowCount = 7,
                     Margin = Padding.Empty,
-                    Padding = new Padding(0, 4, 0, 0)
+                    Padding = new Padding(0, 2, 0, 2)
                 };
                 optionsStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-                optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                optionsStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+                for (int r = 0; r < 7; r++)
+                    optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
                 _chkAntiCounter = new DarkCheckBox
                 {
                     Text = "Anti Counter",
                     AutoSize = true,
                     Anchor = AnchorStyles.Left,
-                    Margin = new Padding(2, 4, 2, 8)
+                    Margin = new Padding(2, 2, 2, 5)
                 };
                 _chkAntiCounter.CheckedChanged += (s, e) =>
                 {
@@ -734,7 +755,7 @@ namespace Grimoire.UI.Maid
                     Text = "Wait Skill",
                     AutoSize = true,
                     Anchor = AnchorStyles.Left,
-                    Margin = new Padding(2, 4, 2, 8)
+                    Margin = new Padding(2, 2, 2, 5)
                 };
                 _chkWaitSkill.CheckedChanged += (s, e) =>
                 {
@@ -747,7 +768,7 @@ namespace Grimoire.UI.Maid
                     Text = "Copy Walk",
                     AutoSize = true,
                     Anchor = AnchorStyles.Left,
-                    Margin = new Padding(2, 4, 2, 4)
+                    Margin = new Padding(2, 2, 2, 6)
                 };
                 _chkCopyWalk.CheckedChanged += (s, e) =>
                 {
@@ -758,9 +779,146 @@ namespace Grimoire.UI.Maid
                     client?.SetCombatAndFollowOptions(Config.AntiCounter, Config.CopyWalk);
                 };
 
+                // Conditional heal/skills row 1: [ ] Use Skills  [x,y,z]
+                var healSkillsRow = new TableLayoutPanel
+                {
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    ColumnCount = 2,
+                    RowCount = 1,
+                    Margin = new Padding(0, 2, 0, 3),
+                    Padding = Padding.Empty
+                };
+                healSkillsRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                healSkillsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+                healSkillsRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+                _chkUseHeal = new DarkCheckBox
+                {
+                    Text = "Use Skills",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(2, 0, 6, 0)
+                };
+                _chkUseHeal.CheckedChanged += (s, e) =>
+                {
+                    Config.UseHeal = _chkUseHeal.Checked;
+                    PushHealAndPriorityLive();
+                    _onConfigChanged?.Invoke();
+                };
+
+                _txtHealSkills = new DarkTextBox
+                {
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                    Font = new Font("Consolas", 8.25f),
+                    Margin = new Padding(0, 0, 2, 0)
+                };
+                _txtHealSkills.HandleCreated += (s, e) =>
+                {
+                    try { SendMessage(_txtHealSkills.Handle, EM_SETCUEBANNER, (IntPtr)1, "x,y,z"); } catch { }
+                };
+                _txtHealSkills.TextChanged += (s, e) =>
+                {
+                    Config.HealSkills = _txtHealSkills.Text.Trim();
+                    PushHealAndPriorityLive();
+                    _onConfigChanged?.Invoke();
+                };
+
+                healSkillsRow.Controls.Add(_chkUseHeal, 0, 0);
+                healSkillsRow.Controls.Add(_txtHealSkills, 1, 0);
+
+                // Conditional heal/skills row 2:     if health < [60] %
+                _healPctRow = new TableLayoutPanel
+                {
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    ColumnCount = 4,
+                    RowCount = 1,
+                    Margin = new Padding(22, 0, 0, 6),
+                    Padding = Padding.Empty
+                };
+                _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
+                _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+                _healPctRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+                var lblIfHealth = new DarkLabel
+                {
+                    Text = "if health <",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(0, 0, 6, 0)
+                };
+
+                _numHealPercent = new DarkNumericUpDown
+                {
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                    Minimum = 1,
+                    Maximum = 99,
+                    Value = MaidCodexAccountConfig.DefaultHealHealthPercent,
+                    Margin = new Padding(0, 0, 4, 0)
+                };
+                _numHealPercent.ValueChanged += (s, e) =>
+                {
+                    Config.HealHealthPercent = (int)_numHealPercent.Value;
+                    PushHealAndPriorityLive();
+                    _onConfigChanged?.Invoke();
+                };
+
+                var lblPct = new DarkLabel
+                {
+                    Text = "%",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(0, 0, 0, 0)
+                };
+
+                _healPctRow.Controls.Add(lblIfHealth, 0, 0);
+                _healPctRow.Controls.Add(_numHealPercent, 1, 0);
+                _healPctRow.Controls.Add(lblPct, 2, 0);
+
+                // Attack Priority: [ ] Attack Priority  /  [name,name]
+                _chkAttackPriority = new DarkCheckBox
+                {
+                    Text = "Attack Priority",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(2, 2, 2, 3)
+                };
+                _chkAttackPriority.CheckedChanged += (s, e) =>
+                {
+                    Config.AttackPriorityEnabled = _chkAttackPriority.Checked;
+                    PushHealAndPriorityLive();
+                    _onConfigChanged?.Invoke();
+                };
+
+                _txtAttackPriority = new DarkTextBox
+                {
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                    Font = new Font("Consolas", 8.25f),
+                    Margin = new Padding(2, 0, 2, 2)
+                };
+                _txtAttackPriority.HandleCreated += (s, e) =>
+                {
+                    try { SendMessage(_txtAttackPriority.Handle, EM_SETCUEBANNER, (IntPtr)1, "name,name"); } catch { }
+                };
+                _txtAttackPriority.TextChanged += (s, e) =>
+                {
+                    Config.AttackPriority = _txtAttackPriority.Text.Trim();
+                    PushHealAndPriorityLive();
+                    _onConfigChanged?.Invoke();
+                };
+
                 optionsStack.Controls.Add(_chkAntiCounter, 0, 0);
                 optionsStack.Controls.Add(_chkWaitSkill, 0, 1);
                 optionsStack.Controls.Add(_chkCopyWalk, 0, 2);
+                optionsStack.Controls.Add(healSkillsRow, 0, 3);
+                optionsStack.Controls.Add(_healPctRow, 0, 4);
+                optionsStack.Controls.Add(_chkAttackPriority, 0, 5);
+                optionsStack.Controls.Add(_txtAttackPriority, 0, 6);
                 _grpOptions.Controls.Add(optionsStack);
 
                 _formColumns.Controls.Add(_fieldsGrid, 0, 0);
@@ -814,17 +972,7 @@ namespace Grimoire.UI.Maid
                 {
                     if (!_isRunning) return;
                     _onConfigChanged?.Invoke();
-                    MaidCodexSocketClient client;
-                    lock (_clientLock) client = _client;
-                    client?.UpdateLiveConfig(
-                        Config.ClassName,
-                        Config.MasterIgn,
-                        ResolveEffectiveServer(),
-                        Config.SkillCombo,
-                        Config.WaitSkill,
-                        Config.JoinMap,
-                        Config.AntiCounter,
-                        Config.CopyWalk);
+                    ApplyLiveConfig();
                 };
 
                 _actionBar.Controls.Add(_chkAutoGoto, 0, 0);
@@ -907,13 +1055,25 @@ namespace Grimoire.UI.Maid
                 try
                 {
                     float dpi = CodexThemeEngine.GetDpiScale(this);
-                    if (_formColumns != null && _formColumns.ColumnStyles.Count > 1 && _chkAntiCounter != null)
+                    if (_formColumns != null && _formColumns.ColumnStyles.Count > 1 && _chkAttackPriority != null)
                     {
-                        int textW = TextRenderer.MeasureText("Anti Counter", _chkAntiCounter.Font).Width;
-                        float colW = Math.Max(104f * dpi, textW + (36f * dpi));
+                        int textW = TextRenderer.MeasureText("Attack Priority", _chkAttackPriority.Font).Width;
+                        float colW = Math.Max(200f * dpi, textW + (96f * dpi));
                         _formColumns.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, colW);
                         if (_grpOptions != null)
-                            _grpOptions.Padding = new Padding((int)Math.Round(6f * dpi), (int)Math.Round(16f * dpi), (int)Math.Round(6f * dpi), (int)Math.Round(6f * dpi));
+                            _grpOptions.Padding = new Padding((int)Math.Round(7f * dpi), (int)Math.Round(16f * dpi), (int)Math.Round(7f * dpi), (int)Math.Round(10f * dpi));
+                    }
+                    if (_healPctRow != null && _healPctRow.ColumnStyles.Count > 1)
+                    {
+                        int numW = (int)Math.Round(62f * dpi);
+                        _healPctRow.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, numW);
+                        _healPctRow.Margin = new Padding((int)Math.Round(22f * dpi), 0, 0, (int)Math.Round(6f * dpi));
+                    }
+                    if (_cmbClass != null && !_cmbClass.IsDisposed)
+                    {
+                        _cmbClass.BackColor = Color.FromArgb(46, 46, 56);
+                        _cmbClass.ForeColor = Color.FromArgb(220, 220, 220);
+                        _cmbClass.FlatStyle = FlatStyle.Flat;
                     }
                     ApplyPillSwitchSizing(_chkAutoGoto, dpi);
                     ApplyPillSwitchSizing(_chkAutoAttack, dpi);
@@ -993,7 +1153,7 @@ namespace Grimoire.UI.Maid
             {
                 _txtUsername.Text = Config.Username ?? "";
                 _txtPassword.Text = Config.Password ?? "";
-                _txtClass.Text = Config.ClassName ?? "";
+                _cmbClass.Text = Config.ClassName ?? "";
                 _txtMasterIgn.Text = Config.MasterIgn ?? "";
                 _txtSkillCombo.Text = string.IsNullOrWhiteSpace(Config.SkillCombo)
                     ? MaidCodexAccountConfig.DefaultSkillCombo
@@ -1001,6 +1161,14 @@ namespace Grimoire.UI.Maid
                 _chkWaitSkill.Checked = Config.WaitSkill;
                 _chkAntiCounter.Checked = Config.AntiCounter;
                 _chkCopyWalk.Checked = Config.CopyWalk;
+                _chkUseHeal.Checked = Config.UseHeal;
+                _txtHealSkills.Text = Config.HealSkills ?? MaidCodexAccountConfig.DefaultHealSkills;
+                int pct = Config.HealHealthPercent;
+                if (pct < (int)_numHealPercent.Minimum || pct > (int)_numHealPercent.Maximum)
+                    pct = MaidCodexAccountConfig.DefaultHealHealthPercent;
+                _numHealPercent.Value = pct;
+                _chkAttackPriority.Checked = Config.AttackPriorityEnabled;
+                _txtAttackPriority.Text = Config.AttackPriority ?? "";
                 _txtJoinMap.Text = "";
                 Config.StartHidden = true;
 
@@ -1009,6 +1177,113 @@ namespace Grimoire.UI.Maid
                     : Config.ServerName.Trim();
 
                 SelectServerInDropdown(srv);
+            }
+
+            private void PushHealAndPriorityLive()
+            {
+                MaidCodexSocketClient client;
+                lock (_clientLock) client = _client;
+                client?.SetHealAndPriorityOptions(
+                    Config.UseHeal,
+                    Config.HealSkills,
+                    Config.HealHealthPercent,
+                    Config.AttackPriorityEnabled,
+                    Config.AttackPriority);
+            }
+
+            private async Task DetectClassesAsync()
+            {
+                if (_isDetectingClasses)
+                    return;
+
+                MaidCodexSocketClient liveClient;
+                lock (_clientLock) liveClient = _client;
+
+                _isDetectingClasses = true;
+                string prevBtnText = _btnDetectClass.Text;
+                _btnDetectClass.Enabled = false;
+                _btnDetectClass.Text = "...";
+
+                try
+                {
+                    List<string> classes;
+                    string err = null;
+
+                    if (_isRunning && liveClient != null)
+                    {
+                        AppendLog("Detecting classes from active session...");
+                        classes = await liveClient.WaitAndGetDetectedClassesAsync(2500, System.Threading.CancellationToken.None);
+                    }
+                    else
+                    {
+                        string user = Config.Username?.Trim() ?? "";
+                        string pass = Config.Password ?? "";
+                        if (string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(pass))
+                        {
+                            AppendLog("Enter Username and Password first to detect classes.");
+                            return;
+                        }
+
+                        AppendLog($"Detecting classes headlessly for '{user}'...");
+                        string srv = ResolveEffectiveServer();
+                        var res = await MaidCodexSocketClient.DetectClassesHeadlessAsync(
+                            user,
+                            pass,
+                            srv,
+                            System.Threading.CancellationToken.None);
+                        classes = res.Classes;
+                        err = res.Error;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(err))
+                    {
+                        AppendLog($"Detect failed: {err}");
+                        return;
+                    }
+
+                    if (classes == null || classes.Count == 0)
+                    {
+                        AppendLog("No classes detected in inventory/bank.");
+                        return;
+                    }
+
+                    RunOnUi(() =>
+                    {
+                        if (_cmbClass == null || _cmbClass.IsDisposed) return;
+                        string currentText = _cmbClass.Text;
+                        _cmbClass.BeginUpdate();
+                        try
+                        {
+                            _cmbClass.Items.Clear();
+                            foreach (string cls in classes)
+                                _cmbClass.Items.Add(cls);
+                        }
+                        finally
+                        {
+                            _cmbClass.EndUpdate();
+                        }
+                        _cmbClass.Text = currentText;
+                        _cmbClass.Focus();
+                        _cmbClass.DroppedDown = true;
+                    });
+                    AppendLog($"Detected {classes.Count} class(es).");
+                }
+                catch (Exception ex)
+                {
+                    AppendLog($"Detect error: {ex.Message}");
+                }
+                finally
+                {
+                    _isDetectingClasses = false;
+                    RunOnUi(() =>
+                    {
+                        if (_btnDetectClass != null && !_btnDetectClass.IsDisposed)
+                        {
+                            _btnDetectClass.Text = prevBtnText;
+                            _btnDetectClass.Enabled = true;
+                        }
+                    });
+                }
             }
 
             public void RefreshDetectedServer(bool force = false)
@@ -1163,7 +1438,12 @@ namespace Grimoire.UI.Maid
                     autoGoto,
                     autoAttack,
                     Config.AntiCounter,
-                    Config.CopyWalk);
+                    Config.CopyWalk,
+                    Config.UseHeal,
+                    Config.HealSkills,
+                    Config.HealHealthPercent,
+                    Config.AttackPriorityEnabled,
+                    Config.AttackPriority);
 
                 lock (_clientLock)
                 {
@@ -1291,6 +1571,31 @@ namespace Grimoire.UI.Maid
                         _suppressEnableEvent = false;
                     }
                 });
+            }
+
+            public bool ApplyLiveConfig(string logPrefix = null)
+            {
+                if (!_isRunning) return false;
+                MaidCodexSocketClient client;
+                lock (_clientLock) client = _client;
+                if (client == null) return false;
+                client.UpdateLiveConfig(
+                    Config.ClassName,
+                    Config.MasterIgn,
+                    ResolveEffectiveServer(),
+                    Config.SkillCombo,
+                    Config.WaitSkill,
+                    Config.JoinMap,
+                    Config.AntiCounter,
+                    Config.CopyWalk,
+                    Config.UseHeal,
+                    Config.HealSkills,
+                    Config.HealHealthPercent,
+                    Config.AttackPriorityEnabled,
+                    Config.AttackPriority);
+                if (!string.IsNullOrEmpty(logPrefix))
+                    AppendLog($"{logPrefix}Applied live config.");
+                return true;
             }
 
             private void SetControlsForRunning(bool running)

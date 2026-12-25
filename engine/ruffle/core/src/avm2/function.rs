@@ -1,6 +1,6 @@
 use crate::avm2::Multiname;
 use crate::avm2::activation::Activation;
-use crate::avm2::error::{Error, make_error_1001};
+use crate::avm2::error::{Error, make_error_1001, make_stack_overflow_error};
 use crate::avm2::method::{Method, MethodKind, ParamConfig};
 use crate::avm2::object::{ClassObject, FunctionObject};
 use crate::avm2::scope::ScopeChain;
@@ -11,6 +11,37 @@ use gc_arena::{Collect, Gc};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Maximum AVM2 call stack depth before throwing runtime Error #1023 to avoid
+/// exhausting the native Windows thread stack (0xC00000FD).
+const MAX_CALL_STACK_DEPTH: usize = 192;
+/// Extra headroom allowed while constructing `Error #1023` itself, because
+/// `ErrorObject::from_info` invokes the AS3 `Error` constructor via `exec`
+/// and expects it to be infallible.
+const MAX_ERROR_CONSTRUCTION_DEPTH: usize = MAX_CALL_STACK_DEPTH + 16;
+static STACK_OVERFLOW_WARN_COUNT: AtomicU32 = AtomicU32::new(0);
+
+thread_local! {
+    static BUILDING_STACK_OVERFLOW_ERROR: Cell<bool> = const { Cell::new(false) };
+}
+
+struct StackOverflowGuard {
+    prev: bool,
+}
+
+impl StackOverflowGuard {
+    fn enter() -> Self {
+        let prev = BUILDING_STACK_OVERFLOW_ERROR.with(|flag| flag.replace(true));
+        Self { prev }
+    }
+}
+
+impl Drop for StackOverflowGuard {
+    fn drop(&mut self) {
+        BUILDING_STACK_OVERFLOW_ERROR.with(|flag| flag.set(self.prev));
+    }
+}
 
 /// Represents a bound method.
 #[derive(Clone, Collect)]
@@ -246,6 +277,27 @@ pub fn exec<'gc>(
     callee: Option<FunctionObject<'gc>>,
 ) -> Result<Value<'gc>, Error<'gc>> {
     let mc = activation.gc();
+
+    let call_depth = activation.context.avm2.call_stack().borrow().len();
+    if call_depth >= MAX_CALL_STACK_DEPTH {
+        let building_error = BUILDING_STACK_OVERFLOW_ERROR.with(Cell::get);
+        if !building_error {
+            let count = STACK_OVERFLOW_WARN_COUNT.fetch_add(1, Ordering::Relaxed);
+            if count < 5 {
+                let trace = activation.context.avm2.capture_call_stack();
+                tracing::warn!(
+                    "AVM2 call stack depth limit ({MAX_CALL_STACK_DEPTH}) reached at depth {call_depth}; throwing Error #1023{trace}"
+                );
+            }
+            let _guard = StackOverflowGuard::enter();
+            return Err(make_stack_overflow_error(activation));
+        }
+        if call_depth >= MAX_ERROR_CONSTRUCTION_DEPTH {
+            return Err(Error::rust_error(
+                "Error #1023: Stack overflow occurred.".into(),
+            ));
+        }
+    }
 
     let caller_dxns = activation.default_xml_namespace();
 
