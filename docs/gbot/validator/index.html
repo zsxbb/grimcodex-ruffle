@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description"
+    content="Validate .gbot JSON files locally against GrimCodex / Grimoire rules, preview readable commands, and simulate execution step by step.">
+  <meta name="theme-color" content="#0A0809">
+  <title>.gbot Validator — GrimCodex Ruffle</title>
+  <link rel="icon" type="image/png" href="../../assets/grimcodex-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="../../styles.css?v=3">
+  <link rel="stylesheet" href="../../gbot-docs.css?v=16">
+  <script src="../../gbot-docs.js?v=16" defer></script>
+</head>
+
+<body class="gbot-body" data-data-url="../../gbot-data.json">
+  <header class="gbot-header">
+    <div class="gbot-header-inner">
+      <a href="../" class="gbot-brand" aria-label="Back to .gbot Reference">
+        <img src="../../assets/grimcodex-icon.png" alt="GrimCodex logo" width="30" height="30">
+        <span>
+          <span class="gbot-brand-title">GRIMCODEX</span><br>
+          <span class="gbot-brand-sub">.gbot validator</span>
+        </span>
+      </a>
+      <div class="gbot-header-actions">
+        <a href="../../" class="gbot-btn">Home</a>
+        <a href="../" class="gbot-btn">.gbot Docs</a>
+        <a href="../../gbot-spec.md" download="gbot-spec.md" class="gbot-btn">Download .md</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="verif-page">
+    <div class="verif-page-head">
+      <h1>.gbot Validator</h1>
+      <p>
+        Upload a <code>.gbot</code> file or paste JSON on the left to check it 1:1 against GrimCodex rules and preview
+        or simulate the command list on the right. Everything runs locally in your browser.
+      </p>
+    </div>
+
+    <div class="verif-split">
+      <div class="verif-left">
+        <div id="verif-dropzone" class="verif-dropzone">
+          <input type="file" id="verif-file" accept=".gbot,.json,application/json,text/plain" class="sr-only">
+          <label for="verif-file" class="verif-upload-label">Choose .gbot file</label>
+          <span class="verif-drop-hint">or drag and drop it here</span>
+          <span id="verif-filename" class="verif-filename" hidden></span>
+        </div>
+
+        <textarea id="validator-input" class="validator-textarea verif-textarea-tall" aria-label=".gbot JSON to validate" placeholder="Or paste .gbot JSON here..."></textarea>
+
+        <div class="validator-actions">
+          <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
+          <button type="button" id="clear-verif" class="gbot-btn">Clear</button>
+        </div>
+
+        <div id="validator-result" class="validator-result" hidden></div>
+      </div>
+
+      <div class="verif-right" aria-label="Bot command preview">
+        <div class="preview-head">
+          <div class="preview-head-left">
+            <span class="preview-title">Bot Preview</span>
+            <span id="preview-meta" class="preview-meta">0 commands</span>
+          </div>
+          <div class="sim-controls">
+            <button type="button" id="sim-toggle" class="sim-btn sim-btn-start" disabled>Start</button>
+            <button type="button" id="sim-step" class="sim-btn" disabled>Step</button>
+            <button type="button" id="sim-reset" class="sim-btn" disabled>Reset</button>
+          </div>
+        </div>
+        <div id="sim-status" class="sim-status" aria-live="polite" hidden></div>
+        <div id="preview-list" class="preview-list verif-preview-tall" role="region" aria-label="Translated bot commands">
+          <p class="preview-empty">Upload or paste a <code>.gbot</code> file to see its commands rendered here.</p>
+        </div>
+        <div class="preview-find-row">
+          <input type="search" id="preview-filter" class="preview-filter-input" aria-label="Filter preview commands" placeholder="Filter preview (e.g. Join, Label, Necrot)...">
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <template id="example-minimal">{
+  "$type": "Grimoire.Botting.Configuration, Grimoire",
+  "Author": "GrimCodex",
+  "Description": "Minimal valid farming template.",
+  "Commands": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib",
+    "$values": [
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire",
+        "Name": "START"
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, Grimoire",
+        "Tag": "Map",
+        "Text": "Map is not",
+        "Value1": "battleon",
+        "Value2": ""
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Map.CmdJoin, Grimoire",
+        "Map": "battleon-a",
+        "Cell": "Enter",
+        "Pad": "Spawn",
+        "Try": 1
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Combat.CmdShortHunt, Grimoire",
+        "Map": "hydra-a",
+        "Cell": "Rune2",
+        "Pad": "Left",
+        "Monster": "*",
+        "ItemName": "Imp Flame",
+        "ItemType": 1,
+        "Quantity": "3",
+        "DelayAfterKill": 500,
+        "BlankFirst": true
+      },
+      {
+        "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, Grimoire",
+        "Label": "START"
+      }
+    ]
+  },
+  "Skills": {
+    "$type": "System.Collections.Generic.List`1[[Grimoire.Game.Data.Skill, Grimoire]], mscorlib",
+    "$values": [
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 1", "Index": "1" },
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 2", "Index": "2" },
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 3", "Index": "3", "Type": 1, "SType": 0, "SafeValue": 60 },
+      { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 4", "Index": "4" }
+    ]
+  },
+  "Drops": {
+    "$type": "System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib",
+    "$values": [ "Imp Flame" ]
+  },
+  "EnablePickup": true,
+  "InfiniteAttackRange": true,
+  "SkipCutscenes": true,
+  "SkillDelay": 150,
+  "BotDelay": 500
+}</template>
+
+  <div class="gbot-toast" id="gbot-toast" role="status" aria-live="polite"></div>
+</body>
+
+</html>

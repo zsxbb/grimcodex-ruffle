@@ -618,6 +618,45 @@
   margin-bottom: 0.22rem;
 }
 
+.verif-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 2.25rem 1.5rem 4rem;
+}
+
+.verif-page-head {
+  margin-bottom: 1.5rem;
+}
+
+.verif-page-head h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.6vw, 2.75rem);
+  line-height: 1.05;
+  margin: 0 0 0.5rem;
+  color: var(--text);
+}
+
+.verif-page-head p {
+  margin: 0;
+  color: var(--text-muted);
+  max-width: 68ch;
+  font-size: 0.98rem;
+}
+
+.verif-page-head code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--text);
+}
+
+.verif-textarea-tall {
+  min-height: 360px;
+}
+
+.verif-preview-tall {
+  height: 455px;
+}
+
 /* Verificator modal — flat, calm, no blur or glow */
 .verif-dialog {
   width: min(1160px, calc(100vw - 2rem));
@@ -978,6 +1017,14 @@
   gap: 0.6rem;
   margin-top: 0.85rem;
   flex-wrap: wrap;
+}
+
+.btn-check-wide {
+  flex: 1;
+  min-width: 160px;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 0.95rem;
 }
 
 .validator-result {

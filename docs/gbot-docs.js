@@ -1037,14 +1037,20 @@
         clearTimeout(debounce);
         debounce = setTimeout(() => {
           const raw = valInput.value.trim();
-          if (!raw) return;
-          try {
-            lastParsedObj = JSON.parse(raw);
-            renderPreview(lastParsedObj);
-          } catch {
-            // Wait until valid JSON or Validate click
+          if (!raw) {
+            lastParsedObj = null;
+            resetSim();
+            setSimButtons(false);
+            if (previewMeta) previewMeta.textContent = "0 commands";
+            if (previewList) previewList.innerHTML = `<p class="preview-empty">Upload or paste a <code>.gbot</code> file to see its commands rendered here.</p>`;
+            if (valOut) {
+              valOut.hidden = true;
+              valOut.innerHTML = "";
+            }
+            return;
           }
-        }, 250);
+          runValidation();
+        }, 200);
       });
     }
 
@@ -1077,7 +1083,7 @@
       valSampleBtn.addEventListener("click", () => {
         const ex = document.getElementById("example-minimal");
         if (ex) {
-          valInput.value = ex.textContent.trim();
+          valInput.value = (ex.content ? ex.content.textContent : ex.textContent).trim();
           if (fileNameEl) fileNameEl.hidden = true;
           runValidation();
         }
@@ -1108,7 +1114,8 @@
   async function init() {
     wireStaticControls();
     try {
-      const res = await fetch("../gbot-data.json");
+      const dataUrl = document.body.getAttribute("data-data-url") || "../gbot-data.json";
+      const res = await fetch(dataUrl);
       DATA = await res.json();
       knownTypes = new Set(DATA.commands.map((c) => c.dollarType));
       renderStats();
