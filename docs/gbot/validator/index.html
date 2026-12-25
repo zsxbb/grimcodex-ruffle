@@ -7,15 +7,15 @@
   <meta name="description"
     content="Validate .gbot JSON files locally against GrimCodex / Grimoire rules, preview readable commands, and simulate execution step by step.">
   <meta name="theme-color" content="#0A0809">
-  <title>.gbot Validator — GrimCodex Ruffle</title>
+  <title>.gbot validator in grimcodexxxxxxx</title>
   <link rel="icon" type="image/png" href="../../assets/grimcodex-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="../../styles.css?v=3">
-  <link rel="stylesheet" href="../../gbot-docs.css?v=16">
-  <script src="../../gbot-docs.js?v=16" defer></script>
+  <link rel="stylesheet" href="../../gbot-docs.css?v=18">
+  <script src="../../gbot-docs.js?v=18" defer></script>
 </head>
 
 <body class="gbot-body" data-data-url="../../gbot-data.json">
@@ -58,7 +58,8 @@
           aria-label=".gbot JSON to validate" placeholder="Or paste .gbot JSON here..."></textarea>
 
         <div class="validator-actions">
-          <button type="button" id="load-sample" class="gbot-btn">Load sample</button>
+          <button type="button" id="download-gbot" class="gbot-btn gbot-btn-solid btn-check-wide" disabled>Download
+            .gbot</button>
           <button type="button" id="clear-verif" class="gbot-btn">Clear</button>
         </div>
 
@@ -89,70 +90,6 @@
       </div>
     </div>
   </main>
-
-  <template id="example-minimal">{
-    "$type": "Grimoire.Botting.Configuration, Grimoire",
-    "Author": "GrimCodex",
-    "Description": "Minimal valid farming template.",
-    "Commands": {
-    "$type": "System.Collections.Generic.List`1[[Grimoire.Botting.IBotCommand, Grimoire]], mscorlib",
-    "$values": [
-    {
-    "$type": "Grimoire.Botting.Commands.Misc.CmdLabel, Grimoire",
-    "Name": "START"
-    },
-    {
-    "$type": "Grimoire.Botting.Commands.Misc.Statements.CmdMapIsNot, Grimoire",
-    "Tag": "Map",
-    "Text": "Map is not",
-    "Value1": "battleon",
-    "Value2": ""
-    },
-    {
-    "$type": "Grimoire.Botting.Commands.Map.CmdJoin, Grimoire",
-    "Map": "battleon-a",
-    "Cell": "Enter",
-    "Pad": "Spawn",
-    "Try": 1
-    },
-    {
-    "$type": "Grimoire.Botting.Commands.Combat.CmdShortHunt, Grimoire",
-    "Map": "hydra-a",
-    "Cell": "Rune2",
-    "Pad": "Left",
-    "Monster": "*",
-    "ItemName": "Imp Flame",
-    "ItemType": 1,
-    "Quantity": "3",
-    "DelayAfterKill": 500,
-    "BlankFirst": true
-    },
-    {
-    "$type": "Grimoire.Botting.Commands.Misc.CmdGotoLabel, Grimoire",
-    "Label": "START"
-    }
-    ]
-    },
-    "Skills": {
-    "$type": "System.Collections.Generic.List`1[[Grimoire.Game.Data.Skill, Grimoire]], mscorlib",
-    "$values": [
-    { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 1", "Index": "1" },
-    { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 2", "Index": "2" },
-    { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 3", "Index": "3", "Type": 1, "SType": 0,
-    "SafeValue": 60 },
-    { "$type": "Grimoire.Game.Data.Skill, Grimoire", "Text": "Skill 4", "Index": "4" }
-    ]
-    },
-    "Drops": {
-    "$type": "System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib",
-    "$values": [ "Imp Flame" ]
-    },
-    "EnablePickup": true,
-    "InfiniteAttackRange": true,
-    "SkipCutscenes": true,
-    "SkillDelay": 150,
-    "BotDelay": 500
-    }</template>
 
   <div class="gbot-toast" id="gbot-toast" role="status" aria-live="polite"></div>
 </body>
