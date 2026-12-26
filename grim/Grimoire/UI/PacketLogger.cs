@@ -43,13 +43,21 @@ namespace Grimoire.UI
             InitializeComponent();
         }
 
+        private readonly object _packetBufLock = new object();
+        private readonly System.Text.StringBuilder _pendingPackets = new System.Text.StringBuilder();
+        private System.Windows.Forms.Timer _flushTimer;
+        private int _flushScheduled;
+
         private void btnClear_Click(object sender, EventArgs e)
         {
+            lock (_packetBufLock)
+                _pendingPackets.Clear();
             txtPackets.Clear();
         }
 
         private void btnCopy_Click(object sender, EventArgs e)
         {
+            FlushPendingPackets();
             if (txtPackets.Text.Length > 0)
             {
                 Clipboard.SetText(txtPackets.Text);
@@ -61,6 +69,7 @@ namespace Grimoire.UI
             //Proxy.Instance.ReceivedFromClient -= PacketCaptured;
             btnStart.Enabled = true;
             Flash.FlashCall -= FlashUtil_FlashCall;
+            FlushPendingPackets();
         }
 
         private void btnStart_Click(object sender, EventArgs e)
@@ -72,21 +81,104 @@ namespace Grimoire.UI
             Flash.FlashCall += FlashUtil_FlashCall;
         }
 
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible && IsHandleCreated)
+                FlushPendingPackets();
+            else if (!Visible && _flushTimer != null)
+                _flushTimer.Stop();
+        }
+
         private const int MaxPacketTextLength = 200000;
 
-        private void AppendPacket(string packet)
+        private void EnqueuePacket(string packet)
+        {
+            if (string.IsNullOrEmpty(packet) || IsDisposed)
+                return;
+
+            lock (_packetBufLock)
+            {
+                _pendingPackets.Append(packet);
+                _pendingPackets.Append(Environment.NewLine);
+                if (_pendingPackets.Length > MaxPacketTextLength)
+                {
+                    string cur = _pendingPackets.ToString();
+                    int cut = cur.Length / 2;
+                    int nl = cur.IndexOf('\n', cut);
+                    _pendingPackets.Clear();
+                    if (nl >= 0 && nl + 1 < cur.Length)
+                        _pendingPackets.Append(cur, nl + 1, cur.Length - (nl + 1));
+                }
+            }
+
+            if (!IsHandleCreated || !Visible)
+                return;
+
+            if (System.Threading.Interlocked.CompareExchange(ref _flushScheduled, 1, 0) != 0)
+                return;
+
+            Action startTimer = () =>
+            {
+                if (IsDisposed || !IsHandleCreated)
+                {
+                    System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+                    return;
+                }
+                if (_flushTimer == null)
+                {
+                    _flushTimer = new System.Windows.Forms.Timer { Interval = 40 };
+                    _flushTimer.Tick += (s, ev) =>
+                    {
+                        _flushTimer.Stop();
+                        System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+                        FlushPendingPackets();
+                    };
+                }
+                if (!_flushTimer.Enabled)
+                    _flushTimer.Start();
+            };
+
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(startTimer); }
+                catch { System.Threading.Interlocked.Exchange(ref _flushScheduled, 0); }
+            }
+            else
+            {
+                startTimer();
+            }
+        }
+
+        private void FlushPendingPackets()
         {
             if (txtPackets == null || txtPackets.IsDisposed)
                 return;
-            if (txtPackets.TextLength > MaxPacketTextLength)
+
+            string chunk = null;
+            lock (_packetBufLock)
             {
-                string current = txtPackets.Text;
-                int cut = current.Length / 2;
-                int nl = current.IndexOf('\n', cut);
-                txtPackets.Text = nl >= 0 && nl + 1 < current.Length ? current.Substring(nl + 1) : string.Empty;
-                txtPackets.SelectionStart = txtPackets.TextLength;
+                if (_pendingPackets.Length > 0)
+                {
+                    chunk = _pendingPackets.ToString();
+                    _pendingPackets.Clear();
+                }
             }
-            txtPackets.AppendText(packet + Environment.NewLine);
+
+            if (string.IsNullOrEmpty(chunk))
+                return;
+
+            if (txtPackets.TextLength + chunk.Length > MaxPacketTextLength)
+            {
+                string combined = txtPackets.Text + chunk;
+                int cut = combined.Length / 2;
+                int nl = combined.IndexOf('\n', cut);
+                txtPackets.Text = nl >= 0 && nl + 1 < combined.Length ? combined.Substring(nl + 1) : string.Empty;
+                txtPackets.SelectionStart = txtPackets.TextLength;
+                return;
+            }
+
+            txtPackets.AppendText(chunk);
         }
 
         private void FlashUtil_FlashCall(object flash, string function, params object[] args)
@@ -96,25 +188,15 @@ namespace Grimoire.UI
 
             if (function == "packetFromClient")
             {
-                string packet = args[0].ToString();
-                if (txtPackets.IsHandleCreated && !txtPackets.IsDisposed)
-                {
-                    txtPackets.BeginInvoke((Action)delegate
-                    {
-                        AppendPacket(packet);
-                    });
-                }
+                EnqueuePacket(args[0].ToString());
             }
         }
 
         private void PacketCaptured(Networking.Message msg)
         {
-            if (msg.RawContent != null && msg.RawContent.Contains("%xt%zm%") && txtPackets.IsHandleCreated && !txtPackets.IsDisposed)
+            if (msg.RawContent != null && msg.RawContent.Contains("%xt%zm%"))
             {
-                txtPackets.BeginInvoke((Action)delegate
-                {
-                    AppendPacket(msg.RawContent);
-                });
+                EnqueuePacket(msg.RawContent);
             }
         }
 
@@ -129,9 +211,19 @@ namespace Grimoire.UI
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && components != null)
+            if (disposing)
             {
-                components.Dispose();
+                Flash.FlashCall -= FlashUtil_FlashCall;
+                if (_flushTimer != null)
+                {
+                    _flushTimer.Stop();
+                    _flushTimer.Dispose();
+                    _flushTimer = null;
+                }
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }

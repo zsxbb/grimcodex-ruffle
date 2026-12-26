@@ -69,10 +69,9 @@ namespace Grimoire.UI
             SerializationBinder = GrimoireSerializationBinder.Instance
         };
 
-        public static BotManager Instance
-        {
-            get;
-        }
+        private static BotManager _instance;
+        public static BotManager Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new BotManager()) : _instance;
+        public static BotManager ExistingInstance => (_instance != null && !_instance.IsDisposed) ? _instance : null;
 
         public IBotEngine ActiveBotEngine
         {
@@ -167,6 +166,7 @@ namespace Grimoire.UI
 
         private BotManager()
         {
+            _instance = this;
             InitializeComponent();
             InitializeEditTab();
             RepairHighDpiTabAnchors();
@@ -459,14 +459,14 @@ namespace Grimoire.UI
             _statementCommands = JsonConvert.DeserializeObject<List<StatementCommand>>(Resources.statementcmds, _serializerSettings);
             _defaultControlText = JsonConvert.DeserializeObject<Dictionary<string, string>>(Resources.defaulttext, _serializerSettings);
             OptionsManager.StateChanged += OnOptionsStateChanged;
-            chkEnableSettings.Checked = OptionsManager.IsRunning;
+            SyncOptionsFromState();
             Config c = Config.Load(Application.StartupPath + "\\config.cfg");
             string font = c.Get("font");
             //float fontSize = float.Parse(Config.Load(Application.StartupPath + "\\config.cfg").Get("fontSize") ?? "8.25", System.Globalization.CultureInfo.InvariantCulture.NumberFormat);
             if (font != null)
                 this.Font = new Font(font, 8.25f, FontStyle.Regular, GraphicsUnit.Point, 0);
             CodexThemeEngine.EnsureFormDpiScaled(this);
-            ApplyDpiScaling();
+            ApplyDpiScaling(null, c);
             if (font != null)
                 UISkinManager.ApplyThemeToControl(this);
             else
@@ -479,11 +479,23 @@ namespace Grimoire.UI
             ApplyEditTabCueBanners();
         }
 
-        public void ApplyDpiScaling(int? commandsSizeOverride = null)
+        private void SyncOptionsFromState()
+        {
+            chkInfiniteRange.Checked = OptionsManager.InfiniteRange;
+            chkProvoke.Checked = OptionsManager.ProvokeMonsters;
+            chkMagnet.Checked = OptionsManager.EnemyMagnet;
+            chkLag.Checked = OptionsManager.LagKiller;
+            chkHidePlayers.Checked = OptionsManager.HidePlayers;
+            chkSkipCutscenes.Checked = OptionsManager.SkipCutscenes;
+            chkDisableAnims.Checked = OptionsManager.DisableAnimations;
+            chkEnableSettings.Checked = OptionsManager.IsRunning;
+        }
+
+        public void ApplyDpiScaling(int? commandsSizeOverride = null, Config loadedConfig = null)
         {
             float scaleFactor = CodexThemeEngine.GetDpiScale(this);
 
-            Config c = Config.Load(Application.StartupPath + "\\config.cfg");
+            Config c = loadedConfig ?? Config.Load(Application.StartupPath + "\\config.cfg");
             string font = c.Get("font");
             int commandsSize = commandsSizeOverride ?? int.Parse(c.Get("CommandsSize") ?? "60");
             float baseFontSize = commandsSize / 4f - 6.5f;
@@ -1902,18 +1914,130 @@ namespace Grimoire.UI
             AddCommand(new CmdLogout(), (ModifierKeys & Keys.Control) == Keys.Control);
         }
 
-        private void UpdateTree()
+        private readonly object _botIndexLock = new object();
+        private string _indexedBotRoot;
+        private string[] _indexedBotFiles;
+        private string[] _indexedBotRelPaths;
+        private volatile bool _botIndexDirty = true;
+        private FileSystemWatcher _botDirWatcher;
+        private bool _suppressSavedTextChanged;
+
+        private void EnsureBotDirWatcher(string rootDir)
         {
-            if (!string.IsNullOrEmpty(txtSaved.Text) && Directory.Exists(txtSaved.Text))
+            if (string.Equals(_indexedBotRoot, rootDir, StringComparison.OrdinalIgnoreCase) && _botDirWatcher != null)
+                return;
+
+            DisposeBotDirWatcher();
+            if (string.IsNullOrEmpty(rootDir) || !Directory.Exists(rootDir))
+                return;
+
+            try
+            {
+                var watcher = new FileSystemWatcher(rootDir)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
+                    EnableRaisingEvents = true
+                };
+                FileSystemEventHandler markDirty = (s, ev) => _botIndexDirty = true;
+                RenamedEventHandler markDirtyRenamed = (s, ev) => _botIndexDirty = true;
+                watcher.Created += markDirty;
+                watcher.Deleted += markDirty;
+                watcher.Renamed += markDirtyRenamed;
+                _botDirWatcher = watcher;
+                this.Disposed -= BotManager_CleanupWatcher;
+                this.Disposed += BotManager_CleanupWatcher;
+            }
+            catch { }
+        }
+
+        private void BotManager_CleanupWatcher(object sender, EventArgs e)
+        {
+            DisposeBotDirWatcher();
+        }
+
+        private void DisposeBotDirWatcher()
+        {
+            FileSystemWatcher w = _botDirWatcher;
+            _botDirWatcher = null;
+            if (w != null)
+            {
+                try { w.EnableRaisingEvents = false; } catch { }
+                try { w.Dispose(); } catch { }
+            }
+        }
+
+        private bool TryGetBotIndex(string rootDir, bool forceRefresh, out string[] files, out string[] relPaths)
+        {
+            files = null;
+            relPaths = null;
+            if (string.IsNullOrEmpty(rootDir) || !Directory.Exists(rootDir))
+                return false;
+
+            EnsureBotDirWatcher(rootDir);
+
+            lock (_botIndexLock)
+            {
+                bool sameDir = string.Equals(_indexedBotRoot, rootDir, StringComparison.OrdinalIgnoreCase);
+                if (!forceRefresh && sameDir && !_botIndexDirty && _indexedBotFiles != null && _indexedBotRelPaths != null)
+                {
+                    files = _indexedBotFiles;
+                    relPaths = _indexedBotRelPaths;
+                    return true;
+                }
+            }
+
+            string[] scanned;
+            try
+            {
+                scanned = Directory.GetFiles(rootDir, "*.gbot", SearchOption.AllDirectories);
+            }
+            catch
+            {
+                return false;
+            }
+
+            int rootLen = rootDir.Length;
+            string[] rels = new string[scanned.Length];
+            for (int i = 0; i < scanned.Length; i++)
+            {
+                rels[i] = scanned[i].Substring(rootLen).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+
+            lock (_botIndexLock)
+            {
+                _indexedBotRoot = rootDir;
+                _indexedBotFiles = scanned;
+                _indexedBotRelPaths = rels;
+                _botIndexDirty = false;
+                files = scanned;
+                relPaths = rels;
+            }
+            return true;
+        }
+
+        private void UpdateTree(bool forceRescan = false)
+        {
+            string rootDir = txtSaved.Text;
+            if (!string.IsNullOrEmpty(rootDir) && Directory.Exists(rootDir))
             {
                 if (!string.IsNullOrWhiteSpace(txtSearchBot?.Text))
                 {
-                    PerformBotSearch();
+                    PerformBotSearch(forceRescan);
                     return;
                 }
-                lblBots.Text = string.Format("Number of Bots: {0}", Directory.EnumerateFiles(txtSaved.Text, "*.gbot", SearchOption.AllDirectories).Count());
-                treeBots.Nodes.Clear();
-                AddTreeNodes(treeBots, txtSaved.Text);
+                int count = TryGetBotIndex(rootDir, forceRescan, out string[] files, out _) ? files.Length : 0;
+                lblBots.Text = string.Format("Number of Bots: {0}", count);
+                treeBots.BeginUpdate();
+                try
+                {
+                    treeBots.Nodes.Clear();
+                    PopulateBotTreeNodes(treeBots.Nodes, rootDir);
+                }
+                finally
+                {
+                    treeBots.EndUpdate();
+                }
             }
         }
 
@@ -1932,51 +2056,62 @@ namespace Grimoire.UI
             }
         }
 
-        private void PerformBotSearch()
+        private void PerformBotSearch(bool forceRescan = false)
         {
-            if (string.IsNullOrEmpty(txtSaved.Text) || !Directory.Exists(txtSaved.Text))
+            string rootDir = txtSaved.Text;
+            if (string.IsNullOrEmpty(rootDir) || !Directory.Exists(rootDir))
                 return;
 
             string query = txtSearchBot.Text.Trim();
             if (string.IsNullOrEmpty(query))
             {
-                lblBots.Text = string.Format("Number of Bots: {0}", Directory.EnumerateFiles(txtSaved.Text, "*.gbot", SearchOption.AllDirectories).Count());
-                treeBots.Nodes.Clear();
-                AddTreeNodes(treeBots, txtSaved.Text);
+                int count = TryGetBotIndex(rootDir, forceRescan, out string[] indexed, out _) ? indexed.Length : 0;
+                lblBots.Text = string.Format("Number of Bots: {0}", count);
+                treeBots.BeginUpdate();
+                try
+                {
+                    treeBots.Nodes.Clear();
+                    PopulateBotTreeNodes(treeBots.Nodes, rootDir);
+                }
+                finally
+                {
+                    treeBots.EndUpdate();
+                }
                 return;
             }
 
-            string rootDir = txtSaved.Text;
-            string[] allFiles;
-            try
-            {
-                allFiles = Directory.GetFiles(rootDir, "*.gbot", SearchOption.AllDirectories);
-            }
-            catch
-            {
+            if (!TryGetBotIndex(rootDir, forceRescan, out string[] allFiles, out string[] relPaths))
                 return;
-            }
 
             string[] keywords = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
-            List<string> matches = new List<string>();
-            foreach (string file in allFiles)
+            List<int> matchIndices = new List<int>();
+            for (int i = 0; i < allFiles.Length; i++)
             {
-                string relPath = file.Substring(rootDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (keywords.All(k => relPath.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0))
+                string relPath = relPaths[i];
+                bool ok = true;
+                for (int k = 0; k < keywords.Length; k++)
                 {
-                    matches.Add(file);
+                    if (relPath.IndexOf(keywords[k], StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        ok = false;
+                        break;
+                    }
                 }
+                if (ok)
+                    matchIndices.Add(i);
             }
 
-            lblBots.Text = $"Found: {matches.Count} of {allFiles.Length} bots";
+            lblBots.Text = $"Found: {matchIndices.Count} of {allFiles.Length} bots";
             treeBots.BeginUpdate();
             try
             {
                 treeBots.Nodes.Clear();
-                foreach (string file in matches)
+                for (int m = 0; m < matchIndices.Count; m++)
                 {
-                    string relPath = file.Substring(rootDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    int idx = matchIndices[m];
+                    string file = allFiles[idx];
+                    string relPath = relPaths[idx];
                     string relDir = Path.GetDirectoryName(relPath);
                     string nodeText = string.IsNullOrEmpty(relDir)
                         ? Path.GetFileName(file)
@@ -2042,43 +2177,53 @@ namespace Grimoire.UI
             }
         }
 
-        private void AddTreeNodes(TreeNode node, string path)
+        private static void PopulateBotTreeNodes(TreeNodeCollection nodes, string path)
         {
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (TreeNode n in nodes)
+                existing.Add(n.Text);
+
             foreach (string item in Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly))
             {
                 string add = Path.GetFileName(item);
-                if (node.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add))
+                if (existing.Add(add))
                 {
-                    node.Nodes.Add(add).Nodes.Add("Loading...");
+                    nodes.Add(add).Nodes.Add("Loading...");
                 }
             }
             foreach (string item2 in Directory.EnumerateFiles(path, "*.gbot", SearchOption.TopDirectoryOnly))
             {
                 string add2 = Path.GetFileName(item2);
-                if (node.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add2))
+                if (existing.Add(add2))
                 {
-                    node.Nodes.Add(add2);
+                    nodes.Add(add2);
                 }
+            }
+        }
+
+        private void AddTreeNodes(TreeNode node, string path)
+        {
+            treeBots.BeginUpdate();
+            try
+            {
+                PopulateBotTreeNodes(node.Nodes, path);
+            }
+            finally
+            {
+                treeBots.EndUpdate();
             }
         }
 
         private void AddTreeNodes(TreeView tree, string path)
         {
-            foreach (string item in Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly))
+            tree.BeginUpdate();
+            try
             {
-                string add = Path.GetFileName(item);
-                if (tree.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add))
-                {
-                    tree.Nodes.Add(add).Nodes.Add("Loading...");
-                }
+                PopulateBotTreeNodes(tree.Nodes, path);
             }
-            foreach (string item2 in Directory.EnumerateFiles(path, "*.gbot", SearchOption.TopDirectoryOnly))
+            finally
             {
-                string add2 = Path.GetFileName(item2);
-                if (tree.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add2))
-                {
-                    tree.Nodes.Add(add2);
-                }
+                tree.EndUpdate();
             }
         }
 
@@ -2098,7 +2243,7 @@ namespace Grimoire.UI
                         MessageBox.Show("Unable to create directory: " + ex.Message, "Grimoire", MessageBoxButtons.OK, MessageBoxIcon.Hand);
                     }
                 }
-                UpdateTree();
+                UpdateTree(forceRescan: true);
             }
         }
 
@@ -2634,8 +2779,7 @@ namespace Grimoire.UI
 
         static BotManager()
         {
-            Instance = new BotManager();
-            Log = new LogForm();
+            Log = LogForm.Instance;
         }
 
         private void btnBuyFast_Click(object sender, EventArgs e)
@@ -2755,14 +2899,25 @@ namespace Grimoire.UI
         {
             if (e.TabPage == tabBots)
             {
-                this.txtSaved.Text = Path.Combine(Application.StartupPath, "Bots");
+                string targetDir = Path.Combine(Application.StartupPath, "Bots");
                 try
                 {
                     string botsDir = ClientConfig.GetValue(ClientConfig.C_BOTS_DIR);
                     if (Directory.Exists(botsDir))
-                        this.txtSaved.Text = botsDir;
+                        targetDir = botsDir;
                 }
                 catch { }
+
+                _suppressSavedTextChanged = true;
+                try
+                {
+                    if (!string.Equals(this.txtSaved.Text, targetDir, StringComparison.OrdinalIgnoreCase))
+                        this.txtSaved.Text = targetDir;
+                }
+                finally
+                {
+                    _suppressSavedTextChanged = false;
+                }
                 UpdateTree();
             }
             else if (e.TabPage == tabMisc)
@@ -2773,6 +2928,8 @@ namespace Grimoire.UI
 
         private void txtSaved_TextChanged(object sender, EventArgs e)
         {
+            if (_suppressSavedTextChanged)
+                return;
             UpdateTree();
         }
 

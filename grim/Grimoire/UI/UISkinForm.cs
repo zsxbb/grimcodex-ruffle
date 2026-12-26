@@ -238,7 +238,15 @@ namespace Grimoire.UI
         private void UISkinForm_Load(object sender, EventArgs e)
         {
             PopulatePresets();
-            SyncFromActiveColors();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible)
+            {
+                SyncFromActiveColors();
+            }
         }
 
         public void SyncFromActiveColors()

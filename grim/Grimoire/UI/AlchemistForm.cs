@@ -14,13 +14,16 @@ namespace Grimoire.UI
 {
     public partial class AlchemistForm : GrimDarkForm
     {
-        public static AlchemistForm Instance { get; } = new AlchemistForm();
+        private static AlchemistForm _instance;
+        public static AlchemistForm Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new AlchemistForm()) : _instance;
 
         public static bool IsActive { get; private set; }
 
         private const string SearchPlaceholder = "Search...";
         private CancellationTokenSource _cts;
         private bool _isBrewing = false;
+        private bool _suppressPotionSelectionChanged;
+        private bool _loaded;
 
         private AlchemistForm()
         {
@@ -32,7 +35,13 @@ namespace Grimoire.UI
         {
             ApplyBoxDefaultDarkTheme();
             UpdateStatusLabelMaxWidth();
-            InitRecipeList();
+            InitRecipeList(updateStatus: false);
+            _loaded = true;
+            if (Visible && !_isBrewing && cmbPotions != null && cmbPotions.Items.Count > 0)
+            {
+                Player.Inventory?.InvalidateCache();
+                UpdateMaterialStatus();
+            }
         }
 
         private void pnlStatus_SizeChanged(object sender, EventArgs e)
@@ -57,7 +66,7 @@ namespace Grimoire.UI
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (Visible && !_isBrewing && cmbPotions != null && cmbPotions.Items.Count > 0)
+            if (_loaded && Visible && !_isBrewing && cmbPotions != null && cmbPotions.Items.Count > 0)
             {
                 Player.Inventory?.InvalidateCache();
                 UpdateMaterialStatus();
@@ -132,8 +141,9 @@ namespace Grimoire.UI
             btnRefresh.ForeColor = Color.White;
         }
 
-        private void InitRecipeList(string filter = "")
+        private void InitRecipeList(string filter = "", bool updateStatus = true)
         {
+            _suppressPotionSelectionChanged = true;
             try
             {
                 cmbPotions.BeginUpdate();
@@ -162,9 +172,11 @@ namespace Grimoire.UI
             finally
             {
                 cmbPotions.EndUpdate();
+                _suppressPotionSelectionChanged = false;
             }
 
-            UpdateMaterialStatus();
+            if (updateStatus)
+                UpdateMaterialStatus();
         }
 
         private void txtSearch_Enter(object sender, EventArgs e)
@@ -194,6 +206,8 @@ namespace Grimoire.UI
 
         private void cmbPotions_SelectedIndexChanged(object sender, EventArgs e)
         {
+            if (_suppressPotionSelectionChanged)
+                return;
             UpdateMaterialStatus();
         }
 
@@ -285,8 +299,10 @@ namespace Grimoire.UI
                 return;
             }
 
+            var invItems = Player.Inventory?.Items;
+
             // 1. Dragon Runestone (Catalyst)
-            int runestoneQty = GetInventoryItemQty(AlchemistData.DragonRunestoneId, AlchemistData.DragonRunestoneName);
+            int runestoneQty = GetInventoryItemQty(AlchemistData.DragonRunestoneId, AlchemistData.DragonRunestoneName, invItems);
             lblCatalystTitle.Text = "Dragon Runestone [7132]:";
             if (runestoneQty > 0)
             {
@@ -301,7 +317,7 @@ namespace Grimoire.UI
 
             // 2. Reagent 1
             int.TryParse(recipe.Reagent1Id, out int r1Id);
-            int r1Qty = GetInventoryItemQty(r1Id, recipe.Reagent1);
+            int r1Qty = GetInventoryItemQty(r1Id, recipe.Reagent1, invItems);
             lblReagent1Title.Text = $"{recipe.Reagent1} [{recipe.Reagent1Id}]:";
             if (r1Qty > 0)
             {
@@ -319,7 +335,7 @@ namespace Grimoire.UI
             if (recipe.HasReagent2)
             {
                 int.TryParse(recipe.Reagent2Id, out int r2Id);
-                r2Qty = GetInventoryItemQty(r2Id, recipe.Reagent2);
+                r2Qty = GetInventoryItemQty(r2Id, recipe.Reagent2, invItems);
                 lblReagent2Title.Text = $"{recipe.Reagent2} [{recipe.Reagent2Id}]:";
                 if (r2Qty > 0)
                 {
@@ -340,9 +356,8 @@ namespace Grimoire.UI
             }
 
             // 4. Target Potion in Bag (Detect ID & Quantity)
-            var invItems = Player.Inventory?.Items;
             var potItem = invItems?.FirstOrDefault(i => i != null && !string.IsNullOrEmpty(i.Name) && i.Name.Equals(recipe.PotionName, StringComparison.OrdinalIgnoreCase));
-            if (potItem == null && !string.IsNullOrEmpty(recipe.PotionName))
+            if (potItem == null && (invItems == null || invItems.Count == 0) && !string.IsNullOrEmpty(recipe.PotionName))
             {
                 try { potItem = Player.Inventory?.GetItemByName(recipe.PotionName); } catch { }
             }
@@ -363,11 +378,11 @@ namespace Grimoire.UI
             }
         }
 
-        private int GetInventoryItemQty(int itemId, string itemName)
+        private int GetInventoryItemQty(int itemId, string itemName, List<Game.Data.InventoryItem> cachedItems = null)
         {
             try
             {
-                var items = Player.Inventory?.Items;
+                var items = cachedItems ?? Player.Inventory?.Items;
                 if (items != null && items.Count > 0)
                 {
                     if (itemId > 0)
@@ -381,6 +396,7 @@ namespace Grimoire.UI
                         var byName = items.FirstOrDefault(i => i != null && !string.IsNullOrEmpty(i.Name) && i.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase));
                         if (byName != null) return byName.Quantity;
                     }
+                    return 0;
                 }
 
                 if (!string.IsNullOrEmpty(itemName))

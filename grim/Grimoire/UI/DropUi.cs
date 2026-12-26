@@ -343,18 +343,155 @@ namespace Grimoire.UI
         }
         #endregion
 
+        private readonly object _dropQueueLock = new object();
+        private readonly Queue<DropMutation> _dropQueue = new Queue<DropMutation>();
+        private int _dropFlushScheduled;
+
+        private struct DropMutation
+        {
+            public bool IsRemove;
+            public string RemoveName;
+            public InventoryItem AddItem;
+        }
+
+        private void ScheduleDropFlush()
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _dropFlushScheduled, 1, 0) != 0)
+                return;
+
+            Action flush = FlushPendingDropMutations;
+            if (IsDisposed || Disposing)
+            {
+                System.Threading.Interlocked.Exchange(ref _dropFlushScheduled, 0);
+                return;
+            }
+
+            if (IsHandleCreated)
+            {
+                if (InvokeRequired)
+                {
+                    try { BeginInvoke(flush); }
+                    catch { System.Threading.Interlocked.Exchange(ref _dropFlushScheduled, 0); }
+                }
+                else
+                {
+                    flush();
+                }
+                return;
+            }
+
+            Root root = Root.Instance;
+            if (root != null && !root.IsDisposed && root.IsHandleCreated)
+            {
+                if (root.InvokeRequired)
+                {
+                    try { root.BeginInvoke(flush); }
+                    catch { System.Threading.Interlocked.Exchange(ref _dropFlushScheduled, 0); }
+                }
+                else
+                {
+                    flush();
+                }
+                return;
+            }
+
+            System.Threading.Interlocked.Exchange(ref _dropFlushScheduled, 0);
+        }
+
+        private void FlushPendingDropMutations()
+        {
+            System.Threading.Interlocked.Exchange(ref _dropFlushScheduled, 0);
+            if (IsDisposed || Disposing || listView == null || listView.IsDisposed)
+                return;
+
+            List<DropMutation> batch = null;
+            lock (_dropQueueLock)
+            {
+                if (_dropQueue.Count == 0)
+                    return;
+                batch = new List<DropMutation>(_dropQueue.Count);
+                while (_dropQueue.Count > 0)
+                    batch.Add(_dropQueue.Dequeue());
+            }
+
+            bool changed = false;
+            listView.BeginUpdate();
+            try
+            {
+                foreach (DropMutation op in batch)
+                {
+                    if (op.IsRemove)
+                    {
+                        var existing = listView.Items.Cast<ListViewItem>()
+                            .FirstOrDefault(i => i.Text.EqualsIgnoreCase(op.RemoveName));
+                        if (existing != null)
+                        {
+                            listView.Items.Remove(existing);
+                            changed = true;
+                        }
+                    }
+                    else if (op.AddItem != null && !string.IsNullOrWhiteSpace(op.AddItem.Name))
+                    {
+                        InventoryItem item = op.AddItem;
+                        if (blacklisted.Contains(item.Name))
+                            continue;
+
+                        ListViewItem existing = null;
+                        foreach (ListViewItem lvi in listView.Items)
+                        {
+                            if (lvi.Text.EqualsIgnoreCase(item.Name))
+                            {
+                                existing = lvi;
+                                break;
+                            }
+                        }
+
+                        if (existing != null)
+                        {
+                            if (int.TryParse(existing.SubItems[1].Text, out int qty))
+                                existing.SubItems[1].Text = (qty + item.Quantity).ToString();
+                            if (item.Id > 0)
+                                existing.Tag = item;
+                            changed = true;
+                        }
+                        else
+                        {
+                            var lvi = new ListViewItem(item.Name);
+                            lvi.Tag = item;
+                            lvi.SubItems.Add(item.Quantity.ToString());
+                            lvi.SubItems.Add(item.Category ?? "Item");
+                            string acmember = (item.IsAcItem ? "AC" : "No") + " | " + (item.IsMemberOnly ? "Yes" : "Free");
+                            lvi.SubItems.Add(acmember);
+                            listView.Items.Add(lvi);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                listView.EndUpdate();
+            }
+
+            if (changed)
+                UpdateDropCount();
+
+            bool more;
+            lock (_dropQueueLock)
+                more = _dropQueue.Count > 0;
+            if (more)
+                ScheduleDropFlush();
+        }
+
         public void RemoveItem(string itemName)
         {
             if (string.IsNullOrEmpty(itemName)) return;
 
-            if (!EnsureUiThread(() => RemoveItem(itemName)))
-                return;
-
-            var item = listView.Items.Cast<ListViewItem>().FirstOrDefault(i => i.Text.EqualsIgnoreCase(itemName));
-            if (item == null)
-                return;
-            listView.Items.Remove(item);
-            UpdateDropCount();
+            lock (_dropQueueLock)
+            {
+                _dropQueue.Enqueue(new DropMutation { IsRemove = true, RemoveName = itemName });
+            }
+            ScheduleDropFlush();
         }
 
         public void AddItem(InventoryItem item)
@@ -362,38 +499,11 @@ namespace Grimoire.UI
             if (item == null || string.IsNullOrWhiteSpace(item.Name))
                 return;
 
-            if (!EnsureUiThread(() => AddItem(item)))
-                return;
-
-            if (blacklisted.Contains(item.Name))
-                return;
-
-            // check existing
-            foreach (ListViewItem i in listView.Items)
+            lock (_dropQueueLock)
             {
-                if (i.Text.EqualsIgnoreCase(item.Name))
-                {
-                    if (int.TryParse(i.SubItems[1].Text, out int qty))
-                    {
-                        i.SubItems[1].Text = (qty + item.Quantity).ToString();
-                    }
-                    if (IsHandleCreated && Visible && i.ListView != null)
-                        i.ListView.Invalidate(i.Bounds);
-                    UpdateDropCount();
-                    return;
-                }
+                _dropQueue.Enqueue(new DropMutation { IsRemove = false, AddItem = item });
             }
-
-            // add new
-            var lvi = new ListViewItem(item.Name);
-            lvi.Tag = item;
-            lvi.SubItems.Add(item.Quantity.ToString());
-            lvi.SubItems.Add(item.Category ?? "Item");
-            string acmember = (item.IsAcItem ? "AC" : "No") + " | " + (item.IsMemberOnly ? "Yes" : "Free");
-            lvi.SubItems.Add(acmember);
-            listView.Items.Add(lvi);
-
-            UpdateDropCount();
+            ScheduleDropFlush();
         }
 
         private async void btnTakeDrop_Click(object sender, EventArgs e)

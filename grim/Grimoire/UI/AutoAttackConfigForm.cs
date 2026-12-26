@@ -204,10 +204,11 @@ namespace Grimoire.UI
             };
         }
 
+        private int _liveSkillFetchSeq;
+
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            PopulateKeyChoices();
             ApplyResponsiveLayout(setInitialSize: !_layoutInitialized);
             _layoutInitialized = true;
         }
@@ -315,9 +316,10 @@ namespace Grimoire.UI
 
         public void RefreshOnOpen()
         {
+            bool isLoggedIn = Player.IsLoggedIn;
             RefreshClassAutoComplete();
-            PopulateKeyChoices();
-            RefreshRotationList();
+            PopulateKeyChoices(isLoggedIn);
+            RefreshRotationList(-1, isLoggedIn);
             UpdatePreview();
             if (string.IsNullOrWhiteSpace(txtClass.Text))
             {
@@ -413,21 +415,29 @@ namespace Grimoire.UI
 
         private void RefreshLiveSkillNamesAsync(string targetClass)
         {
-            if (!Player.IsLoggedIn || string.IsNullOrWhiteSpace(targetClass))
+            int seq = System.Threading.Interlocked.Increment(ref _liveSkillFetchSeq);
+            bool isLoggedIn = Player.IsLoggedIn;
+            if (!isLoggedIn || string.IsNullOrWhiteSpace(targetClass))
             {
                 _liveSkillClass = string.Empty;
                 _liveSkillNames.Clear();
-                PopulateKeyChoices();
-                RefreshRotationList();
+                PopulateKeyChoices(isLoggedIn);
+                RefreshRotationList(-1, isLoggedIn);
                 return;
             }
 
             string capturedClass = targetClass.Trim();
+            string capturedUser = Player.Username ?? string.Empty;
             Task.Run(() =>
             {
+                if (System.Threading.Volatile.Read(ref _liveSkillFetchSeq) != seq)
+                    return;
+
                 var fetched = new Dictionary<int, string>();
                 for (int idx = 1; idx <= 5; idx++)
                 {
+                    if (System.Threading.Volatile.Read(ref _liveSkillFetchSeq) != seq)
+                        return;
                     try
                     {
                         string name = Skill.GetSkillName(idx.ToString());
@@ -437,30 +447,46 @@ namespace Grimoire.UI
                     catch { }
                 }
 
-                if (IsDisposed || !IsHandleCreated)
+                if (IsDisposed || !IsHandleCreated || System.Threading.Volatile.Read(ref _liveSkillFetchSeq) != seq)
                     return;
 
                 try
                 {
                     BeginInvoke(new Action(() =>
                     {
-                        if (IsDisposed)
+                        if (IsDisposed || System.Threading.Volatile.Read(ref _liveSkillFetchSeq) != seq)
                             return;
+                        bool stillLoggedIn = Player.IsLoggedIn;
+                        if (!stillLoggedIn)
+                            return;
+                        if (!string.IsNullOrEmpty(capturedUser) &&
+                            !string.Equals(Player.Username ?? string.Empty, capturedUser, StringComparison.OrdinalIgnoreCase))
+                            return;
+
+                        string currentTxt = txtClass?.Text?.Trim();
+                        if (!string.IsNullOrEmpty(currentTxt) &&
+                            !string.Equals(currentTxt, capturedClass, StringComparison.OrdinalIgnoreCase))
+                            return;
+
                         _liveSkillClass = capturedClass;
                         _liveSkillNames.Clear();
                         foreach (var kv in fetched)
                             _liveSkillNames[kv.Key] = kv.Value;
-                        PopulateKeyChoices();
-                        RefreshRotationList();
+                        PopulateKeyChoices(stillLoggedIn);
+                        RefreshRotationList(-1, stillLoggedIn);
                     }));
                 }
                 catch { }
             });
         }
 
-        private bool ShouldShowLiveSkillNames()
+        private bool ShouldShowLiveSkillNames(bool? isLoggedInOverride = null)
         {
-            if (!Player.IsLoggedIn || string.IsNullOrWhiteSpace(_liveSkillClass) || _liveSkillNames.Count == 0)
+            if (string.IsNullOrWhiteSpace(_liveSkillClass) || _liveSkillNames.Count == 0)
+                return false;
+
+            bool isLoggedIn = isLoggedInOverride ?? Player.IsLoggedIn;
+            if (!isLoggedIn)
                 return false;
 
             string selectedClass = txtClass?.Text?.Trim();
@@ -468,12 +494,12 @@ namespace Grimoire.UI
                    string.Equals(selectedClass, _liveSkillClass, StringComparison.OrdinalIgnoreCase);
         }
 
-        private void PopulateKeyChoices()
+        private void PopulateKeyChoices(bool? isLoggedInOverride = null)
         {
             int prevIdx = cmbKey.SelectedIndex;
             cmbKey.Items.Clear();
 
-            bool showLive = ShouldShowLiveSkillNames();
+            bool showLive = ShouldShowLiveSkillNames(isLoggedInOverride);
             for (int grimIdx = 1; grimIdx <= 5; grimIdx++)
             {
                 int keyboardKey = grimIdx + 1;
@@ -601,9 +627,9 @@ namespace Grimoire.UI
             }
         }
 
-        private void RefreshRotationList(int selectIndex = -1)
+        private void RefreshRotationList(int selectIndex = -1, bool? isLoggedInOverride = null)
         {
-            bool showLive = ShouldShowLiveSkillNames();
+            bool showLive = ShouldShowLiveSkillNames(isLoggedInOverride);
             lstRotation.BeginUpdate();
             try
             {

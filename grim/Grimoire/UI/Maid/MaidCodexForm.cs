@@ -131,29 +131,86 @@ namespace Grimoire.UI.Maid
             };
         }
 
+        private bool _loaded;
+        private int _serverDetectSeq;
+
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
             foreach (var pane in _panes)
             {
                 pane.ApplyPostThemeTweaks();
-                pane.RefreshDetectedServer();
             }
-            _tabAccounts.SyncTabPages();
+            _loaded = true;
+            if (this.Visible)
+            {
+                if (_tabAccounts != null && !_tabAccounts.IsDisposed)
+                    _tabAccounts.SyncTabPages();
+                RefreshDetectedServersAsync();
+            }
         }
 
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (this.Visible)
+            if (_loaded && this.Visible)
             {
                 if (_tabAccounts != null && !_tabAccounts.IsDisposed)
                     _tabAccounts.SyncTabPages();
-                foreach (var pane in _panes)
+                RefreshDetectedServersAsync();
+            }
+        }
+
+        private void RefreshDetectedServersAsync()
+        {
+            if (IsDisposed || _panes.Count == 0)
+                return;
+
+            bool anyEligible = false;
+            foreach (var pane in _panes)
+            {
+                if (pane.CanAutoDetectServer)
                 {
-                    pane.RefreshDetectedServer();
+                    anyEligible = true;
+                    break;
                 }
             }
+            if (!anyEligible)
+                return;
+
+            int seq = System.Threading.Interlocked.Increment(ref _serverDetectSeq);
+            Task.Run(() =>
+            {
+                if (System.Threading.Volatile.Read(ref _serverDetectSeq) != seq)
+                    return;
+
+                string detected = null;
+                try
+                {
+                    if (Player.IsLoggedIn)
+                        detected = ResolveMainServerName(assumeLoggedIn: true);
+                }
+                catch { }
+
+                if (string.IsNullOrWhiteSpace(detected) || IsDisposed || !IsHandleCreated)
+                    return;
+                if (System.Threading.Volatile.Read(ref _serverDetectSeq) != seq)
+                    return;
+
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed || System.Threading.Volatile.Read(ref _serverDetectSeq) != seq)
+                            return;
+                        foreach (var pane in _panes)
+                        {
+                            pane.ApplyDetectedServer(detected);
+                        }
+                    }));
+                }
+                catch { }
+            });
         }
 
         private void MaidCodexForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -329,9 +386,14 @@ namespace Grimoire.UI.Maid
 
         private static string ResolveMainServerName()
         {
+            return ResolveMainServerName(assumeLoggedIn: false);
+        }
+
+        private static string ResolveMainServerName(bool assumeLoggedIn)
+        {
             try
             {
-                if (Player.IsLoggedIn)
+                if (assumeLoggedIn || Player.IsLoggedIn)
                 {
                     string raw = Flash.GetGameObject("objServerInfo.sName");
                     if (!string.IsNullOrEmpty(raw) && raw != "null")
@@ -1284,6 +1346,17 @@ namespace Grimoire.UI.Maid
                         }
                     });
                 }
+            }
+
+            public bool CanAutoDetectServer => !_isRunning && !_userPickedServer;
+
+            public void ApplyDetectedServer(string detected)
+            {
+                if (_isRunning || _userPickedServer || string.IsNullOrWhiteSpace(detected))
+                    return;
+
+                SelectServerInDropdown(detected);
+                Config.ServerName = detected;
             }
 
             public void RefreshDetectedServer(bool force = false)

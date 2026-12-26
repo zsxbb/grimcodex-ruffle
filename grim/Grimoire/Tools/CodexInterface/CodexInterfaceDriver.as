@@ -274,6 +274,11 @@ package {
         private var _hpLayer:Sprite = null;
         private var _hpTmpPt:Point = new Point();
         private var _hpSeenGen:int = 0;
+        private var _hpLayerGen:int = -1;
+        private var _hpCharsX:Number;
+        private var _hpCharsY:Number;
+        private var _hpCharsScaleX:Number;
+        private var _hpCharsScaleY:Number;
         private var _hpPhaseSeq:int = 0;
 
         // --- Boss Combat Notification System (Tapered Ribbon Banners replacing plain mcUpdates yellow text) ---
@@ -11324,7 +11329,7 @@ package {
         // ENHANCED OVERHEAD PLAYER HP BAR (THIN BAR WHEN [V] IS ON)
         // =========================================================================
 
-        private function ensureHpLayerOnce(world:Object, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer):Sprite {
+        private function ensureHpLayerOnce(charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer):Sprite {
             if (layerParent == null) return null;
             if (_hpLayer == null) {
                 _hpLayer = new Sprite();
@@ -11377,7 +11382,6 @@ package {
                 : (world as DisplayObjectContainer);
             if (layerParent == null) layerParent = charsCont;
 
-            var layer:Sprite = null;
             var gen:int = ++_hpSeenGen;
             var myAvSeen:Boolean = false;
             var pollMask:int = (_hpOverlayList.length > 10) ? 3 : 1;
@@ -11388,18 +11392,12 @@ package {
                     if (av != null) {
                         var isMine:Boolean = (av == myAv);
                         if (isMine) myAvSeen = true;
-                        if (layer == null) layer = ensureHpLayerOnce(world, charsCont, layerParent);
-                        if (layer != null) {
-                            syncAvatarHpOverlay(av, isMine, uoTree, gen, pollMask, charsCont, layerParent, layer);
-                        }
+                        syncAvatarHpOverlay(av, isMine, uoTree, gen, pollMask, charsCont, layerParent);
                     }
                 }
             }
             if (myAv != null && !myAvSeen) {
-                if (layer == null) layer = ensureHpLayerOnce(world, charsCont, layerParent);
-                if (layer != null) {
-                    syncAvatarHpOverlay(myAv, true, uoTree, gen, pollMask, charsCont, layerParent, layer);
-                }
+                syncAvatarHpOverlay(myAv, true, uoTree, gen, pollMask, charsCont, layerParent);
             }
 
             for (var hi:int = _hpOverlayList.length - 1; hi >= 0; hi--) {
@@ -11424,7 +11422,7 @@ package {
             }
         }
 
-        private function syncAvatarHpOverlay(av:Object, isMyAv:Boolean, uoTree:Object, gen:int, pollMask:int, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer, layer:Sprite):void {
+        private function syncAvatarHpOverlay(av:Object, isMyAv:Boolean, uoTree:Object, gen:int, pollMask:int, charsCont:DisplayObjectContainer, layerParent:DisplayObjectContainer):void {
             var pMC:DisplayObjectContainer = null;
             try { pMC = av.pMC as DisplayObjectContainer; } catch (e0:*) {}
             if (pMC == null || !pMC.visible || pMC.stage == null) return;
@@ -11442,6 +11440,20 @@ package {
                 } catch (eN:*) {}
             }
             if (nativeHp == null || !nativeHp.visible) return;
+
+            // Attach only for visible bars. With [V] off, adding and removing an
+            // empty layer every frame invalidates the display list for no benefit.
+            if (_hpLayerGen != gen) {
+                if (ensureHpLayerOnce(charsCont, layerParent) == null) return;
+                _hpLayerGen = gen;
+                if (charsCont != null) {
+                    _hpCharsX = charsCont.x;
+                    _hpCharsY = charsCont.y;
+                    _hpCharsScaleX = charsCont.scaleX;
+                    _hpCharsScaleY = charsCont.scaleY;
+                }
+            }
+            var layer:Sprite = _hpLayer;
 
             // Keep nativeHp.visible under AQW control so [V] toggle still flips it, while hiding thin stock graphic
             if (nativeHp.alpha != 0) nativeHp.alpha = 0;
@@ -11537,8 +11549,8 @@ package {
             var csy:Number = 1.0;
             var fastPath:Boolean = (charsCont != null && host.parent == charsCont && charsCont.parent == layerParent);
             if (fastPath) {
-                csx = Math.abs(charsCont.scaleX);
-                csy = Math.abs(charsCont.scaleY);
+                csx = Math.abs(_hpCharsScaleX);
+                csy = Math.abs(_hpCharsScaleY);
                 if (csx < 0.25 || csx > 3.0) csx = 1.0;
                 if (csy < 0.25 || csy > 3.0) csy = 1.0;
             } else if (host.parent != null && host.parent.parent == layerParent) {
@@ -11563,8 +11575,8 @@ package {
             var targetX:Number;
             var targetY:Number;
             if (fastPath) {
-                targetX = Math.round(charsCont.x + (host.x + charX * host.scaleX) * charsCont.scaleX);
-                targetY = Math.round(charsCont.y + (host.y + barY * host.scaleY) * charsCont.scaleY);
+                targetX = Math.round(_hpCharsX + (host.x + charX * host.scaleX) * _hpCharsScaleX);
+                targetY = Math.round(_hpCharsY + (host.y + barY * host.scaleY) * _hpCharsScaleY);
             } else {
                 _hpTmpPt.x = charX;
                 _hpTmpPt.y = barY;

@@ -11,7 +11,8 @@ namespace Grimoire.UI
 {
     public partial class CodexEnrageForm : GrimDarkForm
     {
-        public static CodexEnrageForm Instance { get; } = new CodexEnrageForm();
+        private static CodexEnrageForm _instance;
+        public static CodexEnrageForm Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new CodexEnrageForm()) : _instance;
 
         public static bool IsActive => _isEnabled;
 

@@ -113,8 +113,61 @@ Setelah compile sukses (`CWS v15`), tanam byte `.swf` sebagai Base64 (128 karakt
 
 ### Checklist Wajib Sebelum Rilis Tag
 - [ ] Sudah `git pull --rebase origin main` (tidak ada commit bot yang tertinggal).
-- [ ] Sudah mengisi field `"changelog"` terbaru di `grim/CodexBank/manifest.json` **sebelum** membuat commit & tag.
+- [ ] Sudah mengisi field `"changelog"` terbaru di `grim/CodexBank/manifest.json` **sebelum** membuat commit & tag (ikuti petunjuk di bawah).
 - [ ] **Jangan** mengubah `"app_version"` maupun `"engine_dll_sha256"` di `grim/CodexBank/manifest.json` secara manual sebelum rilis terbit (biarkan CI mengisi otomatis setelah artefak selesai di-upload).
+
+### Format & Petunjuk Penulisan `changelog`
+Field `"changelog"` pada `grim/CodexBank/manifest.json` disimpan sebagai **satu string JSON** (gunakan `\n` untuk baris baru) dan dipakai langsung oleh:
+- Bagian **What's New** di GitHub Release Notes (`release.yml`),
+- Pop-up notifikasi update saat startup & menu **About → Update App**,
+- Sinkronisasi otomatis ke `main` oleh bot CI setelah rilis.
+
+> [!NOTE]
+> `release.yml` **tidak** membaca `git diff` yang belum di-commit maupun file catatan lokal seperti `changelogs.md`. Sumber tunggal untuk catatan rilis & notifikasi in-app adalah field `"changelog"` di `grim/CodexBank/manifest.json` pada tag yang di-push.
+
+**Cara mengecek sumber perubahan (agar sinkron saat dev manual / lintas tool):**
+```powershell
+# 1. Perubahan lokal yang belum di-commit
+git status --short
+git diff --stat
+
+# 2. Perubahan yang sudah di-commit sejak tag rilis terakhir
+$lastTag = git describe --tags --abbrev=0
+git log "$lastTag..HEAD" --oneline
+git diff "$lastTag..HEAD" --stat
+
+# 3. Jika ada file catatan lokal (mis. changelogs.md di root repo), baca isinya juga
+#    lalu rangkum semua perubahan yang terasa pengguna ke field "changelog" di manifest.json.
+```
+*(Setelah rangkuman masuk ke `grim/CodexBank/manifest.json`, putuskan apakah `changelogs.md` akan diarsipkan/dihapus atau tetap disimpan lokal agar tidak membingungkan rilis berikutnya.)*
+
+**Struktur standar:**
+```text
+GrimCodex Ruffle vX.Y.Z
+New:
+1. <fitur atau opsi baru yang terlihat pengguna>
+Patch:
+1. <perbaikan bug, crash, atau stabilitas>
+```
+*(Hanya sertakan bagian `New:` atau `Patch:` jika memang ada perubahan pada kategori tersebut.)*
+
+**Yang perlu ditulis:**
+- **Fitur / opsi baru (`New:`):** nama menu, tombol, atau opsi UI persis seperti di aplikasi, plus perilaku default jika ada.
+- **Perbaikan (`Patch:`):** dampak bug/crash yang diperbaiki (mis. kode error, nama item/SWF pemicu bila relevan) dan ringkasan singkat perbaikannya.
+- **Perubahan penting lainnya:** peningkatan performa, updater, atau perubahan kompatibilitas yang terasa oleh pengguna.
+
+**Yang tidak perlu ditulis:**
+- Refactor internal tanpa dampak pengguna, commit rapikan kode/komentar, atau pembaruan dokumen internal (`WORKFLOWS.md`, dll.).
+- Nilai `"app_version"` atau `"engine_dll_sha256"` (dikelola otomatis oleh CI).
+
+**Aturan penulisan JSON:**
+- Tulis singkat dalam bahasa Inggris (1 poin = 1 perubahan).
+- Gunakan `\n` untuk pindah baris dan hindari tanda kutip ganda `"` mentah di dalam teks (gunakan tanda kutip tunggal `'` atau escape `\"`).
+
+**Contoh (`grim/CodexBank/manifest.json`):**
+```json
+"changelog": "GrimCodex Ruffle v1.5.3\nNew:\n1. Maid Codex (headless): added 'Use Skills (x,y,z) if health < %' option (default 40%), 'Attack Priority (name,name / id.<MonMapID>)' option, and editable Class dropdown with headless 'Detect' button\n2. UI: improved unchecked checkbox border/fill contrast in CodexThemeEngine for better visibility\nPatch:\n1. Fixed fatal native crash 0xC00000FD (STATUS_STACK_OVERFLOW) on recursive armor/item SWFs (e.g. The Boatman / AQReaperArmor.swf) by adding an AVM2 call stack depth guard (runtime Error #1023) with re-entrancy protection for Error construction\n2. Improved app updater reliability against Engine SHA-256 verification failures (skip LF/CRLF text fallback on binary files, re-fetch manifest & single-stream retry on mismatch, shut down active Maid workers/bot before restart)"
+```
 
 ### Prosedur Rilis Versi Baru (`vX.Y.Z`)
 

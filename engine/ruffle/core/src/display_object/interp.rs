@@ -14,6 +14,7 @@ use crate::prelude::*;
 use ruffle_render::filters::Filter;
 use ruffle_render::transform::Transform;
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use swf::{ColorTransform, Fixed8, Fixed16};
 use web_time::Instant;
@@ -122,8 +123,8 @@ struct State {
     /// How it looked at the end of the frame before `frame`, if it was drawn then.
     previous: Option<Look>,
     /// The same for its filters (glows, shadows, ...), kept only for objects that have some.
-    seen_filters: Option<Box<[Filter]>>,
-    previous_filters: Option<Box<[Filter]>>,
+    seen_filters: Option<Rc<[Filter]>>,
+    previous_filters: Option<Rc<[Filter]>>,
     /// For a shape tween that isn't moved on every frame (see `Tracker::ratio`): the ratio it
     /// was drawn at when its ratio last changed, and the frame that was in (0: it hasn't
     /// changed since it came on screen).
@@ -489,10 +490,18 @@ impl Tracker {
         };
         let mut changed = false;
         if state.frame == frame() {
-            if state.seen_filters.as_deref() != Some(&*filters) {
-                state.seen_filters = Some(filters.to_vec().into_boxed_slice());
+            // Reuse a static glow or shadow across frames. Keep both snapshots so a
+            // second draw in this frame can still blend a newly changed filter.
+            let unchanged = state.previous_filters.as_deref() == Some(&*filters);
+            if filters.is_empty() {
+                state.seen_filters = None;
+            } else if unchanged {
+                state.seen_filters.clone_from(&state.previous_filters);
+            } else if state.seen_filters.as_deref() != Some(&*filters) {
+                state.seen_filters = Some(Rc::from(&*filters));
             }
-            if let Some(previous) = &state.previous_filters
+            if !unchanged
+                && let Some(previous) = &state.previous_filters
                 && previous.len() == filters.len()
             {
                 for (filter, previous) in filters.iter_mut().zip(previous.iter()) {
@@ -990,6 +999,19 @@ mod tests {
             flags: swf::BlurFilterFlags::empty(),
         });
         assert_eq!(blend_filter(&blur, &glow(2.0, 0), 0.5), None);
+
+        // A repeated glow can share its snapshot, then change during the same frame.
+        let tracker = super::Tracker::default();
+        super::BLEND.with(|b| b.set(Some(0.5)));
+        for _ in 0..2 {
+            super::new_frame();
+            tracker.blend(&mut Default::default(), 0);
+            assert!(!tracker.blend_filters(&mut [glow(2.0, 0)]));
+        }
+        let mut changed = [glow(6.0, 200)];
+        assert!(tracker.blend_filters(&mut changed));
+        assert_eq!(changed[0], glow(4.0, 100));
+        super::end_render();
     }
 
     #[test]

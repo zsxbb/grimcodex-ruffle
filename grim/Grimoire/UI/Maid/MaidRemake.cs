@@ -25,7 +25,9 @@ namespace Grimoire.UI.Maid
 {
     public partial class MaidRemake : GrimDarkForm
     {
-        public static MaidRemake Instance { get; } = new MaidRemake();
+        private static MaidRemake _instance;
+        public static MaidRemake Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new MaidRemake()) : _instance;
+        public static bool IsPluginEnabled => _instance != null && !_instance.IsDisposed && _instance.cbEnablePlugin != null && _instance.cbEnablePlugin.Checked;
 
         public string targetUsername => MaidRemake.Instance.cmbGotoUsername.Text.ToLower();
 
@@ -72,6 +74,7 @@ namespace Grimoire.UI.Maid
 
         public MaidRemake()
         {
+            _instance = this;
             InitializeComponent();
 
             KeyPreview = true;

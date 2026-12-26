@@ -13,7 +13,8 @@ namespace Grimoire.UI
 {
     public partial class QuestPinnerForm : GrimDarkForm
     {
-        public static QuestPinnerForm Instance { get; } = new QuestPinnerForm();
+        private static QuestPinnerForm _instance;
+        public static QuestPinnerForm Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new QuestPinnerForm()) : _instance;
 
         public static bool IsActive { get; private set; }
 

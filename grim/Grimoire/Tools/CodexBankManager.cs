@@ -129,7 +129,7 @@ namespace Grimoire.Tools
         public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
         public const string EMOJI_INDEX_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/index.json";
         public const string EMOJI_RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/";
-        public const string CURRENT_APP_VERSION = "1.5.3";
+        public const string CURRENT_APP_VERSION = "1.5.4";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
@@ -182,6 +182,29 @@ namespace Grimoire.Tools
         }
 
         public event Action<bool> UpdateAvailabilityChanged;
+        public event Action<bool> ScriptUpdateAvailabilityChanged;
+
+        public bool IsScriptUpdateAvailable(CodexManifest manifest)
+        {
+            if (manifest == null || manifest.Scripts == null || manifest.Scripts.Count == 0)
+                return false;
+
+            foreach (var script in manifest.Scripts)
+            {
+                if (script != null && (script.Status == ScriptStatus.Missing || script.Status == ScriptStatus.UpdateAvailable))
+                    return true;
+            }
+            return false;
+        }
+
+        public void NotifyScriptUpdateAvailability()
+        {
+            try
+            {
+                ScriptUpdateAvailabilityChanged?.Invoke(IsScriptUpdateAvailable(CachedManifest));
+            }
+            catch { }
+        }
 
         public async Task<CodexManifest> FetchManifestAsync()
         {
@@ -200,6 +223,7 @@ namespace Grimoire.Tools
                         UpdateAvailabilityChanged?.Invoke(IsAppUpdateAvailable(manifest));
                     }
                     catch { }
+                    NotifyScriptUpdateAvailability();
                 }
 
                 return manifest;
@@ -580,8 +604,13 @@ namespace Grimoire.Tools
             }
         }
 
+        private int _checkingAppUpdate;
+
         public async Task CheckAppUpdatePromptAsync()
         {
+            if (System.Threading.Interlocked.CompareExchange(ref _checkingAppUpdate, 1, 0) != 0)
+                return;
+
             try
             {
                 CodexManifest manifest = await FetchManifestAsync();
@@ -603,6 +632,10 @@ namespace Grimoire.Tools
             catch (Exception ex)
             {
                 MessageBox.Show($"Could not check for updates: {ex.Message}", "Update Check", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                System.Threading.Interlocked.Exchange(ref _checkingAppUpdate, 0);
             }
         }
 
@@ -715,6 +748,7 @@ namespace Grimoire.Tools
                 }
             }
 
+            NotifyScriptUpdateAvailability();
             progressCallback?.Report(("Sync completed!", 100));
             return result;
         }

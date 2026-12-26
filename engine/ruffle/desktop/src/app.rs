@@ -67,6 +67,7 @@ struct MainWindow {
     perf: PerfStats,
     /// A SWF frame ran since the last draw; see `check_redraw`.
     frame_since_render: bool,
+    shape_sweep: ruffle_core::ShapeSweep,
     last_redraw: Instant,
     /// With frame interpolation on: when the next in-between draw is due (see `pace_interpolation`).
     next_draw_time: Option<Instant>,
@@ -508,6 +509,7 @@ impl std::fmt::Display for Freed {
 /// unused SWF libraries and trims the Windows working set.
 fn free_memory(player: &mut ruffle_core::Player, thorough: bool) -> Freed {
     let before = process_memory_mb();
+    ruffle_core::interpolation_replay::release_spares();
     // Full SWF library GC takes tens of ms (two cycles), so only run in thorough mode.
     let libraries = thorough.then(|| player.free_unused_libraries_now());
     let started = Instant::now();
@@ -544,9 +546,14 @@ const LIMIT_WAIT_SECS: u64 = 20;
 /// And at the most, while the freeing does not hold (see `memory_watch`).
 const LIMIT_WAIT_MAX_SECS: u64 = 300;
 
-fn memory_watch(player: &mut ruffle_core::Player) {
+fn memory_watch(
+    player: &mut ruffle_core::Player,
+    sweep: &mut ruffle_core::ShapeSweep,
+    background: bool,
+) {
     struct Watch {
         pressure: bool,
+        over_limit: bool,
         low_since: Option<Instant>,
         last_log: Option<Instant>,
         last_sweep: Option<Instant>,
@@ -559,6 +566,7 @@ fn memory_watch(player: &mut ruffle_core::Player) {
     }
     static WATCH: std::sync::Mutex<Watch> = std::sync::Mutex::new(Watch {
         pressure: false,
+        over_limit: false,
         low_since: None,
         last_log: None,
         last_sweep: None,
@@ -594,38 +602,28 @@ fn memory_watch(player: &mut ruffle_core::Player) {
         } else {
             120
         };
-        let freed = ruffle_core::evict_unused_shapes(unused_secs);
-        if freed > 0 {
-            let now_mb = (ruffle_render_wgpu::perf_counters::live().1.max(0) as u64) >> 20;
-            tracing::info!(
-                target: "ruffle_aqw_perf",
-                "freed {freed} shapes not drawn for {} minutes (shape geometry: {store_mb} -> {now_mb} MB)",
-                unused_secs / 60
-            );
-        }
+        sweep.request(unused_secs);
     }
-    // AQW build: the player's own memory limit (see `grimcodex::memory_limit_mb`): over it,
-    // everything that can be freed is, at most every 20 seconds (what is freed and needed
-    // again is made again, and freeing in every window would do nothing else).
-    //
-    // A scene can need more than the limit: with 2 GB set, towns and boss rooms on DirectX 12
-    // held 2.2-2.35 GB right after each freeing and 2.5 GB twenty seconds later, so the same
-    // spare textures and heap pages were freed and made again every 20 seconds for as long as
-    // the limit stood, each round a game frame arriving 15 ms late in the boss rooms (the
-    // user's session of 2026-11-15). So when memory is over the limit again at the first
-    // chance after a freeing, that freeing did not hold, and the wait before the next one
-    // doubles, up to 5 minutes; a freeing that held for a while puts it back to 20 seconds.
+    // The live game uses incremental eviction and the normal end-of-frame
+    // texture budgets. Full pool drains wait for the GPU and heap compaction
+    // can take a whole frame, so reserve them for background / explicit cleanup.
     let limit_mb = u64::from(crate::grimcodex::memory_limit_mb());
     if limit_mb != watch.limit_seen_mb {
         watch.limit_seen_mb = limit_mb;
+        watch.over_limit = false;
         watch.limit_wait_secs = LIMIT_WAIT_SECS;
         watch.last_limit_trim = None;
     }
-    if limit_mb != 0
+    let used_mb = if limit_mb == 0 { 0 } else { process_commit_mb() };
+    if used_mb > limit_mb {
+        watch.over_limit = true;
+    } else if used_mb <= limit_mb * 9 / 10 {
+        watch.over_limit = false;
+    }
+    if used_mb > limit_mb
         && watch
             .last_limit_trim
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(watch.limit_wait_secs))
-        && process_commit_mb() > limit_mb
     {
         let held = watch
             .last_limit_trim
@@ -636,40 +634,31 @@ fn memory_watch(player: &mut ruffle_core::Player) {
             (watch.limit_wait_secs * 2).min(LIMIT_WAIT_MAX_SECS)
         };
         watch.last_limit_trim = Some(Instant::now());
-        let freed = free_memory(player, false);
-        tracing::info!(
-            target: "ruffle_aqw_perf",
-            "memory limit {limit_mb} MB: {freed}{}; the next freeing in {} s at the soonest",
-            if held { "" } else { "; the last freeing did not hold" },
-            watch.limit_wait_secs
-        );
+        if background {
+            let freed = free_memory(player, false);
+            tracing::info!(target: "ruffle_aqw_perf", "background memory limit {limit_mb} MB: {freed}");
+        } else {
+            sweep.request(30);
+        }
     }
     let Some((budget, usage)) = crate::grimcodex::video_memory() else {
+        ruffle_render_wgpu::set_memory_pressure(watch.over_limit || watch.pressure);
         return;
     };
     let budget = crate::grimcodex::test_video_budget().map_or(budget, |test| test.min(budget));
-    if usage > budget / 100 * 85 {
-        // Shapes not drawn for 2 minutes (gear of players who left, other maps) are
-        // tessellated again if they come back.
-        let shapes = ruffle_core::evict_unused_shapes(120);
-        ruffle_render_wgpu::render_thread::with_wgpu_backend(
-            player.renderer_mut(),
-            |r: &mut ruffle_render_wgpu::backend::WgpuRenderBackend<crate::gui::MovieView>| {
-                r.aqw_trim_memory()
-            },
-        );
-        ruffle_render_wgpu::set_memory_pressure(true);
+    if budget > 0 && usage > budget / 100 * 85 {
+        // The renderer already evicts cold textures at the end of each picture
+        // under pressure. Keep the synchronous OOM recovery in the allocation path.
+        sweep.request(120);
         let was = std::mem::replace(&mut watch.pressure, true);
         watch.low_since = None;
         if !was || watch.last_log.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
             watch.last_log = Some(Instant::now());
-            let after = crate::grimcodex::video_memory().map_or(0, |(_, usage)| usage);
             tracing::info!(
                 target: "ruffle_aqw_perf",
-                "graphics memory nearly full: {} of {} MB; freed spare textures and {shapes} unused shapes, now {} MB",
+                "graphics memory pressure: {} of {} MB, scheduled incremental trim",
                 usage >> 20,
-                budget >> 20,
-                after >> 20
+                budget >> 20
             );
         }
     } else if watch.pressure {
@@ -678,7 +667,6 @@ fn memory_watch(player: &mut ruffle_core::Player) {
             if low_since.elapsed() >= Duration::from_secs(60) {
                 watch.pressure = false;
                 watch.low_since = None;
-                ruffle_render_wgpu::set_memory_pressure(false);
                 tracing::info!(
                     target: "ruffle_aqw_perf",
                     "graphics memory back to normal: {} of {} MB",
@@ -690,6 +678,7 @@ fn memory_watch(player: &mut ruffle_core::Player) {
             watch.low_since = None;
         }
     }
+    ruffle_render_wgpu::set_memory_pressure(watch.over_limit || watch.pressure);
 }
 
 /// AQW build: the time each `perf_counters::timers` timer added since `before`, in ms
@@ -697,6 +686,32 @@ fn memory_watch(player: &mut ruffle_core::Player) {
 /// AQW build: how much of each second (ms) the render thread may spend recording pictures
 /// (see `MainWindow::pace_interpolation`).
 const RENDER_THREAD_BUDGET_MS: f64 = 850.0;
+
+// One extra picture per four SWF frames is useful on a 60 Hz screen (30 vs 24).
+// Allow fractional refresh rates, but avoid blending for marginal gains near native.
+fn vsync_draw_rate(refresh_hz: f64, divisor: u32, frame_rate: f64) -> f64 {
+    let rate = refresh_hz / divisor as f64;
+    if rate >= frame_rate * 1.2 {
+        rate
+    } else {
+        frame_rate
+    }
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::vsync_draw_rate;
+
+    #[test]
+    fn intermediate_step_and_native_fallback() {
+        assert_eq!(vsync_draw_rate(60.0, 1, 24.0), 60.0);
+        assert_eq!(vsync_draw_rate(60.0, 2, 24.0), 30.0);
+        assert_eq!(vsync_draw_rate(59.94, 2, 24.0), 29.97);
+        assert_eq!(vsync_draw_rate(60.0, 3, 24.0), 24.0);
+        assert_eq!(vsync_draw_rate(60.0, 2, 30.0), 30.0);
+        assert_eq!(vsync_draw_rate(144.0, 3, 24.0), 48.0);
+    }
+}
 
 /// AQW build: with the render thread a picture passes three stages after this thread: the
 /// render thread records it, the present thread submits it, the GPU draws it. The pacer
@@ -877,7 +892,7 @@ impl MainWindow {
                     };
                     if new_picture_due || !player.is_playing() || extra_renders_enabled() {
                         let replayed_before = ruffle_core::interpolation_replay::stats()[1];
-                        player.render();
+                        player.render_with_interpolation(interpolating);
                         rendered_movie = true;
                         replayed_picture =
                             ruffle_core::interpolation_replay::stats()[1] > replayed_before;
@@ -940,7 +955,8 @@ impl MainWindow {
                 self.gui.render(player);
                 self.perf.presents += 1;
                 self.presents_total += 1;
-                self.count_fps();
+                // A repeated V-Sync presentation is not a new movie picture.
+                self.count_fps(rendered_movie);
                 self.frame_since_render = false;
                 self.last_redraw = Instant::now();
                 self.draw_started = started;
@@ -1479,10 +1495,10 @@ impl MainWindow {
         }
     }
 
-    /// AQW build: counts shown frames for the FPS counter (GrimCodex's settings), updated twice a
+    /// AQW build: counts new movie pictures for the FPS counter, updated twice a
     /// second; it's drawn with the next frame, so it causes no extra redraws.
-    fn count_fps(&mut self) {
-        self.fps_frames += 1;
+    fn count_fps(&mut self, rendered_movie: bool) {
+        self.fps_frames += u32::from(rendered_movie);
         let elapsed = self.fps_since.elapsed().as_secs_f32();
         if elapsed >= 0.5 {
             let fps = self.fps_frames as f32 / elapsed;
@@ -1879,6 +1895,8 @@ impl MainWindow {
             let dt = FloatDuration::from_std(new_time.duration_since(self.time));
             if dt.as_millis() > 0.0 {
                 self.time = new_time;
+                let background = self.is_minimized() || self.low_resource;
+                let sweep = &mut self.shape_sweep;
                 let perf = &mut self.perf;
                 let frame_since_render = &mut self.frame_since_render;
                 let frame_cost_ms = &mut self.frame_cost_ms;
@@ -1900,7 +1918,11 @@ impl MainWindow {
                         // A shape uploaded by the scripts waits for the present thread too
                         // (see the redraw handler): not the frame's cost either.
                         let waited_ms = main_thread_wait_ms(&timers_before);
-                        let cost = (frame_ms - waited_ms).max(0.0).min(*frame_cost_ms * 3.0);
+                        // A catch-up tick can contain multiple SWF frames. The budget
+                        // below multiplies this estimate by the SWF rate, not the tick rate.
+                        let frames = (player.frames_run() - frames_before) as f64;
+                        let cost = ((frame_ms - waited_ms).max(0.0) / frames)
+                            .min(*frame_cost_ms * 3.0);
                         *frame_cost_ms = *frame_cost_ms * 0.9 + cost * 0.1;
                         // AQW build: say what a slow frame (scripts etc., longer than 1.2
                         // frames) spent its time on, e.g. when a crowded room loads.
@@ -1912,6 +1934,16 @@ impl MainWindow {
                                 timer_parts(&timers_before)
                             );
                         }
+                        // Leave the render path room on slow frames. Background frames
+                        // can spend more time clearing old shapes.
+                        let budget_us = if background {
+                            1000
+                        } else if frame_ms > 500.0 / player.frame_rate() {
+                            50
+                        } else {
+                            200
+                        };
+                        sweep.step(Duration::from_micros(budget_us));
                         perf.frame(
                             new_time,
                             frame_ms,
@@ -1932,7 +1964,7 @@ impl MainWindow {
                                 "render thread: calls that waited for a picture: {waits}"
                             );
                         }
-                        memory_watch(&mut player);
+                        memory_watch(&mut player, sweep, background);
                         perf.log_object_counts(&mut player);
                         crate::grimcodex::low_quality_tick(&mut player, perf.last_drawn_fps, events);
                         crate::grimcodex::performance_offer_tick(
@@ -1955,8 +1987,7 @@ impl MainWindow {
     /// of the monitor: vsync makes each one wait for its refresh, which paces this exactly (a
     /// timer is ~1-2 ms late, a lot at 360 Hz). A new in-between picture is drawn on every n-th
     /// of them, the most the main thread can afford, so each stays up the same time; the others
-    /// show the last one again, which costs little. Needs at least 1.5 new pictures per SWF
-    /// frame, else it draws once per frame as without interpolation.
+    /// show the last one again. See 'vsync_draw_rate' for the native fallback.
     fn pace_interpolation(&mut self) {
         self.next_draw_time = None;
         self.uncapped = false;
@@ -2064,8 +2095,8 @@ impl MainWindow {
             .filter(|limit| now.duration_since(limit.learned) < limit.hold)
             .map(|limit| limit.per_thread_ms);
         let once_per_frame =
-            (self.refresh_interval * self.draw_divisor).as_secs_f64() * 1.5 > 1.0 / frame_rate;
-        // While stuck in once_per_frame (e.g. draw_divisor >= 2 on a 60 Hz display), no
+            vsync_draw_rate(refresh_hz, self.draw_divisor, frame_rate) == frame_rate;
+        // While drawing only native frames, no
         // in-between pictures run so `self.between_cost_ms` would stay frozen at its old spike
         // value forever. Cap it by the live `draw_cost_ms` so recovery isn't blocked.
         let effective_between_ms = if once_per_frame {
@@ -2086,7 +2117,7 @@ impl MainWindow {
                         .min(PIPELINE_BUDGET_MS / (thread_cost_ms * per_thread_ms).max(0.5));
                 }
             }
-            // Small tolerance (-0.08) avoids snapping 60 Hz -> divisor 2 (24 FPS) on a 1-7% dip.
+            // Small tolerance (-0.08) avoids snapping 60 Hz -> divisor 2 (30 FPS) on a 1-7% dip.
             (refresh_hz / per_second - 0.08).ceil().clamp(1.0, 16.0) as u32
         };
         let needed = divisor_for(self.draw_cost_ms, effective_between_ms, thread_cost_ms, None);
@@ -2103,9 +2134,8 @@ impl MainWindow {
             }
             now.duration_since(*since.get_or_insert(now)).as_secs_f64() >= secs
         };
-        // Require a consistent 1.3x headroom even when recovering out of once_per_frame so
-        // 60 Hz integrated GPUs don't bounce 60 -> 24 -> 60 -> 24 every few seconds.
-        let recovery_margin = 1.3;
+        // Probe the intermediate rate earlier. Keep more headroom for full refresh.
+        let recovery_margin = if once_per_frame { 1.15 } else { 1.3 };
         let affordable = divisor_for(
             self.draw_cost_ms * recovery_margin,
             effective_between_ms * recovery_margin,
@@ -2114,7 +2144,7 @@ impl MainWindow {
         );
         let big_step = once_per_frame || affordable * 2 <= self.draw_divisor;
         let down_wait_secs = if once_per_frame {
-            self.divisor_backoff.max(Duration::from_secs(4)).as_secs_f64()
+            self.divisor_backoff.max(Duration::from_secs(2)).as_secs_f64()
         } else if big_step {
             1.0
         } else {
@@ -2196,14 +2226,7 @@ impl MainWindow {
             let before = self.draw_divisor;
             let fits = (refresh_hz * gap_ms / PIPELINE_BUDGET_MS).ceil().clamp(1.0, 16.0) as u32;
             let target = fits.max(before + 1).max(needed).min(16);
-            // What that pace gives (one picture per game frame once it would be fewer than
-            // 1.5), against what gets through now (see `LIMIT_LOSS`).
-            let refresh_secs = self.refresh_interval.as_secs_f64();
-            let pace = if refresh_secs * target as f64 * 1.5 > 1.0 / frame_rate {
-                frame_rate
-            } else {
-                refresh_hz / target as f64
-            };
+            let pace = vsync_draw_rate(refresh_hz, target, frame_rate);
             let through = 1000.0 / gap_ms;
             if 1.0 - pace / through > LIMIT_LOSS {
                 // Left as it is; looked at again in a few seconds (the room may fill up).
@@ -2263,7 +2286,7 @@ impl MainWindow {
                 self.divisor_backoff = (self.divisor_backoff * 2)
                     .clamp(Duration::from_secs(8), Duration::from_secs(30));
             } else {
-                self.divisor_backoff = Duration::from_secs(4);
+                self.divisor_backoff = Duration::from_secs(2);
             }
             self.divisor_recovered_at = None;
             self.draw_divisor = needed;
@@ -2281,12 +2304,10 @@ impl MainWindow {
             self.divisor_up_since = None;
             self.divisor_down_since = None;
         }
-        let interval = self.refresh_interval * self.draw_divisor;
-        self.perf.interpolation_rate = refresh_hz / self.draw_divisor as f64;
+        self.perf.interpolation_rate = vsync_draw_rate(refresh_hz, self.draw_divisor, frame_rate);
         self.perf.interpolation_costs =
             [self.frame_cost_ms, self.draw_cost_ms, self.between_cost_ms];
-        if interval.as_secs_f64() * 1.5 > 1.0 / frame_rate {
-            // Not even 1.5 draws per SWF frame: draw once per frame, as without interpolation.
+        if self.perf.interpolation_rate == frame_rate {
             return;
         }
         // Requested right away, keeping the screen's queue of pictures full so a busy moment on
@@ -2960,6 +2981,7 @@ impl ApplicationHandler<RuffleEvent> for App {
                 event_loop_proxy,
                 perf: PerfStats::default(),
                 frame_since_render: true,
+                shape_sweep: Default::default(),
                 last_redraw: Instant::now(),
                 next_draw_time: None,
                 draw_started: Instant::now(),

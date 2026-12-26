@@ -123,14 +123,29 @@ namespace Grimoire.UI
 
 		private void LogForm_Load(object sender, EventArgs e)
 		{
+			FormClosing -= LogForm_FormClosing;
 			FormClosing += LogForm_FormClosing;
-			string font = Config.Load(Application.StartupPath + "\\config.cfg").Get("font");
-			float? fontSize = float.Parse(Config.Load(Application.StartupPath + "\\config.cfg").Get("fontSize") ?? "8.25", System.Globalization.CultureInfo.InvariantCulture.NumberFormat);
-			if (font != null && fontSize != null)
+			Config cfg = Config.Load(Application.StartupPath + "\\config.cfg");
+			string font = cfg.Get("font");
+			float fontSize = float.Parse(cfg.Get("fontSize") ?? "8.25", System.Globalization.CultureInfo.InvariantCulture.NumberFormat);
+			if (font != null)
 			{
-				this.Font = new Font(font, (float)fontSize, FontStyle.Regular, GraphicsUnit.Point, 0);
+				this.Font = new Font(font, fontSize, FontStyle.Regular, GraphicsUnit.Point, 0);
 			}
 			FlushPendingLogs();
+		}
+
+		protected override void OnVisibleChanged(EventArgs e)
+		{
+			base.OnVisibleChanged(e);
+			if (Visible && IsHandleCreated)
+			{
+				FlushPendingLogs();
+			}
+			else if (!Visible && _flushTimer != null)
+			{
+				_flushTimer.Stop();
+			}
 		}
 
 		private void LogForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -163,6 +178,9 @@ namespace Grimoire.UI
 		private const int MaxLogTextLength = 200000;
 		private readonly object _pendingLogsLock = new object();
 		private readonly Dictionary<TextBox, StringBuilder> _pendingLogs = new Dictionary<TextBox, StringBuilder>();
+		private readonly HashSet<TextBox> _pendingClears = new HashSet<TextBox>();
+		private System.Windows.Forms.Timer _flushTimer;
+		private int _flushScheduled;
 
 		private void BufferPendingLog(TextBox box, string text)
 		{
@@ -174,7 +192,10 @@ namespace Grimoire.UI
 					_pendingLogs[box] = sb;
 				}
 				if (text.Contains("{CLEAR}"))
+				{
 					sb.Clear();
+					_pendingClears.Add(box);
+				}
 				sb.Append(text);
 				sb.Append("\r\n");
 				if (sb.Length > MaxLogTextLength)
@@ -186,6 +207,48 @@ namespace Grimoire.UI
 					if (nl >= 0 && nl + 1 < current.Length)
 						sb.Append(current, nl + 1, current.Length - (nl + 1));
 				}
+			}
+		}
+
+		private void ScheduleUiFlush()
+		{
+			if (IsDisposed || !IsHandleCreated || !Visible)
+				return;
+
+			if (System.Threading.Interlocked.CompareExchange(ref _flushScheduled, 1, 0) != 0)
+				return;
+
+			Action startTimer = () =>
+			{
+				if (IsDisposed || !IsHandleCreated)
+				{
+					System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+					return;
+				}
+
+				if (_flushTimer == null)
+				{
+					_flushTimer = new System.Windows.Forms.Timer { Interval = 40 };
+					_flushTimer.Tick += (s, e) =>
+					{
+						_flushTimer.Stop();
+						System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+						FlushPendingLogs();
+					};
+				}
+
+				if (!_flushTimer.Enabled)
+					_flushTimer.Start();
+			};
+
+			if (InvokeRequired)
+			{
+				try { BeginInvoke(startTimer); }
+				catch { System.Threading.Interlocked.Exchange(ref _flushScheduled, 0); }
+			}
+			else
+			{
+				startTimer();
 			}
 		}
 
@@ -215,14 +278,19 @@ namespace Grimoire.UI
 				return;
 
 			string pending = null;
+			bool shouldClear = false;
 			lock (_pendingLogsLock)
 			{
+				shouldClear = _pendingClears.Remove(box);
 				if (_pendingLogs.TryGetValue(box, out StringBuilder sb) && sb.Length > 0)
 				{
 					pending = sb.ToString();
 					sb.Clear();
 				}
 			}
+
+			if (shouldClear)
+				box.Clear();
 
 			if (!string.IsNullOrEmpty(pending))
 			{
@@ -241,34 +309,16 @@ namespace Grimoire.UI
 			FlushPendingBox(txtLogDrops);
 		}
 
-		private void AppendTextOnUiThread(TextBox box, string text)
-		{
-			if (box == null || box.IsDisposed)
-				return;
-
-			if (text.Contains("{CLEAR}"))
-			{
-				lock (_pendingLogsLock)
-				{
-					if (_pendingLogs.TryGetValue(box, out StringBuilder sb))
-						sb.Clear();
-				}
-				box.Clear();
-			}
-			else
-			{
-				FlushPendingBox(box);
-			}
-
-			AppendRawOnUiThread(box, text + "\r\n");
-		}
-
 		public void ClearDebug()
 		{
 			lock (_pendingLogsLock)
 			{
-				if (txtLogDebug != null && _pendingLogs.TryGetValue(txtLogDebug, out StringBuilder sb))
-					sb.Clear();
+				if (txtLogDebug != null)
+				{
+					_pendingClears.Remove(txtLogDebug);
+					if (_pendingLogs.TryGetValue(txtLogDebug, out StringBuilder sb))
+						sb.Clear();
+				}
 			}
 
 			if (IsDisposed || !IsHandleCreated || txtLogDebug == null || txtLogDebug.IsDisposed)
@@ -289,25 +339,14 @@ namespace Grimoire.UI
 			if (box == null || box.IsDisposed || IsDisposed || string.IsNullOrEmpty(text))
 				return;
 
+			BufferPendingLog(box, text);
+
 			// WinForms Control.InvokeRequired returns false before any handle is created,
-			// which would execute AppendText on a ThreadPool thread and create the TextBox HWND
-			// without a message loop, deadlocking the UI thread when Show() runs later.
-			if (!IsHandleCreated)
-			{
-				BufferPendingLog(box, text);
+			// and when hidden we keep entries buffered safely until VisibleChanged flushes them.
+			if (!IsHandleCreated || !Visible)
 				return;
-			}
 
-			Action append = () => AppendTextOnUiThread(box, text);
-
-			if (InvokeRequired)
-			{
-				try { BeginInvoke(append); } catch { }
-			}
-			else
-			{
-				append();
-			}
+			ScheduleUiFlush();
 		}
 
 		public void AppendDebug(string text, bool ignoreInvoke = true, bool doAnyway = false)
@@ -348,16 +387,25 @@ namespace Grimoire.UI
 
 		private void btnClear_Click(object sender, EventArgs e)
 		{
-			SelectedLog.Clear();
+			TextBox box = SelectedLog;
+			lock (_pendingLogsLock)
+			{
+				_pendingClears.Remove(box);
+				if (_pendingLogs.TryGetValue(box, out StringBuilder sb))
+					sb.Clear();
+			}
+			box.Clear();
 		}
 
 		private void btnSave_Click(object sender, EventArgs e)
 		{
+			TextBox box = SelectedLog;
+			FlushPendingBox(box);
 			using (SaveFileDialog saveFileDialog = new SaveFileDialog())
 			{
 				if (saveFileDialog.ShowDialog() == DialogResult.OK)
 				{
-					File.WriteAllText(saveFileDialog.FileName, SelectedLog.Text);
+					File.WriteAllText(saveFileDialog.FileName, box.Text);
 				}
 			}
 		}
@@ -390,6 +438,7 @@ namespace Grimoire.UI
 					if (Trace.Listeners.Contains(logRec))
 						Trace.Listeners.Remove(logRec);
 				}
+				FlushPendingBox(txtLogDebug);
 				btnStart.Enabled = true;
 				btnStop.Enabled = false;
 			}
@@ -398,9 +447,18 @@ namespace Grimoire.UI
 
 		protected override void Dispose(bool disposing)
 		{
-			if (disposing && components != null)
+			if (disposing)
 			{
-				components.Dispose();
+				if (_flushTimer != null)
+				{
+					_flushTimer.Stop();
+					_flushTimer.Dispose();
+					_flushTimer = null;
+				}
+				if (components != null)
+				{
+					components.Dispose();
+				}
 			}
 			base.Dispose(disposing);
 		}

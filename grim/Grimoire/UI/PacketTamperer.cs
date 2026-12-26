@@ -40,14 +40,29 @@ namespace Grimoire.UI
             catch { }
         }
 
+        private readonly object _recvBufLock = new object();
+        private readonly System.Text.StringBuilder _pendingRecv = new System.Text.StringBuilder();
+        private System.Windows.Forms.Timer _flushTimer;
+        private int _flushScheduled;
+        private volatile string _filterText = string.Empty;
+
         private PacketTamperer()
         {
             InitializeComponent();
             this.txtReceive.MouseDoubleClick += this.txtReceive_MouseDoubleClick;
+            this.tbFilter.TextChanged += (s, e) => _filterText = tbFilter.Text ?? string.Empty;
             this.VisibleChanged += (s, e) =>
             {
                 if (this.Visible)
+                {
                     EnableSfcDebug();
+                    if (IsHandleCreated)
+                        FlushPendingReceive();
+                }
+                else if (_flushTimer != null)
+                {
+                    _flushTimer.Stop();
+                }
             };
         }
 
@@ -90,6 +105,7 @@ namespace Grimoire.UI
             else
             {
                 Flash.FlashCall2 -= FlashUtil_FlashCallServer;
+                FlushPendingReceive();
             }
         }
 
@@ -104,6 +120,7 @@ namespace Grimoire.UI
             else
             {
                 Flash.FlashCall -= FlashUtil_FlashCallClient;
+                FlushPendingReceive();
             }
         }
 
@@ -115,15 +132,10 @@ namespace Grimoire.UI
                     return;
 
                 string packet = args[0].ToString();
-				if (string.IsNullOrEmpty(tbFilter.Text) || packet.IndexOf(tbFilter.Text, StringComparison.OrdinalIgnoreCase) >= 0)
+                string filter = _filterText;
+				if (string.IsNullOrEmpty(filter) || packet.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
 				{
-					if (this.IsHandleCreated && !this.IsDisposed)
-					{
-						this.BeginInvoke(new Action(delegate ()
-						{
-							this.Append("From server: " + packet);
-						}));
-					}
+					EnqueueReceive("From server: " + packet);
                 }
             }
         }
@@ -136,15 +148,10 @@ namespace Grimoire.UI
                     return;
 
                 string packet = args[0].ToString();
-                if (string.IsNullOrEmpty(tbFilter.Text) || packet.IndexOf(tbFilter.Text, StringComparison.OrdinalIgnoreCase) >= 0)
+                string filter = _filterText;
+                if (string.IsNullOrEmpty(filter) || packet.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    if (this.IsHandleCreated && !this.IsDisposed)
-                    {
-                        this.BeginInvoke(new Action(delegate ()
-                        {
-                            this.Append("From client: " + packet);
-                        }));
-                    }
+                    EnqueueReceive("From client: " + packet);
                 }
             }
         }
@@ -184,51 +191,131 @@ namespace Grimoire.UI
         private void ReceivedFromClient(Networking.Message message)
         {
             string text = message.RawContent;
-            if (text.Contains(tbFilter.Text) && this.txtSend.IsHandleCreated && !this.txtSend.IsDisposed)
+            string filter = _filterText;
+            if (text != null && (string.IsNullOrEmpty(filter) || text.Contains(filter)))
             {
-                this.txtSend.BeginInvoke(new Action(delegate ()
-                {
-                    if (!this.txtReceive.IsDisposed)
-                        this.Append("From client: " + text);
-                }));
+                EnqueueReceive("From client: " + text);
             }
         }
 
         private void ReceivedFromServer(Networking.Message message)
         {
             string text = message.RawContent;
-            if (text.Contains(tbFilter.Text) && this.txtSend.IsHandleCreated && !this.txtSend.IsDisposed)
+            string filter = _filterText;
+            if (text != null && (string.IsNullOrEmpty(filter) || text.Contains(filter)))
             {
-                this.txtSend.BeginInvoke(new Action(delegate ()
-                {
-                    if (!this.txtReceive.IsDisposed)
-                        this.Append("From server: " + text);
-                }));
+                EnqueueReceive("From server: " + text);
             }
         }
 
         private const int MaxPacketTextLength = 200000;
 
-        private void Append(string text)
+        private void EnqueueReceive(string line)
+        {
+            if (string.IsNullOrEmpty(line) || IsDisposed)
+                return;
+
+            lock (_recvBufLock)
+            {
+                _pendingRecv.Append(line);
+                _pendingRecv.Append(Environment.NewLine);
+                _pendingRecv.Append(Environment.NewLine);
+                if (_pendingRecv.Length > MaxPacketTextLength)
+                {
+                    string cur = _pendingRecv.ToString();
+                    int cut = cur.Length / 2;
+                    int nl = cur.IndexOf('\n', cut);
+                    _pendingRecv.Clear();
+                    if (nl >= 0 && nl + 1 < cur.Length)
+                        _pendingRecv.Append(cur, nl + 1, cur.Length - (nl + 1));
+                }
+            }
+
+            if (!IsHandleCreated || !Visible)
+                return;
+
+            if (System.Threading.Interlocked.CompareExchange(ref _flushScheduled, 1, 0) != 0)
+                return;
+
+            Action startTimer = () =>
+            {
+                if (IsDisposed || !IsHandleCreated)
+                {
+                    System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+                    return;
+                }
+                if (_flushTimer == null)
+                {
+                    _flushTimer = new System.Windows.Forms.Timer { Interval = 40 };
+                    _flushTimer.Tick += (s, ev) =>
+                    {
+                        _flushTimer.Stop();
+                        System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+                        FlushPendingReceive();
+                    };
+                }
+                if (!_flushTimer.Enabled)
+                    _flushTimer.Start();
+            };
+
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(startTimer); }
+                catch { System.Threading.Interlocked.Exchange(ref _flushScheduled, 0); }
+            }
+            else
+            {
+                startTimer();
+            }
+        }
+
+        private void FlushPendingReceive()
         {
             if (txtReceive == null || txtReceive.IsDisposed)
                 return;
-            if (txtReceive.TextLength > MaxPacketTextLength)
+
+            string chunk = null;
+            lock (_recvBufLock)
             {
-                string current = txtReceive.Text;
-                int cut = current.Length / 2;
-                int nl = current.IndexOf('\n', cut);
-                txtReceive.Text = nl >= 0 && nl + 1 < current.Length ? current.Substring(nl + 1) : string.Empty;
-                txtReceive.SelectionStart = txtReceive.TextLength;
+                if (_pendingRecv.Length > 0)
+                {
+                    chunk = _pendingRecv.ToString();
+                    _pendingRecv.Clear();
+                }
             }
-            txtReceive.AppendText(text + Environment.NewLine + Environment.NewLine);
+
+            if (string.IsNullOrEmpty(chunk))
+                return;
+
+            if (txtReceive.TextLength + chunk.Length > MaxPacketTextLength)
+            {
+                string combined = txtReceive.Text + chunk;
+                int cut = combined.Length / 2;
+                int nl = combined.IndexOf('\n', cut);
+                txtReceive.Text = nl >= 0 && nl + 1 < combined.Length ? combined.Substring(nl + 1) : string.Empty;
+                txtReceive.SelectionStart = txtReceive.TextLength;
+                return;
+            }
+
+            txtReceive.AppendText(chunk);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && components != null)
+            if (disposing)
             {
-                components.Dispose();
+                Flash.FlashCall -= FlashUtil_FlashCallClient;
+                Flash.FlashCall2 -= FlashUtil_FlashCallServer;
+                if (_flushTimer != null)
+                {
+                    _flushTimer.Stop();
+                    _flushTimer.Dispose();
+                    _flushTimer = null;
+                }
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -398,6 +485,8 @@ namespace Grimoire.UI
 
         private void btnClear_Click(object sender, EventArgs e)
         {
+            lock (_recvBufLock)
+                _pendingRecv.Clear();
             txtReceive.Text = "";
         }
     }

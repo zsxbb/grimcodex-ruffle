@@ -56,7 +56,7 @@ pub fn changed() {
     CHANGES.with(|c| c.set(c.get().wrapping_add(1)));
 }
 
-fn changes() -> u64 {
+pub(crate) fn changes() -> u64 {
     CHANGES.with(Cell::get)
 }
 
@@ -779,6 +779,12 @@ thread_local! {
     static SPARE: RefCell<Vec<Spare>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Discard only scratch storage on explicit or background cleanup. The current
+/// recording remains usable on the first frame after the window is restored.
+pub fn release_spares() {
+    SPARE.with_borrow_mut(Vec::clear);
+}
+
 /// A list kept for the next recording, unless it's far bigger than what the last one needed
 /// (a crowded room was left).
 fn kept<T>(mut list: Vec<T>, needed: usize) -> Vec<T> {
@@ -890,7 +896,8 @@ impl<'gc> Recorder<'gc> {
             lean: true,
             // (Tessellated for another quality: nothing of it can be drawn again.)
             prev: prev.filter(|p| {
-                p.key.edge_mode == Some(ruffle_render::tessellator::edge_mode())
+                p.key.interpolated == interp::active()
+                    && p.key.edge_mode == Some(ruffle_render::tessellator::edge_mode())
                     && !p.node_objects.is_empty()
             }),
             generation,
@@ -1540,6 +1547,7 @@ pub struct Key {
     /// `changes()` after the last picture was drawn.
     changes: u64,
     edge_mode: Option<EdgeMode>,
+    interpolated: bool,
 }
 
 impl Key {
@@ -1548,6 +1556,7 @@ impl Key {
             frame: interp::frame(),
             changes: changes(),
             edge_mode: Some(ruffle_render::tessellator::edge_mode()),
+            interpolated: interp::active(),
         }
     }
 }
@@ -2071,6 +2080,7 @@ impl<'gc> Saved<'gc> {
             Some(program) => {
                 if program.key.frame == now.frame && program.replayable {
                     if !redraw_asked
+                        && program.key.interpolated == now.interpolated
                         && program.key.edge_mode == now.edge_mode
                         && !eager()
                         && !program.islands_hidden()

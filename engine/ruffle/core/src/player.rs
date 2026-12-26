@@ -381,6 +381,8 @@ pub struct Player {
     recent_render_timings: VecDeque<f64>,
     /// Total SWF frames run, so the frontend can tell which ticks actually ran a frame.
     frames_run: u64,
+    /// SWF frame and display-list revision observed by the death overlay.
+    last_death_scan: Option<(u64, u64)>,
 
     /// Faked time passage for fooling hand-written busy-loop FPS limiters.
     time_offset: u32,
@@ -2309,8 +2311,13 @@ impl Player {
 
     #[instrument(level = "debug", skip_all)]
     pub fn render(&mut self) {
+        self.render_with_interpolation(true);
+    }
+
+    /// A desktop pacer can suspend blending without changing the saved user preference.
+    pub fn render_with_interpolation(&mut self, interpolate: bool) {
         let started = Instant::now();
-        self.render_inner();
+        self.render_inner(interpolate);
         self.recent_render_timings
             .push_back(started.elapsed().as_secs_f64() * 1000.0);
         if self.recent_render_timings.len() > 10 {
@@ -2318,7 +2325,7 @@ impl Player {
         }
     }
 
-    fn render_inner(&mut self) {
+    fn render_inner(&mut self, interpolate: bool) {
         let invalidated = self.enter_arena(|_, gc_root, _| gc_root.stage.invalidated());
 
         if invalidated {
@@ -2339,20 +2346,26 @@ impl Player {
         // AQW build: the clock shapes are stamped with when drawn (see `tessellation_cache`).
         crate::tessellation_cache::set_clock(self.start_time.elapsed().as_secs() as u32);
         // AQW build: frame interpolation blends objects' transforms while the stage is walked.
-        crate::display_object::interp::begin_render(self.frame_duration().as_millis());
+        if interpolate {
+            crate::display_object::interp::begin_render(self.frame_duration().as_millis());
+        }
         let walk_started = Instant::now();
         let (cache_draws, commands) = self.enter_arena_mut(|gc_context, gc_root, this| {
             let stage = gc_root.stage;
-            // AQW build: read live death-screen visibility & countdown directly from the shallow
-            // UI tree so replay branch reuse and cacheAsBitmap can never drop the state mid-death.
-            crate::display_object::sync_death_screen_from_stage(stage.into());
+            // Recheck on every SWF frame or mid-frame mutation. Interpolated pictures
+            // of the same unmodified UI share the result, including the countdown.
+            let revision = (this.frames_run, crate::display_object::replay::changes());
+            if this.needs_render || invalidated || this.last_death_scan != Some(revision) {
+                crate::display_object::sync_death_screen_from_stage(stage.into());
+                this.last_death_scan = Some(revision);
+            }
 
             // AQW build: with frame interpolation, the picture may be drawn from the last one
             // recorded instead of walking the stage (see `replay`). While an in-game speech-bubble
             // emoji is actively on screen, walk the stage so the emoji tracks the walking character
             // smoothly at full interpolated FPS instead of stepping at 24 FPS.
             use crate::display_object::replay::Plan;
-            let (mut recorder, program) = if crate::frame_interpolation::enabled()
+            let (mut recorder, program) = if crate::frame_interpolation::active()
                 && crate::aqw_emoji::has_active_bubbles()
             {
                 (None, None)
@@ -3530,6 +3543,7 @@ impl PlayerBuilder {
                 recent_run_frame_timings: VecDeque::with_capacity(10),
                 recent_render_timings: VecDeque::with_capacity(10),
                 frames_run: 0,
+                last_death_scan: None,
                 start_time: Instant::now(),
                 time_offset: 0,
                 time_til_next_timer: None,

@@ -4898,6 +4898,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "bytemuck",
+ "bytes",
  "cpal",
  "freetype-rs",
  "futures-lite",

@@ -9,7 +9,7 @@
 mod display_object;
 pub use display_object::{StageAlign, StageDisplayState, StageScaleMode};
 /// AQW build: frees GPU geometry of shapes not drawn for a while (when GPU memory is low).
-pub use tessellation_cache::evict_unused as evict_unused_shapes;
+pub use tessellation_cache::{ShapeSweep, evict_unused as evict_unused_shapes};
 /// AQW build: the size detailed shapes are tessellated for at least (see `tessellation_cache`).
 pub use tessellation_cache::set_min_size as set_shape_min_px;
 /// AQW build: how long a frame waits for its new shapes (see `deferred_shapes`).
@@ -119,7 +119,7 @@ pub fn add_render_walk_micros(micros: u64) {
 
 /// AQW build: frame interpolation's replays (see `display_object::replay`).
 pub mod interpolation_replay {
-    pub use crate::display_object::replay::{STAT_NAMES, set_enabled, stats, take_reason};
+    pub use crate::display_object::replay::{STAT_NAMES, release_spares, set_enabled, stats, take_reason};
 }
 
 pub fn render_walk_micros() -> u64 {

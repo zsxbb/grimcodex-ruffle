@@ -11,7 +11,8 @@ namespace Grimoire.UI
 {
     public partial class BypassMapForm : GrimDarkForm
     {
-        public static BypassMapForm Instance { get; } = new BypassMapForm();
+        private static BypassMapForm _instance;
+        public static BypassMapForm Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new BypassMapForm()) : _instance;
 
         public static bool IsActive { get; set; }
 

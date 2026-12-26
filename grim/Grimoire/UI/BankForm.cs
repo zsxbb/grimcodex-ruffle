@@ -383,12 +383,14 @@ namespace Grimoire.UI
             AdjustColumns(lvInv);
         }
 
+        private int _refreshGen;
+
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (Visible && Player.IsLoggedIn && !_isBusy)
+            if (Visible && !_isBusy)
             {
-                _ = RefreshDataAsync(forceLoadBank: _allBankItems.Count == 0);
+                _ = RefreshDataAsync(forceLoadBank: _allBankItems.Count == 0, silentWhenLoggedOut: true);
             }
         }
 
@@ -544,17 +546,20 @@ namespace Grimoire.UI
             }
         }
 
-        private async Task RefreshDataAsync(bool forceLoadBank)
+        private async Task RefreshDataAsync(bool forceLoadBank, bool silentWhenLoggedOut = false)
         {
             if (_isBusy)
                 return;
 
             if (!Player.IsLoggedIn)
             {
-                SetStatus("Log in first to manage Bank & Inventory.", isError: true);
+                if (!silentWhenLoggedOut)
+                    SetStatus("Log in first to manage Bank & Inventory.", isError: true);
                 return;
             }
 
+            int gen = System.Threading.Interlocked.Increment(ref _refreshGen);
+            string capturedUser = Player.Username ?? string.Empty;
             _isBusy = true;
             UpdateActionButtons();
             SetStatus("Loading Bank & Inventory...", isError: false);
@@ -569,6 +574,9 @@ namespace Grimoire.UI
                         catch { return new List<InventoryItem>(); }
                     });
 
+                    if (IsDisposed || System.Threading.Volatile.Read(ref _refreshGen) != gen)
+                        return;
+
                     if (preCheck.Count == 0 && World.RoomId > 0)
                     {
                         await Proxy.Instance.SendToServer($"%xt%zm%loadBank%{World.RoomId}%All%");
@@ -576,17 +584,23 @@ namespace Grimoire.UI
                     }
                 }
 
-                await ReloadListsInternalAsync();
-                SetStatus("Loaded Bank & Inventory.", isError: false);
+                if (IsDisposed || System.Threading.Volatile.Read(ref _refreshGen) != gen)
+                    return;
+
+                bool applied = await ReloadListsInternalAsync(gen, capturedUser);
+                if (applied)
+                    SetStatus("Loaded Bank & Inventory.", isError: false);
             }
             catch (Exception ex)
             {
-                SetStatus($"Refresh error: {ex.Message}", isError: true);
+                if (!IsDisposed && System.Threading.Volatile.Read(ref _refreshGen) == gen)
+                    SetStatus($"Refresh error: {ex.Message}", isError: true);
             }
             finally
             {
                 _isBusy = false;
-                UpdateActionButtons();
+                if (!IsDisposed)
+                    UpdateActionButtons();
             }
         }
 
@@ -599,8 +613,14 @@ namespace Grimoire.UI
         private static bool IsHouseItem(InventoryItem item) =>
             item?.Category != null && HouseCategories.Contains(item.Category);
 
-        private async Task ReloadListsInternalAsync()
+        private async Task<bool> ReloadListsInternalAsync(int expectedGen = -1, string expectedUser = null)
         {
+            if (expectedGen < 0)
+            {
+                expectedGen = System.Threading.Interlocked.Increment(ref _refreshGen);
+                expectedUser = Player.Username ?? string.Empty;
+            }
+
             Player.Inventory.InvalidateCache();
 
             var snapshot = await Task.Run(() =>
@@ -646,8 +666,12 @@ namespace Grimoire.UI
                 };
             });
 
-            if (IsDisposed)
-                return;
+            if (IsDisposed || System.Threading.Volatile.Read(ref _refreshGen) != expectedGen)
+                return false;
+
+            if (!string.IsNullOrEmpty(expectedUser) &&
+                (!Player.IsLoggedIn || !string.Equals(Player.Username ?? string.Empty, expectedUser, StringComparison.OrdinalIgnoreCase)))
+                return false;
 
             _allBankItems = snapshot.BankItems;
             _allInvItems = snapshot.InvItems;
@@ -659,6 +683,7 @@ namespace Grimoire.UI
             _invMiscMaxSlots = snapshot.MiscMax;
 
             ApplyFilters();
+            return true;
         }
 
         private void ApplyFilters()

@@ -265,7 +265,12 @@ impl EmojiOverlay {
     }
 
     fn evict_lru_if_needed(&mut self) {
-        while self.decoded.len() > MAX_CACHED_EMOJIS || self.decoded_bytes > MAX_CACHED_BYTES {
+        let budget = if ruffle_render_wgpu::memory_pressure() {
+            MAX_CACHED_BYTES / 2
+        } else {
+            MAX_CACHED_BYTES
+        };
+        while self.decoded.len() > MAX_CACHED_EMOJIS || self.decoded_bytes > budget {
             let victim = self
                 .decoded
                 .iter()
@@ -278,6 +283,10 @@ impl EmojiOverlay {
             };
             if let Some(removed) = self.decoded.remove(&code) {
                 self.decoded_bytes = self.decoded_bytes.saturating_sub(removed.bytes);
+            }
+            // Shed at most one extra idle animation per picture under pressure.
+            if self.decoded.len() <= MAX_CACHED_EMOJIS && self.decoded_bytes <= MAX_CACHED_BYTES {
+                break;
             }
         }
     }

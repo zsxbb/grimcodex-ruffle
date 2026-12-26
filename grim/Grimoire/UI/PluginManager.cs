@@ -52,50 +52,68 @@ namespace Grimoire.UI
 			UpdateTree();
 		}
 
-		private void AddTreeNodes(TreeNode node, string path)
+		private static void PopulateTreeNodes(TreeNodeCollection nodes, string dirPath)
 		{
-			foreach (string item in Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly))
+			var existing = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (TreeNode n in nodes)
+				existing.Add(n.Text);
+
+			foreach (string item in Directory.EnumerateDirectories(dirPath, "*", SearchOption.TopDirectoryOnly))
 			{
 				string add = Path.GetFileName(item);
-				if (node.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add))
+				if (existing.Add(add))
 				{
-					node.Nodes.Add(add).Nodes.Add("Loading...");
+					nodes.Add(add).Nodes.Add("Loading...");
 				}
 			}
-			foreach (string item2 in Directory.EnumerateFiles(path, "*.dll", SearchOption.TopDirectoryOnly))
+			foreach (string item2 in Directory.EnumerateFiles(dirPath, "*.dll", SearchOption.TopDirectoryOnly))
 			{
 				string add2 = Path.GetFileName(item2);
-				if (node.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add2))
+				if (existing.Add(add2))
 				{
-					node.Nodes.Add(add2);
+					nodes.Add(add2);
 				}
+			}
+		}
+
+		private void AddTreeNodes(TreeNode node, string path)
+		{
+			treePlugins.BeginUpdate();
+			try
+			{
+				PopulateTreeNodes(node.Nodes, path);
+			}
+			finally
+			{
+				treePlugins.EndUpdate();
 			}
 		}
 
 		private void AddTreeNodes(TreeView tree, string path)
 		{
-			foreach (string item in Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly))
+			tree.BeginUpdate();
+			try
 			{
-				string add = Path.GetFileName(item);
-				if (tree.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add))
-				{
-					tree.Nodes.Add(add).Nodes.Add("Loading...");
-				}
+				PopulateTreeNodes(tree.Nodes, path);
 			}
-			foreach (string item2 in Directory.EnumerateFiles(path, "*.dll", SearchOption.TopDirectoryOnly))
+			finally
 			{
-				string add2 = Path.GetFileName(item2);
-				if (tree.Nodes.Cast<TreeNode>().ToList().All((TreeNode n) => n.Text != add2))
-				{
-					tree.Nodes.Add(add2);
-				}
+				tree.EndUpdate();
 			}
 		}
 
 		private void UpdateTree()
 		{
-			treePlugins.Nodes.Clear();
-			AddTreeNodes(treePlugins, path);
+			treePlugins.BeginUpdate();
+			try
+			{
+				treePlugins.Nodes.Clear();
+				PopulateTreeNodes(treePlugins.Nodes, path);
+			}
+			finally
+			{
+				treePlugins.EndUpdate();
+			}
 		}
 
 		private void treePlugins_AfterSelect(object sender, TreeViewEventArgs e)

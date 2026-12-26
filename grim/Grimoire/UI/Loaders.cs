@@ -570,15 +570,14 @@ namespace Grimoire.UI
 
         }
 
-        private readonly string font = Config.Load(Application.StartupPath + "\\config.cfg").Get("font");
-        private readonly float? fontSize = float.Parse(Config.Load(Application.StartupPath + "\\config.cfg").Get("fontSize") ?? "8.25", System.Globalization.CultureInfo.InvariantCulture.NumberFormat);
-
         private void Loaders_Load(object sender, EventArgs e)
         {
-            this.FormClosing += this.Loaders_FormClosing;
-            if (font != null && fontSize != null)
+            Config cfg = Config.Load(Application.StartupPath + "\\config.cfg");
+            string font = cfg.Get("font");
+            float fontSize = float.Parse(cfg.Get("fontSize") ?? "8.25", System.Globalization.CultureInfo.InvariantCulture.NumberFormat);
+            if (font != null)
             {
-                this.Font = new Font(font, (float)fontSize, FontStyle.Regular, GraphicsUnit.Point, 0);
+                this.Font = new Font(font, fontSize, FontStyle.Regular, GraphicsUnit.Point, 0);
             }
         }
 

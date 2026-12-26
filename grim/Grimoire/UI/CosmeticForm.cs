@@ -58,10 +58,19 @@ namespace Grimoire.UI
             return null;
         }
 
+        private int _refreshPlayersSeq;
+
         public void RefreshPlayers()
+        {
+            _ = RefreshPlayersAsync();
+        }
+
+        private async System.Threading.Tasks.Task RefreshPlayersAsync()
         {
             if (!Player.IsLoggedIn)
                 return;
+
+            int seq = System.Threading.Interlocked.Increment(ref _refreshPlayersSeq);
 
             string prevSelectedName = null;
             if (cbPlayer.SelectedItem is PlayerInfo pi && !string.IsNullOrWhiteSpace(pi.Name))
@@ -74,128 +83,135 @@ namespace Grimoire.UI
                 prevSelectedName = txt;
             }
 
-            Dictionary<string, PlayerInfo> playersMap = new Dictionary<string, PlayerInfo>(StringComparer.OrdinalIgnoreCase);
-
-            // 1. Try World.PlayersInMap (areaUsers in Flash - always returns room players)
-            try
+            var snap = await System.Threading.Tasks.Task.Run(() =>
             {
-                List<string> areaUsers = World.PlayersInMap;
-                if (areaUsers != null)
+                if (System.Threading.Volatile.Read(ref _refreshPlayersSeq) != seq)
+                    return null;
+
+                var playersMap = new Dictionary<string, PlayerInfo>(StringComparer.OrdinalIgnoreCase);
+
+                // 1. Try World.PlayersInMap (areaUsers in Flash - always returns room players)
+                try
                 {
-                    foreach (string user in areaUsers)
+                    List<string> areaUsers = World.PlayersInMap;
+                    if (areaUsers != null)
                     {
-                        if (!string.IsNullOrWhiteSpace(user) && !playersMap.ContainsKey(user))
+                        foreach (string user in areaUsers)
                         {
-                            playersMap[user] = new PlayerInfo { Name = user.Trim(), EntID = 0 };
+                            if (!string.IsNullOrWhiteSpace(user) && !playersMap.ContainsKey(user))
+                            {
+                                playersMap[user] = new PlayerInfo { Name = user.Trim(), EntID = 0 };
+                            }
                         }
                     }
                 }
-            }
-            catch { }
+                catch { }
 
-            // 2. Query world.avatars array (to enrich with entID and find cell avatars)
-            try
-            {
-                int avatarCount = 0;
-                string lenStr = Flash.GetGameObject("world.avatars.length");
-                if (int.TryParse(lenStr, out int l))
-                    avatarCount = l;
+                // 2. Try World.RefreshDictionary / World.Players (single bulk fetch before falling back to per-avatar IPC)
+                try
+                {
+                    World.RefreshDictionary();
+                    var worldPlayers = World.Players;
+                    if (worldPlayers != null)
+                    {
+                        foreach (var p in worldPlayers)
+                        {
+                            if (p != null && !string.IsNullOrWhiteSpace(p.Name))
+                            {
+                                if (playersMap.TryGetValue(p.Name, out PlayerInfo existing))
+                                {
+                                    if (existing.EntID <= 0 && p.EntID > 0) existing.EntID = p.EntID;
+                                }
+                                else
+                                {
+                                    playersMap[p.Name] = p;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
 
-                for (int i = 0; i < avatarCount; i++)
+                // 3. Only query world.avatars individually if any players are missing EntID or map is empty
+                bool needsAvatarScan = playersMap.Count == 0 || playersMap.Values.Any(p => p.EntID <= 0);
+                if (needsAvatarScan)
                 {
                     try
                     {
-                        string uName = Flash.GetGameObject($"world.avatars.{i}.dataLeaf.strUsername")?.Replace("\"", "").Trim();
-                        if (!string.IsNullOrEmpty(uName) && !uName.Equals("null", StringComparison.OrdinalIgnoreCase) && !uName.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                        int avatarCount = 0;
+                        string lenStr = Flash.GetGameObject("world.avatars.length");
+                        if (int.TryParse(lenStr, out int l))
+                            avatarCount = l;
+
+                        for (int i = 0; i < avatarCount; i++)
                         {
-                            int.TryParse(Flash.GetGameObject($"world.avatars.{i}.dataLeaf.entID"), out int eId);
-                            if (playersMap.TryGetValue(uName, out PlayerInfo existing))
+                            if (System.Threading.Volatile.Read(ref _refreshPlayersSeq) != seq)
+                                return null;
+                            try
                             {
-                                if (eId > 0) existing.EntID = eId;
+                                string uName = Flash.GetGameObject($"world.avatars.{i}.dataLeaf.strUsername")?.Replace("\"", "").Trim();
+                                if (!string.IsNullOrEmpty(uName) && !uName.Equals("null", StringComparison.OrdinalIgnoreCase) && !uName.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    if (playersMap.TryGetValue(uName, out PlayerInfo existing) && existing.EntID > 0)
+                                        continue;
+                                    int.TryParse(Flash.GetGameObject($"world.avatars.{i}.dataLeaf.entID"), out int eId);
+                                    if (existing != null)
+                                    {
+                                        if (eId > 0) existing.EntID = eId;
+                                    }
+                                    else
+                                    {
+                                        playersMap[uName] = new PlayerInfo { Name = uName, EntID = eId };
+                                    }
+                                }
                             }
-                            else
-                            {
-                                playersMap[uName] = new PlayerInfo { Name = uName, EntID = eId };
-                            }
+                            catch { }
                         }
                     }
                     catch { }
                 }
-            }
-            catch { }
 
-            // 3. Try World.RefreshDictionary / World.Players
-            try
-            {
-                World.RefreshDictionary();
-                var worldPlayers = World.Players;
-                if (worldPlayers != null)
+                // 4. Ensure current player is included
+                string currentUsername = Player.Username ?? string.Empty;
+                if (!string.IsNullOrEmpty(currentUsername))
                 {
-                    foreach (var p in worldPlayers)
+                    int myUid = Player.UserID;
+                    if (playersMap.TryGetValue(currentUsername, out PlayerInfo myP))
                     {
-                        if (p != null && !string.IsNullOrWhiteSpace(p.Name))
-                        {
-                            if (playersMap.TryGetValue(p.Name, out PlayerInfo existing))
-                            {
-                                if (existing.EntID <= 0 && p.EntID > 0) existing.EntID = p.EntID;
-                            }
-                            else
-                            {
-                                playersMap[p.Name] = p;
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-
-            // 4. Ensure current player is included
-            if (!string.IsNullOrEmpty(Player.Username))
-            {
-                if (playersMap.TryGetValue(Player.Username, out PlayerInfo myP))
-                {
-                    if (myP.EntID <= 0 && Player.UserID > 0)
-                        myP.EntID = Player.UserID;
-                }
-                else
-                {
-                    playersMap[Player.Username] = new PlayerInfo
-                    {
-                        Name = Player.Username,
-                        EntID = Player.UserID > 0 ? Player.UserID : 0
-                    };
-                }
-            }
-
-            // 5. Ensure targeted player is included
-            try
-            {
-                string targetName = Flash.GetGameObject("world.myAvatar.target.dataLeaf.strUsername")?.Replace("\"", "").Trim();
-                if (!string.IsNullOrEmpty(targetName) && !targetName.Equals("null", StringComparison.OrdinalIgnoreCase) && !targetName.Equals("undefined", StringComparison.OrdinalIgnoreCase))
-                {
-                    int.TryParse(Flash.GetGameObject("world.myAvatar.target.dataLeaf.entID"), out int targetEntID);
-                    if (playersMap.TryGetValue(targetName, out PlayerInfo targetP))
-                    {
-                        if (targetP.EntID <= 0 && targetEntID > 0) targetP.EntID = targetEntID;
+                        if (myP.EntID <= 0 && myUid > 0)
+                            myP.EntID = myUid;
                     }
                     else
                     {
-                        playersMap[targetName] = new PlayerInfo { Name = targetName, EntID = targetEntID };
+                        playersMap[currentUsername] = new PlayerInfo
+                        {
+                            Name = currentUsername,
+                            EntID = myUid > 0 ? myUid : 0
+                        };
                     }
                 }
-            }
-            catch { }
 
-            cbPlayer.BeginUpdate();
-            try
-            {
-                cbPlayer.Items.Clear();
-
-                string currentUsername = Player.Username ?? "";
-                string currentTarget = "";
+                // 5. Ensure targeted player is included (read once and reuse for sorting)
+                string currentTarget = string.Empty;
                 try
                 {
-                    currentTarget = Flash.GetGameObject("world.myAvatar.target.dataLeaf.strUsername")?.Replace("\"", "").Trim() ?? "";
+                    string targetName = Flash.GetGameObject("world.myAvatar.target.dataLeaf.strUsername")?.Replace("\"", "").Trim();
+                    if (!string.IsNullOrEmpty(targetName) && !targetName.Equals("null", StringComparison.OrdinalIgnoreCase) && !targetName.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                    {
+                        currentTarget = targetName;
+                        if (!playersMap.TryGetValue(targetName, out PlayerInfo targetP) || targetP.EntID <= 0)
+                        {
+                            int.TryParse(Flash.GetGameObject("world.myAvatar.target.dataLeaf.entID"), out int targetEntID);
+                            if (targetP != null)
+                            {
+                                if (targetEntID > 0) targetP.EntID = targetEntID;
+                            }
+                            else
+                            {
+                                playersMap[targetName] = new PlayerInfo { Name = targetName, EntID = targetEntID };
+                            }
+                        }
+                    }
                 }
                 catch { }
 
@@ -205,24 +221,35 @@ namespace Grimoire.UI
                     .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                if (sortedList.Count > 0)
+                return new { Sorted = sortedList, Username = currentUsername, Target = currentTarget };
+            });
+
+            if (snap == null || IsDisposed || System.Threading.Volatile.Read(ref _refreshPlayersSeq) != seq)
+                return;
+
+            cbPlayer.BeginUpdate();
+            try
+            {
+                cbPlayer.Items.Clear();
+
+                if (snap.Sorted.Count > 0)
                 {
-                    cbPlayer.Items.AddRange(sortedList.ToArray());
+                    cbPlayer.Items.AddRange(snap.Sorted.ToArray());
 
                     int selectIdx = -1;
                     if (!string.IsNullOrEmpty(prevSelectedName))
                     {
-                        selectIdx = sortedList.FindIndex(p => p.Name.Equals(prevSelectedName, StringComparison.OrdinalIgnoreCase));
+                        selectIdx = snap.Sorted.FindIndex(p => p.Name.Equals(prevSelectedName, StringComparison.OrdinalIgnoreCase));
                     }
 
-                    if (selectIdx == -1 && !string.IsNullOrEmpty(currentTarget))
+                    if (selectIdx == -1 && !string.IsNullOrEmpty(snap.Target))
                     {
-                        selectIdx = sortedList.FindIndex(p => p.Name.Equals(currentTarget, StringComparison.OrdinalIgnoreCase));
+                        selectIdx = snap.Sorted.FindIndex(p => p.Name.Equals(snap.Target, StringComparison.OrdinalIgnoreCase));
                     }
 
-                    if (selectIdx == -1 && !string.IsNullOrEmpty(currentUsername))
+                    if (selectIdx == -1 && !string.IsNullOrEmpty(snap.Username))
                     {
-                        selectIdx = sortedList.FindIndex(p => p.Name.Equals(currentUsername, StringComparison.OrdinalIgnoreCase));
+                        selectIdx = snap.Sorted.FindIndex(p => p.Name.Equals(snap.Username, StringComparison.OrdinalIgnoreCase));
                     }
 
                     cbPlayer.SelectedIndex = selectIdx > -1 ? selectIdx : 0;

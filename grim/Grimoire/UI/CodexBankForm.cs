@@ -11,7 +11,8 @@ namespace Grimoire.UI
 {
     public partial class CodexBankForm : GrimDarkForm
     {
-        public static CodexBankForm Instance { get; } = new CodexBankForm();
+        private static CodexBankForm _instance;
+        public static CodexBankForm Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new CodexBankForm()) : _instance;
 
         private bool _isBusy = false;
 
@@ -198,6 +199,7 @@ namespace Grimoire.UI
                 {
                     PopulateListView(CodexBankManager.Instance.CachedManifest);
                 }
+                CodexBankManager.Instance.NotifyScriptUpdateAvailability();
 
                 lblStatus.Text = $"Finished syncing {total} selected script(s).";
             }

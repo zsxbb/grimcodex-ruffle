@@ -334,7 +334,7 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                 })?;
 
                 if response.status() == reqwest::StatusCode::NOT_MODIFIED
-                    && let Some((bytes, meta)) = stale_cache
+                    && let Some((bytes, meta)) = stale_cache.take()
                 {
                     http_cache::refresh_meta_async(&processed_url, &meta, response.headers());
                     let cached_resp: Box<dyn SuccessResponse> = Box::new(Response {
@@ -347,6 +347,8 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                     return Ok(cached_resp);
                 }
 
+                // A replacement download no longer needs the expired body.
+                drop(stale_cache);
                 let url = response.url().to_string();
                 let text_encoding = response
                     .headers()
@@ -372,12 +374,11 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
                         .map_err(|e| ErrorResponse {
                             url: url.clone(),
                             error: Error::FetchError(e.to_string()),
-                        })?
-                        .to_vec();
-                    http_cache::store_async(&processed_url, &resp_headers, body_bytes.clone());
+                        })?;
+                    http_cache::store_async(&processed_url, &resp_headers, &body_bytes);
                     let cached_resp: Box<dyn SuccessResponse> = Box::new(Response {
                         url,
-                        response_body: ResponseBody::File(Ok(body_bytes)),
+                        response_body: ResponseBody::Buffered(body_bytes),
                         text_encoding,
                         status,
                         redirected,

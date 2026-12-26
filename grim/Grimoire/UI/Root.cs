@@ -88,6 +88,7 @@ namespace Grimoire.UI
         private int _prewarmStep;
         private int _deferredStartupTriggered;
         private bool _fetchingCells;
+        private int _cellFetchGen;
         private ToolStripMenuItem _activeMenuDropDownItem;
         private int _menuOutsideStartTick;
 
@@ -390,10 +391,14 @@ namespace Grimoire.UI
                 }
             });
 
-            // Highlight About & Update App in yellow if an update is available
+            // Highlight About & Update App / Sync Update Script in yellow when updates are available
             CodexBankManager.Instance.UpdateAvailabilityChanged += isAvail =>
             {
                 SetUpdateNotification(isAvail);
+            };
+            CodexBankManager.Instance.ScriptUpdateAvailabilityChanged += isScriptAvail =>
+            {
+                SetScriptUpdateNotification(isScriptAvail);
             };
 
             // Startup one-shot asset sync (locations CSV + emojis) + periodic app update check (every 30m)
@@ -437,34 +442,40 @@ namespace Grimoire.UI
 
         private bool _startupUpdatePromptShown = false;
         public bool IsAppUpdateAvailable { get; private set; } = false;
+        public bool IsScriptUpdateAvailable { get; private set; } = false;
 
         public void SetUpdateNotification(bool available)
         {
             IsAppUpdateAvailable = available;
+            ApplyUpdateNotificationColors();
+        }
+
+        public void SetScriptUpdateNotification(bool available)
+        {
+            IsScriptUpdateAvailable = available;
+            ApplyUpdateNotificationColors();
+        }
+
+        private void ApplyUpdateNotificationColors()
+        {
             if (this.IsDisposed) return;
 
             if (this.InvokeRequired)
             {
                 try
                 {
-                    this.BeginInvoke(new Action(() => SetUpdateNotification(available)));
+                    this.BeginInvoke(new Action(ApplyUpdateNotificationColors));
                 }
                 catch { }
                 return;
             }
 
-            if (available)
-            {
-                Color highlight = Color.Gold;
-                aboutToolStripMenuItem.ForeColor = highlight;
-                updateAppMenuItem.ForeColor = highlight;
-            }
-            else
-            {
-                Color defaultColor = UISkinManager.TextColor;
-                aboutToolStripMenuItem.ForeColor = defaultColor;
-                updateAppMenuItem.ForeColor = defaultColor;
-            }
+            Color highlight = Color.Gold;
+            Color defaultColor = UISkinManager.TextColor;
+
+            aboutToolStripMenuItem.ForeColor = (IsAppUpdateAvailable || IsScriptUpdateAvailable) ? highlight : defaultColor;
+            updateAppMenuItem.ForeColor = IsAppUpdateAvailable ? highlight : defaultColor;
+            syncScriptMenuItem.ForeColor = IsScriptUpdateAvailable ? highlight : defaultColor;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -495,32 +506,34 @@ namespace Grimoire.UI
             menuCharSelect.Visible = true;
             if (chars.Count > 0) return;
             Config config = Config.Load(Application.StartupPath + "\\CharSelect.cfg");
-            int i = 0;
-            while (i >= 0)
+            for (int i = 0; ; i++)
             {
+                string data;
                 try
                 {
-                    string data = config.Get(i.ToString());
-                    if (data == null)
-                    {
-                        i = -1;
-                        return;
-                    }
-                    CharInfo charInfo = new CharInfo
-                    {
-                        Username = data.Split(',')[0],
-                        Password = data.Split(',')[1]
-                    };
-                    chars.Add(charInfo);
-                    menuCharSelect.DropDownItems.Add(charInfo.Username);
-                    menuCharSelect.DropDownItems[i].Click -= new EventHandler(menuCharSelectItem_Click);
-                    menuCharSelect.DropDownItems[i].Click += new EventHandler(menuCharSelectItem_Click);
+                    data = config.Get(i.ToString());
                 }
                 catch
                 {
-                    i = -1;
+                    break;
                 }
-                i++;
+
+                if (data == null)
+                    break;
+
+                string[] parts = data.Split(',');
+                if (parts.Length < 2 || string.IsNullOrWhiteSpace(parts[0]))
+                    continue;
+
+                CharInfo charInfo = new CharInfo
+                {
+                    Username = parts[0],
+                    Password = parts[1]
+                };
+                chars.Add(charInfo);
+                ToolStripItem added = menuCharSelect.DropDownItems.Add(charInfo.Username);
+                added.Click -= new EventHandler(menuCharSelectItem_Click);
+                added.Click += new EventHandler(menuCharSelectItem_Click);
             }
         }
 
@@ -753,42 +766,42 @@ namespace Grimoire.UI
 
         private void botToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            this.ShowForm(BotManager.Instance);
+            this.ShowForm(() => BotManager.Instance);
         }
 
         private void fastTravelsToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(Travel.Instance);
+            ShowForm(() => Travel.Instance);
         }
 
         private void loadersgrabbersToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(Loaders.Instance);
+            ShowForm(() => Loaders.Instance);
         }
 
         private void hotkeysToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(Hotkeys.Instance);
+            ShowForm(() => Hotkeys.Instance);
         }
 
         private void pluginManagerToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(PluginManager.Instance);
+            ShowForm(() => PluginManager.Instance);
         }
 
         private void snifferToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(PacketLogger.Instance);
+            ShowForm(() => PacketLogger.Instance);
         }
 
         private void spammerToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(PacketSpammer.Instance);
+            ShowForm(() => PacketSpammer.Instance);
         }
 
         private void tampererToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(PacketTamperer.Instance);
+            ShowForm(() => PacketTamperer.Instance);
         }
 
         private void TriggerDeferredStartup()
@@ -874,6 +887,17 @@ namespace Grimoire.UI
             }
         }
 
+        public void ShowForm(Func<Form> formFactory)
+        {
+            if (formFactory == null)
+                return;
+
+            CloseActiveMenuBeforeShow();
+            Form form = formFactory();
+            if (form != null && !form.IsDisposed)
+                ShowForm(form);
+        }
+
         public void ShowForm(Form form)
         {
             if (form == null || form.IsDisposed)
@@ -947,21 +971,30 @@ namespace Grimoire.UI
         {
             if (_fetchingCells || !Player.IsLoggedIn) return;
             _fetchingCells = true;
+            int gen = Interlocked.Increment(ref _cellFetchGen);
             try
             {
-                string[] cells = await Task.Run(() =>
+                var snap = await Task.Run(() =>
                 {
-                    try { return World.Cells; }
-                    catch { return null; }
+                    string mapBefore = string.Empty;
+                    string[] c = null;
+                    string mapAfter = string.Empty;
+                    try { mapBefore = Player.Map ?? string.Empty; } catch { }
+                    try { c = World.Cells; } catch { }
+                    try { mapAfter = Player.Map ?? string.Empty; } catch { }
+                    return new { Cells = c, MapBefore = mapBefore, MapAfter = mapAfter };
                 });
-                if (IsDisposed || cells == null) return;
+                if (IsDisposed || snap.Cells == null || Volatile.Read(ref _cellFetchGen) != gen) return;
+                if (!string.IsNullOrEmpty(snap.MapBefore) && !string.IsNullOrEmpty(snap.MapAfter) &&
+                    !string.Equals(snap.MapBefore, snap.MapAfter, StringComparison.OrdinalIgnoreCase))
+                    return;
 
-                bool same = cbCells.Items.Count == cells.Length;
+                bool same = cbCells.Items.Count == snap.Cells.Length;
                 if (same)
                 {
-                    for (int i = 0; i < cells.Length; i++)
+                    for (int i = 0; i < snap.Cells.Length; i++)
                     {
-                        if (!string.Equals(cbCells.Items[i] as string, cells[i], StringComparison.Ordinal))
+                        if (!string.Equals(cbCells.Items[i] as string, snap.Cells[i], StringComparison.Ordinal))
                         {
                             same = false;
                             break;
@@ -976,7 +1009,7 @@ namespace Grimoire.UI
                 try
                 {
                     cbCells.Items.Clear();
-                    cbCells.Items.AddRange(cells);
+                    cbCells.Items.AddRange(snap.Cells);
                     if (!string.IsNullOrEmpty(prev))
                         cbCells.SelectedItem = prev;
                 }
@@ -1961,17 +1994,17 @@ namespace Grimoire.UI
 
         private void cosmeticsToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(CosmeticForm.Instance);
+            ShowForm(() => CosmeticForm.Instance);
         }
 
         private void bankToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(BankForm.Instance);
+            ShowForm(() => BankForm.Instance);
         }
 
         private void setsToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(Set.Instance);
+            ShowForm(() => Set.Instance);
         }
 
         private void grimoireSuggestionsToolStripMenuItem_Click(object sender, EventArgs e)
@@ -2012,38 +2045,44 @@ namespace Grimoire.UI
 
         private void eyeDropperToolStripMenuItem_Click_1(object sender, EventArgs e)
         {
-            ShowForm(EyeDropper.Instance);
+            ShowForm(() => EyeDropper.Instance);
         }
 
         private void logsToolStripMenuItem1_Click(object sender, EventArgs e)
         {
-            ShowForm(LogForm.Instance);
+            ShowForm(() => LogForm.Instance);
         }
 
         private void notepadToolStripMenuItem1_Click(object sender, EventArgs e)
         {
-            ShowForm(Notepad.Instance);
+            ShowForm(() => Notepad.Instance);
         }
 
         private void infRangeToolStripMenuItem_Click(object sender, EventArgs e)
         {
             bool check = infRangeToolStripMenuItem.Checked;
             OptionsManager.InfiniteRange = check;
-            botManager.chkInfiniteRange.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkInfiniteRange.Checked != check)
+                bm.chkInfiniteRange.Checked = check;
         }
 
         private void provokeToolStripMenuItem1_Click(object sender, EventArgs e)
         {
             bool check = provokeToolStripMenuItem1.Checked;
             OptionsManager.ProvokeMonsters = check;
-            botManager.chkProvoke.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkProvoke.Checked != check)
+                bm.chkProvoke.Checked = check;
         }
 
         private void enemyMagnetToolStripMenuItem_Click(object sender, EventArgs e)
         {
             bool check = enemyMagnetToolStripMenuItem.Checked;
             OptionsManager.EnemyMagnet = check;
-            botManager.chkMagnet.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkMagnet.Checked != check)
+                bm.chkMagnet.Checked = check;
         }
 
         private void lagKillerToolStripMenuItem_Click(object sender, EventArgs e)
@@ -2051,7 +2090,9 @@ namespace Grimoire.UI
             bool check = lagKillerToolStripMenuItem.Checked;
             OptionsManager.LagKiller = check;
             OptionsManager.SetLagKiller(check);
-            botManager.chkLag.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkLag.Checked != check)
+                bm.chkLag.Checked = check;
         }
 
         private void lowResourceModeToolStripMenuItem_Click(object sender, EventArgs e)
@@ -2112,7 +2153,9 @@ namespace Grimoire.UI
         {
             bool check = hidePlayersToolStripMenuItem.Checked;
             OptionsManager.HidePlayers = check;
-            botManager.chkHidePlayers.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkHidePlayers.Checked != check)
+                bm.chkHidePlayers.Checked = check;
         }
 
         private void skipCutscenesToolStripMenuItem_Click(object sender, EventArgs e)
@@ -2120,20 +2163,26 @@ namespace Grimoire.UI
             bool check = skipCutscenesToolStripMenuItem.Checked;
             if (check) OptionsManager.SetSkipCutscenes();
             OptionsManager.SkipCutscenes = check;
-            botManager.chkSkipCutscenes.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkSkipCutscenes.Checked != check)
+                bm.chkSkipCutscenes.Checked = check;
         }
 
         private void disableAnimationsToolStripMenuItem_Click(object sender, EventArgs e)
         {
             bool check = disableAnimationsToolStripMenuItem.Checked;
             OptionsManager.DisableAnimations = check;
-            botManager.chkDisableAnims.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkDisableAnims.Checked != check)
+                bm.chkDisableAnims.Checked = check;
         }
 
         private void enableOptionsToolStripMenuItem_Click(object sender, EventArgs e)
         {
             bool check = enableOptionsToolStripMenuItem.Checked;
-            botManager.chkEnableSettings.Checked = check;
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkEnableSettings.Checked != check)
+                bm.chkEnableSettings.Checked = check;
             if (check)
                 OptionsManager.Start();
             else
@@ -2142,8 +2191,7 @@ namespace Grimoire.UI
 
         private void uiSkinsMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(UISkinForm.Instance);
-            UISkinForm.Instance.SyncFromActiveColors();
+            ShowForm(() => UISkinForm.Instance);
         }
 
         [DllImportAttribute("user32.dll")]
@@ -2435,8 +2483,7 @@ namespace Grimoire.UI
                     _suppressAutoAttackModeChanged = false;
                 }
 
-                ShowForm(AutoAttackConfigForm.Instance);
-                AutoAttackConfigForm.Instance.RefreshOnOpen();
+                ShowForm(() => AutoAttackConfigForm.Instance);
                 return;
             }
 
@@ -2456,7 +2503,7 @@ namespace Grimoire.UI
                 return;
             }
 
-            if (!Player.IsLoggedIn || chkStartBot.Checked || BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+            if (!Player.IsLoggedIn || chkStartBot.Checked || BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning == true)
             {
                 chkAutoAttack.Checked = false;
                 return;
@@ -2768,27 +2815,31 @@ namespace Grimoire.UI
 
         private void chkStartBot_CheckedChanged(object sender, EventArgs e)
         {
-            if (chkStartBot.Checked && (BotManager.Instance.lstCommands.Items.Count <= 0 || !Player.IsLoggedIn))
+            var bm = BotManager.ExistingInstance;
+            if (chkStartBot.Checked && (bm == null || bm.lstCommands.Items.Count <= 0 || !Player.IsLoggedIn))
             {
                 chkStartBot.Checked = false;
                 return;
             }
 
+            if (bm == null)
+                return;
+
             if (chkStartBot.Checked)
             {
-                if (!BotManager.Instance.chkEnable.Checked)
-                    BotManager.Instance.chkEnable.Checked = true;
+                if (!bm.chkEnable.Checked)
+                    bm.chkEnable.Checked = true;
             }
             else
             {
-                if (BotManager.Instance.chkEnable.Checked)
-                    BotManager.Instance.chkEnable.Checked = false;
+                if (bm.chkEnable.Checked)
+                    bm.chkEnable.Checked = false;
             }
         }
 
         private void appDetailMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(AboutForm.Instance);
+            ShowForm(() => AboutForm.Instance);
         }
 
         private async void updateAppMenuItem_Click(object sender, EventArgs e)
@@ -2798,7 +2849,7 @@ namespace Grimoire.UI
 
         private void syncScriptMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(CodexBankForm.Instance);
+            ShowForm(() => CodexBankForm.Instance);
         }
 
         public void ResetBattle()
@@ -2816,20 +2867,28 @@ namespace Grimoire.UI
         {
             if (_fetchingCells || !Player.IsLoggedIn || World.IsMapLoading) return;
             _fetchingCells = true;
+            int gen = Interlocked.Increment(ref _cellFetchGen);
             try
             {
                 var snap = await Task.Run(() =>
                 {
+                    string mapBefore = string.Empty;
                     string[] c = null;
                     string p = null;
                     string cur = null;
+                    string mapAfter = string.Empty;
+                    try { mapBefore = Player.Map ?? string.Empty; } catch { }
                     try { c = World.Cells; } catch { }
                     try { p = Player.Pad; } catch { }
                     try { cur = Player.Cell; } catch { }
-                    return new { Cells = c, Pad = p, Cell = cur };
+                    try { mapAfter = Player.Map ?? string.Empty; } catch { }
+                    return new { Cells = c, Pad = p, Cell = cur, MapBefore = mapBefore, MapAfter = mapAfter };
                 });
 
-                if (IsDisposed) return;
+                if (IsDisposed || Volatile.Read(ref _cellFetchGen) != gen) return;
+                if (!string.IsNullOrEmpty(snap.MapBefore) && !string.IsNullOrEmpty(snap.MapAfter) &&
+                    !string.Equals(snap.MapBefore, snap.MapAfter, StringComparison.OrdinalIgnoreCase))
+                    return;
 
                 cbPads.SelectedIndexChanged -= cbPads_SelectedIndexChanged;
                 cbCells.SelectedIndexChanged -= cbCells_SelectedIndexChanged;
@@ -2837,15 +2896,31 @@ namespace Grimoire.UI
                 {
                     if (snap.Cells != null)
                     {
-                        cbCells.BeginUpdate();
-                        try
+                        bool same = cbCells.Items.Count == snap.Cells.Length;
+                        if (same)
                         {
-                            cbCells.Items.Clear();
-                            cbCells.Items.AddRange(snap.Cells);
+                            for (int i = 0; i < snap.Cells.Length; i++)
+                            {
+                                if (!string.Equals(cbCells.Items[i] as string, snap.Cells[i], StringComparison.Ordinal))
+                                {
+                                    same = false;
+                                    break;
+                                }
+                            }
                         }
-                        finally
+
+                        if (!same)
                         {
-                            cbCells.EndUpdate();
+                            cbCells.BeginUpdate();
+                            try
+                            {
+                                cbCells.Items.Clear();
+                                cbCells.Items.AddRange(snap.Cells);
+                            }
+                            finally
+                            {
+                                cbCells.EndUpdate();
+                            }
                         }
                     }
 
@@ -3057,7 +3132,7 @@ namespace Grimoire.UI
             if (IsDisposed) return;
             if (maidRemakeMenuItem != null)
             {
-                try { maidRemakeMenuItem.Checked = Maid.MaidRemake.Instance.cbEnablePlugin.Checked; } catch { }
+                maidRemakeMenuItem.Checked = Maid.MaidRemake.IsPluginEnabled;
             }
             if (maidCodexMenuItem != null)
             {
@@ -3067,48 +3142,48 @@ namespace Grimoire.UI
 
         private void maidRemakeMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(Maid.MaidRemake.Instance);
+            ShowForm(() => Maid.MaidRemake.Instance);
         }
 
         private void maidCodexMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(Maid.MaidCodexForm.Instance);
+            ShowForm(() => Maid.MaidCodexForm.Instance);
         }
 
         private void voiceChatMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(CodexForm.Instance);
+            ShowForm(() => CodexForm.Instance);
         }
 
         private void skillMomentMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(CodexSkillForm.Instance);
+            ShowForm(() => CodexSkillForm.Instance);
         }
 
         private void loopEnrageMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(CodexEnrageForm.Instance);
+            ShowForm(() => CodexEnrageForm.Instance);
         }
 
         private void bypassMapMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(BypassMapForm.Instance);
+            ShowForm(() => BypassMapForm.Instance);
         }
 
         private void questPinnerMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(QuestPinnerForm.Instance);
+            ShowForm(() => QuestPinnerForm.Instance);
         }
 
         private void alchemistMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(AlchemistForm.Instance);
+            ShowForm(() => AlchemistForm.Instance);
         }
 
 
         private void dropUiToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(DropUi.instance);
+            ShowForm(() => DropUi.instance);
         }
 		
 		private const string Separator = " = ";

@@ -287,8 +287,8 @@ thread_local! {
     /// AQW build: every shared tessellation cache, for `evict_unused`.
     static REGISTRY: RefCell<Vec<Weak<RefCell<TessellationCache>>>> =
         const { RefCell::new(Vec::new()) };
-    /// Registry length at which dead entries are next removed (see `new_shared`).
-    static NEXT_PRUNE: Cell<usize> = const { Cell::new(4096) };
+    /// Rolling check for dead weak handles, also when periodic eviction is disabled.
+    static PRUNE_CURSOR: Cell<usize> = const { Cell::new(0) };
     /// The next cache's number (see `made_alike`).
     static NEXT_ID: Cell<u32> = const { Cell::new(0) };
 }
@@ -313,6 +313,54 @@ pub(crate) fn set_clock(secs: u32) {
 
 fn clock() -> u32 {
     CLOCK.with(Cell::get)
+}
+
+/// A small slice of work on the player thread, where the shape handles live.
+/// Walking backwards lets us drop dead weak handles without shifting the rest.
+#[derive(Default)]
+pub struct ShapeSweep {
+    remaining: usize,
+    cutoff: u32,
+}
+
+impl ShapeSweep {
+    pub fn request(&mut self, unused_secs: u32) {
+        let cutoff = clock().saturating_sub(unused_secs);
+        if self.remaining == 0 {
+            self.remaining = REGISTRY.with_borrow(Vec::len);
+            self.cutoff = cutoff;
+        } else {
+            // A stricter request can arrive during a long sweep. Keep our progress.
+            self.cutoff = self.cutoff.max(cutoff);
+        }
+    }
+
+    /// At most one slice per game frame. Check time between caches, never
+    /// interrupting the release of an individual GPU resource.
+    pub fn step(&mut self, budget: std::time::Duration) -> usize {
+        if self.remaining == 0 || budget.is_zero() {
+            return 0;
+        }
+        let started = web_time::Instant::now();
+        REGISTRY.with_borrow_mut(|registry| {
+            self.remaining = self.remaining.min(registry.len());
+            let mut freed = 0;
+            for _ in 0..self.remaining.min(512) {
+                if started.elapsed() >= budget || freed >= 32 {
+                    break;
+                }
+                self.remaining -= 1;
+                let Some(cache) = registry[self.remaining].upgrade() else {
+                    registry.swap_remove(self.remaining);
+                    continue;
+                };
+                if let Ok(mut cache) = cache.try_borrow_mut() {
+                    freed += cache.evict_older_than(self.cutoff);
+                }
+            }
+            freed
+        })
+    }
 }
 
 /// AQW build: frees the tessellations (GPU geometry) of shapes not drawn in the last
@@ -369,11 +417,20 @@ impl TessellationCache {
         let cache = Rc::new(RefCell::new(Self::new()));
         REGISTRY.with(|registry| {
             let mut registry = registry.borrow_mut();
-            // Dead entries keep their (small) allocation; drop them now and then, so scripts
-            // creating many `Shape`s over hours don't pile them up.
-            if registry.len() >= NEXT_PRUNE.with(Cell::get) {
-                registry.retain(|cache| cache.strong_count() > 0);
-                NEXT_PRUNE.with(|next| next.set((registry.len() * 2).max(4096)));
+            // Amortize dead-handle cleanup over registrations instead of scanning
+            // every cached shape in the middle of loading another player's gear.
+            if registry.len() >= 4096 {
+                PRUNE_CURSOR.with(|cursor| {
+                    for _ in 0..2 {
+                        let index = cursor.get() % registry.len();
+                        if registry[index].strong_count() == 0 {
+                            registry.swap_remove(index);
+                            cursor.set(index);
+                        } else {
+                            cursor.set(index + 1);
+                        }
+                    }
+                });
             }
             registry.push(Rc::downgrade(&cache));
         });
@@ -577,6 +634,34 @@ mod tests {
     #[derive(Debug)]
     struct Tessellation;
     impl ShapeHandleImpl for Tessellation {}
+
+    #[test]
+    fn incremental_sweep_protects_recent_shapes_and_resumes_after_a_full_trim() {
+        let mut sweep = ShapeSweep::default();
+        let measure = Measure { scale: 1.0, stretch: NO_STRETCH };
+        let make = || {
+            let cache = TessellationCache::new_shared();
+            cache.borrow_mut().insert(measure, ShapeHandle(Arc::new(Tessellation)));
+            cache
+        };
+        set_clock(1);
+        let old: Vec<_> = (0..600).map(|_| make()).collect();
+        set_clock(100);
+        let fresh = make();
+        drop(make());
+        sweep.request(30);
+        assert_eq!(sweep.step(std::time::Duration::ZERO), 0);
+        let budget = std::time::Duration::from_secs(1);
+        assert_eq!(sweep.step(budget), 32);
+        sweep.request(30);
+        assert_eq!(sweep.step(budget), 32);
+        assert_eq!(evict_unused(30), old.len() - 64);
+        while sweep.remaining != 0 {
+            assert_eq!(sweep.step(budget), 0);
+        }
+        assert_eq!(fresh.borrow().len, 1);
+        set_clock(0);
+    }
 
     /// A shape scaled to nothing (or by something that isn't a number) never found its
     /// tessellation: every lookup missed, so every picture made a new one. With lean render it

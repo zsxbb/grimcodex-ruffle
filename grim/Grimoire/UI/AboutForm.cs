@@ -18,6 +18,8 @@ namespace Grimoire.UI
 		private const string GrimoireGithubUrl = "https://github.com/gitgudneo/Grimoire";
 		private const string RuffleGithubUrl = "https://github.com/ruffle-rs/ruffle";
 		private Image _tintedGithubIcon;
+		private int _lastTintArgb;
+		private bool _hasTintedIcon;
 
 		public AboutForm()
 		{
@@ -39,8 +41,14 @@ namespace Grimoire.UI
 			try
 			{
 				Color tint = UISkinManager.TextColor;
+				int argb = tint.ToArgb();
+				if (_hasTintedIcon && _tintedGithubIcon != null && _lastTintArgb == argb)
+					return;
+
 				_tintedGithubIcon?.Dispose();
 				_tintedGithubIcon = TintIcon(global::Properties.Resources.GitHub, tint);
+				_lastTintArgb = argb;
+				_hasTintedIcon = _tintedGithubIcon != null;
 				if (_tintedGithubIcon != null)
 				{
 					pbCodexGithub.Image = _tintedGithubIcon;

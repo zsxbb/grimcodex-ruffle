@@ -941,6 +941,10 @@ pub fn on_every_worker_later(f: impl Fn() + Send + Sync + 'static) {
     rayon::spawn_broadcast(move |_| f());
 }
 
+pub fn memory_pressure() -> bool {
+    buffer_pool::MEMORY_PRESSURE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn set_memory_pressure(on: bool) {
     buffer_pool::MEMORY_PRESSURE.store(on, std::sync::atomic::Ordering::Relaxed);
 }

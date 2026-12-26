@@ -13,6 +13,7 @@ use reqwest::header::{self, HeaderMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -22,6 +23,29 @@ const PRUNE_TARGET_BYTES: u64 = 200 * 1024 * 1024;
 const PRUNE_CHECK_INTERVAL_WRITES: u32 = 64;
 const MAX_SINGLE_ENTRY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_QUEUED_WRITES: usize = 64;
+// Bound payloads retained by the disk worker, including the write in progress.
+const MAX_PENDING_BYTES: usize = 32 * 1024 * 1024;
+static PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+struct PendingBody(bytes::Bytes);
+
+impl PendingBody {
+    fn reserve(bytes: &bytes::Bytes) -> Option<Self> {
+        PENDING_BYTES
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                (bytes.len() <= MAX_PENDING_BYTES - used).then(|| used + bytes.len())
+            })
+            .ok()?;
+        Some(Self(bytes.clone()))
+    }
+}
+
+impl Drop for PendingBody {
+    fn drop(&mut self) {
+        // Also runs on a full/disconnected channel or an I/O error.
+        PENDING_BYTES.fetch_sub(self.0.len(), Ordering::Relaxed);
+    }
+}
 const DEFAULT_ASSET_TTL_SECS: u64 = 7 * 24 * 3600;
 const CORE_SWF_TTL_SECS: u64 = 10 * 60;
 const MIN_TTL_SECS: u64 = 3600;
@@ -48,7 +72,7 @@ enum CacheJob {
     Store {
         key: String,
         meta: CachedMeta,
-        bytes: Vec<u8>,
+        bytes: PendingBody,
     },
     RefreshMeta {
         key: String,
@@ -118,11 +142,11 @@ fn writer_tx() -> Option<&'static SyncSender<CacheJob>> {
                         CacheJob::Store { key, meta, bytes } => {
                             let (bin_path, meta_path) = entry_paths(&worker_dir, &key);
                             let old_len = fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
-                            let new_len = bytes.len() as u64;
+                            let new_len = bytes.0.len() as u64;
                             let tmp_bin = worker_dir.join(format!("{key}.bin.tmp"));
                             let tmp_meta = worker_dir.join(format!("{key}.meta.tmp"));
 
-                            if fs::write(&tmp_bin, &bytes).is_ok()
+                            if fs::write(&tmp_bin, &bytes.0).is_ok()
                                 && fs::write(&tmp_meta, serialize_meta(&meta)).is_ok()
                             {
                                 let _ = fs::rename(&tmp_bin, &bin_path);
@@ -136,6 +160,7 @@ fn writer_tx() -> Option<&'static SyncSender<CacheJob>> {
                                 let _ = fs::remove_file(&tmp_meta);
                             }
 
+                            drop(bytes);
                             if tracked_bytes > MAX_CACHE_BYTES
                                 || (writes_since_check >= PRUNE_CHECK_INTERVAL_WRITES
                                     && tracked_bytes > PRUNE_TARGET_BYTES)
@@ -344,7 +369,7 @@ pub fn refresh_meta_async(url: &Url, prev: &CachedMeta, headers: &HeaderMap) {
     let _ = tx.try_send(CacheJob::RefreshMeta { key, meta: updated });
 }
 
-pub fn store_async(url: &Url, headers: &HeaderMap, bytes: Vec<u8>) {
+pub fn store_async(url: &Url, headers: &HeaderMap, bytes: &bytes::Bytes) {
     if bytes.is_empty() || bytes.len() > MAX_SINGLE_ENTRY_BYTES || !is_cacheable_url(url) {
         return;
     }
@@ -355,6 +380,9 @@ pub fn store_async(url: &Url, headers: &HeaderMap, bytes: Vec<u8>) {
         return;
     };
 
+    let Some(bytes) = PendingBody::reserve(bytes) else {
+        return;
+    };
     let meta = CachedMeta {
         url: url.as_str().to_string(),
         etag: headers
@@ -412,3 +440,24 @@ fn scan_and_prune_if_oversized(dir: &Path) -> u64 {
     total
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bytes::Bytes;
+
+    #[test]
+    fn pending_bodies_share_storage_and_release_the_budget_on_send_failure() {
+        let data = Bytes::from(vec![7; 1024 * 1024]);
+        let queued: Vec<_> = (0..MAX_PENDING_BYTES / data.len())
+            .map(|_| PendingBody::reserve(&data).unwrap())
+            .collect();
+        assert_eq!(queued[0].0.as_ptr(), data.as_ptr());
+        assert!(PendingBody::reserve(&data).is_none());
+        drop(queued);
+        let (tx, rx) = mpsc::sync_channel(0);
+        assert!(tx.try_send(PendingBody::reserve(&data).unwrap()).is_err());
+        drop(rx);
+        assert!(tx.try_send(PendingBody::reserve(&data).unwrap()).is_err());
+        assert_eq!(PENDING_BYTES.load(Ordering::Relaxed), 0);
+    }
+}

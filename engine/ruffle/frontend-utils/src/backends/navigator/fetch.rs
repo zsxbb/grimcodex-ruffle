@@ -8,6 +8,9 @@ pub enum ResponseBody {
     /// The response's body comes from a file.
     File(Result<Vec<u8>, std::io::Error>),
 
+    /// Shared with the disk writer until the loader requests its owned buffer.
+    Buffered(bytes::Bytes),
+
     /// The response's body comes from the network.
     ///
     /// This has to be stored in shared ownership so that we can return
@@ -39,6 +42,7 @@ impl SuccessResponse for Response {
             ResponseBody::File(file) => {
                 Box::pin(async move { file.map_err(|e| Error::FetchError(e.to_string())) })
             }
+            ResponseBody::Buffered(bytes) => Box::pin(async move { Ok(bytes.into()) }),
             ResponseBody::Network(response) => Box::pin(async move {
                 Ok(response
                     .lock()
@@ -82,6 +86,10 @@ impl SuccessResponse for Response {
                     }
                 })
             }
+            ResponseBody::Buffered(bytes) => {
+                let chunk = std::mem::take(bytes);
+                Box::pin(async move { Ok((!chunk.is_empty()).then(|| chunk.into())) })
+            }
             ResponseBody::Network(response) => {
                 let response = response.clone();
                 Box::pin(async move {
@@ -113,6 +121,7 @@ impl SuccessResponse for Response {
     fn expected_length(&self) -> Result<Option<u64>, Error> {
         match &self.response_body {
             ResponseBody::File(file) => Ok(file.as_ref().map(|file| file.len() as u64).ok()),
+            ResponseBody::Buffered(bytes) => Ok(Some(bytes.len() as u64)),
             ResponseBody::Network(response) => {
                 let lock = response.lock().expect("no recursive locks");
                 let response = lock.as_ref().expect("Body cannot already be consumed");
