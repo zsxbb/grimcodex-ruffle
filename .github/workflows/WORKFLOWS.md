@@ -18,17 +18,21 @@ Workflow [`.github/workflows/release.yml`](release.yml) berjalan otomatis setiap
    - *(Catatan: `app_version` dan `engine_dll_sha256` di `grim/CodexBank/manifest.json` sengaja baru diperbarui otomatis oleh CI pada langkah akhir **setelah** artefak rilis terbit, agar pengguna tidak mendapat pop-up update prematur selama build CI berlangsung.)*
 2. **Kompilasi Optimal (`-Profile dist -UsePgo`):**
    - Mengompilasi engine Rust x64 (`runtime\grimcodex_engine.dll`) menggunakan cache `Swatinem/rust-cache` + profil PGO (`engine/pgo/aqw.profdata.zip`).
-   - Mengompilasi aplikasi C# x64 (`grim/Project Grimlite.sln` + `GrimCodex Ruffle.exe.config`).
-3. **Pembuatan Release Notes & Publikasi GitHub Release (`-PackageRelease`):**
-   - Membaca field `changelog` dari `grim/CodexBank/manifest.json` pada tag rilis untuk menyusun catatan rilis (**Installation & Update** + **What's New** + **Full Changelog** otomatis dari GitHub).
+   - Mem-publish **Skua Runner** (`skua-runner/CodexSkuaRunner/CodexSkuaRunner.csproj`, self-contained .NET 8 `win-x64`) langsung dari source dan memperbarui daftar hash `vendor/skua/files.json` **sebelum** aplikasi utama di-compile.
+   - Mengompilasi aplikasi C# x64 (`grim/Project Grimlite.sln` + `GrimCodex Ruffle.exe.config`) yang ikut menanamkan `vendor/skua/files.json` terbaru.
+3. **Verifikasi, Pembuatan Release Notes & Publikasi GitHub Release (`-PackageRelease`):**
+   - Memverifikasi integritas SHA-256 ZIP Skua (`scripts/skua-runtime.ps1 -VerifyZip`) dan menjalankan compile smoke test `CodexSkuaRunner.exe --compile-only`.
+   - Membaca field `changelog` dari `grim/CodexBank/manifest.json` pada tag rilis (atau `release-notes/v<ver>.md` bila ada) untuk menyusun catatan rilis (**Installation & Update** + **What's New** + **Full Changelog** otomatis dari GitHub).
    - Teks `changelog` yang sama juga ditampilkan di **notifikasi update saat startup** dan menu **About → Update App**.
-   - Menerbitkan 3 artefak ke halaman **GitHub Releases**:
-     - **`GrimCodex-Ruffle-vX.Y.Z-win64.zip`** — paket 1 folder `GrimCodex Ruffle\` bersih untuk pengguna baru (termasuk `runtime\grimcodex_engine.dll`, `GrimCodex Ruffle.exe.config`, dan `Bots\CodexBank\`, bebas dari file sesi lokal seperti `CharSelect.cfg`).
-     - **`GrimCodex.Ruffle.exe`** — dipakai oleh fitur auto-update pengguna lama.
-     - **`grimcodex-engine.zip`** — dipakai oleh auto-update hanya apabila hash SHA-256 `grimcodex_engine.dll` berubah dibanding versi lokal pengguna.
+   - Menerbitkan **4 artefak** ke halaman **GitHub Releases**:
+     - **`GrimCodex-Ruffle-vX.Y.Z-win64.zip`** — paket 1 folder `GrimCodex Ruffle\` bersih untuk pengguna baru (termasuk `runtime\grimcodex_engine.dll`, `runtime\skua-runner\`, `Skua\Bundled\scripts.json`, `GrimCodex Ruffle.exe.config`, dan `Bots\CodexBank\`, bebas dari file sesi/cache lokal).
+     - **`Updater-Only-App.exe`** — dipakai oleh fitur auto-update pengguna lama.
+     - **`Updater-Only-Engine.zip`** — dipakai oleh auto-update hanya apabila hash SHA-256 `grimcodex_engine.dll` berubah dibanding versi lokal pengguna.
+     - **`Updater-Only-Skua.zip`** — diunduh otomatis oleh `SkuaRuntime` setelah aplikasi restart apabila file `runtime\skua-runner\` belum ada atau hash-nya berbeda dari `vendor/skua/files.json` yang tertanam di `.exe`.
+   - *(Halaman download GitHub Pages `docs/app.js` otomatis memfilter dan hanya menampilkan file full ZIP `GrimCodex-Ruffle-vX.Y.Z-win64.zip`.)*
 4. **Auto-Sync ke `main`:**
-   - Mengambil `changelog` lengkap langsung dari `grim/CodexBank/manifest.json` milik tag **sebelum** berpindah ke `origin/main`.
-   - Melakukan commit otomatis (`[skip ci]`) ke branch `main` untuk memperbarui `VERSION` serta `app_version`, `changelog`, `engine_dll_download_url`, dan `engine_dll_sha256` di `grim/CodexBank/manifest.json` (field legacy `engine_download_url` & `engine_sha256` dibiarkan kosong).
+   - Mengambil `changelog` lengkap langsung dari `grim/CodexBank/manifest.json` milik tag (atau `release-notes/v<ver>.md` bila ada) **sebelum** berpindah ke `origin/main`.
+   - Melakukan commit otomatis (`[skip ci]`) ke branch `main` untuk memperbarui `VERSION` serta `app_version`, `app_download_url` (ke `Updater-Only-App.exe` pada tag tersebut), `changelog`, `engine_dll_download_url` (ke `Updater-Only-Engine.zip` pada tag tersebut), dan `engine_dll_sha256` di `grim/CodexBank/manifest.json` (field legacy `engine_download_url` & `engine_sha256` dibiarkan kosong).
 
 ### Pengaturan Repo GitHub yang Wajib Aktif
 Di `Settings → Actions → General`:
@@ -103,6 +107,24 @@ Setelah compile sukses (`CWS v15`), tanam byte `.swf` sebagai Base64 (128 karakt
 > [!NOTE]
 > Gunakan **Apache Flex SDK (`mxmlc.bat`)** dibanding compiler eksperimental FFDec: bytecode jauh lebih rapi dan kecil (~`106 KB` vs ~`136 KB`) serta pengecekan error/tipe data jauh lebih ketat. FFDec tetap dipakai hanya untuk decompile/inspeksi SWF.
 
+### E. Update Skua Runner (`skua-runner/`)
+Source code runner Skua (`CodexSkuaRunner` + `Skua.Core.*`) dikelola langsung di `skua-runner/` (folder `bin/` & `obj/` di-ignore):
+```powershell
+git pull --rebase origin main
+
+# Build & publish Skua runner saja ke dist\ + update SHA-256 di vendor\skua\files.json:
+powershell -ExecutionPolicy Bypass -File .\scripts\skua-runtime.ps1 -Build -Destination dist
+
+# Jika juga mengubah integrasi GrimCodex atau ingin embed files.json terbaru ke EXE:
+powershell -ExecutionPolicy Bypass -File build.ps1 -SkipEngine
+
+# Uji compile script Skua (smoke test seperti di CI):
+$probe = "$env:TEMP\Probe.cs"
+Set-Content $probe 'using Skua.Core.Interfaces; public class Probe { public void ScriptMain(IScriptInterface bot) {} }'
+& ".\dist\runtime\skua-runner\CodexSkuaRunner.exe" --compile-only --entry $probe --scripts-root $env:TEMP --cache-dir "$env:TEMP\skua-cache"
+```
+*(Saat rilis tag di CI, `build.ps1` otomatis mem-build `CodexSkuaRunner` sebelum `Grimoire.csproj` sehingga hash `vendor/skua/files.json` di `.exe` dan isi `Updater-Only-Skua.zip` selalu sinkron. Pastikan ikut meng-commit `vendor/skua/files.json` bila membangun lokal.)*
+
 ---
 
 ## 3. Prosedur Rilis Versi Baru (`vX.Y.Z`)
@@ -161,7 +183,7 @@ Patch:
 - Nilai `"app_version"` atau `"engine_dll_sha256"` (dikelola otomatis oleh CI).
 
 **Aturan penulisan JSON:**
-- Tulis singkat dalam bahasa Inggris (1 poin = 1 perubahan).
+- Tulis singkat dalam bahasa Inggris yang natural, jelas, dan ramah untuk end user (1 poin = 1 perubahan; hindari jargon teknis internal seperti nama class, method, JSON converter, nama packet, atau detail implementasi kecuali benar-benar relevan bagi pengguna).
 - Gunakan `\n` untuk pindah baris dan hindari tanda kutip ganda `"` mentah di dalam teks (gunakan tanda kutip tunggal `'` atau escape `\"`).
 
 **Contoh (`grim/CodexBank/manifest.json`):**
@@ -216,7 +238,7 @@ git push origin main
 ## 4. Troubleshooting & Build Manual
 
 ### Jika User Kena `Update failed: Engine SHA-256 verification failed`
-Error ini terjadi jika `engine_dll_sha256` di `grim/CodexBank/manifest.json` (`origin/main`) tidak cocok dengan `grimcodex_engine.dll` yang terpasang di `releases/latest/download/grimcodex-engine.zip` (misalnya karena commit bot CI tertimpa force-push atau rilis manual).
+Error ini terjadi jika `engine_dll_sha256` di `grim/CodexBank/manifest.json` (`origin/main`) tidak cocok dengan `grimcodex_engine.dll` yang terpasang di `releases/latest/download/Updater-Only-Engine.zip` (misalnya karena commit bot CI tertimpa force-push atau rilis manual).
 
 Cara perbaikan cepat **tanpa perlu rebuild CI**:
 ```powershell
@@ -224,7 +246,7 @@ Cara perbaikan cepat **tanpa perlu rebuild CI**:
 $tmpZip = Join-Path $env:TEMP "chk_engine.zip"
 $tmpDir = Join-Path $env:TEMP "chk_engine_dir"
 Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $tmpZip, $tmpDir
-Invoke-WebRequest -Uri "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip" -OutFile $tmpZip -UseBasicParsing
+Invoke-WebRequest -Uri "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/Updater-Only-Engine.zip" -OutFile $tmpZip -UseBasicParsing
 Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force
 $dll = Get-ChildItem $tmpDir -Filter "grimcodex_engine.dll" -Recurse | Select-Object -First 1
 (Get-FileHash -Algorithm SHA256 -Path $dll.FullName).Hash
@@ -259,9 +281,10 @@ Hasil paket siap upload akan berada di folder `release-artifacts\` (diabaikan ol
 
 ### Prasyarat Lingkungan Lokal (Jika Pindah PC Baru)
 1. **Visual Studio 2022 / Build Tools** dengan workload *.NET desktop development* + NuGet (`nuget restore "grim\Project Grimlite.sln"`).
-2. **Rust (`rustup`)** sesuai versi pada `engine/RUST_VERSION` (`rustup toolchain install <versi>`).
-3. **JDK 21** (Eclipse Temurin 21 di `PATH` / `JAVA_HOME`, atau portable di `%LOCALAPPDATA%\Programs\temurin-21`) untuk kompilasi `playerglobal` pada engine Rust.
-4. **Opsional (hanya jika mengedit `CodexInterfaceDriver.as`):** **Apache Flex SDK 4.16.1** (`bin\mxmlc.bat`) + `playerglobal.swc` 32.0 ditaruh di folder lokal `AdobeAIRSDK\` (sudah diabaikan oleh `.gitignore`, tidak dipakai di GitHub Actions).
+2. **.NET 8.0 SDK** (`8.0.413`, sama seperti di `release.yml`) untuk mem-publish `skua-runner/CodexSkuaRunner` self-contained `win-x64`.
+3. **Rust (`rustup`)** sesuai versi pada `engine/RUST_VERSION` (`rustup toolchain install <versi>`).
+4. **JDK 21** (Eclipse Temurin 21 di `PATH` / `JAVA_HOME`, atau portable di `%LOCALAPPDATA%\Programs\temurin-21`) untuk kompilasi `playerglobal` pada engine Rust.
+5. **Opsional (hanya jika mengedit `CodexInterfaceDriver.as`):** **Apache Flex SDK 4.16.1** (`bin\mxmlc.bat`) + `playerglobal.swc` 32.0 ditaruh di folder lokal `AdobeAIRSDK\` (sudah diabaikan oleh `.gitignore`, tidak dipakai di GitHub Actions).
 
 ---
 
