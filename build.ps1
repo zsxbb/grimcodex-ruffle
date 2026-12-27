@@ -139,8 +139,12 @@ if (-not (Test-Path $builtEngine)) {
     throw "Built engine DLL not found at $builtEngine."
 }
 
-# 2. Build GrimCodex Ruffle WinForms app (x64 .NET 4.7.2, single-process in-memory engine)
+# 2. Build Skua runner from source first so vendor\skua\files.json is up to date before Grimoire embeds it
+$skuaTool = Join-Path $repoRoot 'scripts\skua-runtime.ps1'
 if (-not $SkipApp) {
+    & $skuaTool -Build -Destination $distDir
+    if ($LASTEXITCODE -ne 0) { throw "skua-runtime build failed ($LASTEXITCODE)" }
+
     Write-Host "=== Building GrimCodex Ruffle.exe (x64) v$cleanVer ==="
     & powershell -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'grim\build.ps1') -Configuration Release -Platform x64
     if ($LASTEXITCODE -ne 0) { throw "grim build failed ($LASTEXITCODE)" }
@@ -214,9 +218,6 @@ if (Test-Path $emojiSrc) {
 }
 
 # 4. Optional: package GitHub Release artifacts (1-folder zip + standalone exe + engine zip)
-$skuaTool = Join-Path $repoRoot 'scripts\skua-runtime.ps1'
-& $skuaTool -Destination $distDir
-
 if ($PackageRelease) {
     $outDir = Join-Path $repoRoot 'release-artifacts'
     $stageRoot = Join-Path $outDir '_stage'

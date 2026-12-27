@@ -5,24 +5,31 @@
 /release-artifacts/
 /Mods/
 /plugins/
-/skua-runner/
+
 ## Pure Rust rewrite (local-only, excluded from non-rs repo)
 /codex-rs/
 /dist-rs/
 /engine/ruffle/desktop/src/codex_host.rs
 /AdobeAIRSDK/
+
 ## Rust engine build artifacts & temp
 /engine/target/
 /engine/pgo-extracted/
 **/target/
 **/*.rs.bk
 
-## .NET / Visual Studio (grim/)
+## .NET / Visual Studio (grim/ & skua-runner/)
 grim/[Bb]in/
 grim/[Oo]bj/
 grim/packages/*
 !grim/packages/repositories.config
 grim/FodyWeavers.xsd
+skua-runner/**/[Bb]in/
+skua-runner/**/[Oo]bj/
+**/bin/Debug/
+**/bin/Release/
+**/obj/Debug/
+**/obj/Release/
 .vs/
 *.user
 *.suo
@@ -30,10 +37,14 @@ grim/FodyWeavers.xsd
 *.sln.docstates
 *.pdb
 
-## Flash / Ruffle dev & temp files
+## Flash / Ruffle & Skua local caches
 *.swd
 RECOVER_*.fla
 .flash_players.toml
+**/Scripts/.cache/
+**/Scripts/.options/
+**/Scripts/OptionsStorage/
+**/swf-cache/
 
 ## Upstream Ruffle SWF test fixtures (~165 MB, 23k files; not needed to build desktop engine)
 /engine/ruffle/tests/tests/swfs/
@@ -41,6 +52,10 @@ RECOVER_*.fla
 ## Node.js (signaling server)
 grim/signaling-server/node_modules/
 grim/signaling-server/npm-debug.log*
+
+## Python temporary files
+__pycache__/
+*.pyc
 
 ## User accounts, credentials & local runtime configs
 MaidCodex.json
@@ -69,10 +84,15 @@ secrets.json
 *.crt
 *.cer
 
-## Local diagnostic flags & crash dumps
+## Local diagnostic flags, traces & crash dumps
 *.dmp
 *.hdmp
 *.mdmp
+*.trace
+*.crash
+*.stackdump
+crash-reports/
+crash-dumps/
 perf-log
 verbose-log
 heap-census
@@ -86,6 +106,10 @@ scratch/
 *.log
 *.bak
 *.backup
+*.old
+*.orig
+!Cargo.toml.orig
+*.zip.bak
 
 ## Editors & OS junk
 .vscode/
@@ -93,31 +117,3 @@ scratch/
 .DS_Store
 Thumbs.db
 desktop.ini
-
-
-## Additional .NET build output
-**/bin/Debug/
-**/bin/Release/
-**/obj/Debug/
-**/obj/Release/
-
-## Skua and Ruffle local caches
-**/Scripts/.cache/
-**/Scripts/.options/
-**/Scripts/OptionsStorage/
-**/swf-cache/
-
-## Local diagnostics and backups
-*.trace
-*.crash
-*.stackdump
-crash-reports/
-crash-dumps/
-*.old
-*.orig
-!Cargo.toml.orig
-*.zip.bak
-
-## Python temporary files
-__pycache__/
-*.pyc
