@@ -162,6 +162,7 @@ namespace CodexSkuaRunner.Bridge
 				return;
 			}
 			LastMap = text2;
+			int warnSeq = bot.JoinWarningSeq;
 			bot.Ipc.Call("map.join", new
 			{
 				map = text,
@@ -170,8 +171,12 @@ namespace CodexSkuaRunner.Bridge
 				ignoreCheck = ignoreCheck
 			});
 			bot.InvalidateSnapshot();
-			bot.Wait.ForMapLoad(text2);
-			if (!string.Equals(bot.Player.Cell, cell, StringComparison.OrdinalIgnoreCase))
+			bot.Wait.ForTrue(() =>
+				(bot.Map.Loaded && string.Equals(bot.Map.Name, text2, StringComparison.OrdinalIgnoreCase)) ||
+				bot.HasJoinWarningSince(warnSeq), 20, 150);
+			if (!bot.HasJoinWarningSince(warnSeq) &&
+				string.Equals(Name, text2, StringComparison.OrdinalIgnoreCase) &&
+				!string.Equals(bot.Player.Cell, cell, StringComparison.OrdinalIgnoreCase))
 			{
 				Jump(cell, pad, autoCorrect);
 			}

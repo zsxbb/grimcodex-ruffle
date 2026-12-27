@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 
 namespace Skua.Core.Models.Converters;
 
@@ -11,7 +11,9 @@ public class StringBoolConverter : JsonConverter
 
     public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
     {
-        return reader.Value is true || reader.Value?.ToString() is "1" or "true";
+        if (reader.Value is bool b) return b;
+        string? s = reader.Value?.ToString();
+        return s == "1" || string.Equals(s, "true", StringComparison.OrdinalIgnoreCase);
     }
 
     public override bool CanConvert(Type objectType)

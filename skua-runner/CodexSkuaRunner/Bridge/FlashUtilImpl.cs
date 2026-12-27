@@ -101,6 +101,12 @@ namespace CodexSkuaRunner.Bridge
 			{
 				return null;
 			}
+			if (string.Equals(function, "callGameFunction", StringComparison.OrdinalIgnoreCase) &&
+				args != null && args.Length > 0 &&
+				string.Equals(args[0]?.ToString(), "world.toggleMonsters", StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
 			try
 			{
 				JToken jToken = _ipc.Call("flash.call", new

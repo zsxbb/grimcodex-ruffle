@@ -1,5 +1,6 @@
 using System;
 using Skua.Core.Interfaces;
+using Skua.Core.Models.Items;
 
 namespace CodexSkuaRunner.Bridge
 {
@@ -41,26 +42,97 @@ namespace CodexSkuaRunner.Bridge
 
 		public event RunToAreaHandler? RunToArea;
 
+		internal bool HasExtensionPacket => ExtensionPacketReceived != null;
+
+		internal bool HasMapChanged => MapChanged != null;
+
+		internal bool HasCellChanged => CellChanged != null;
+
+		internal bool HasMonsterKilled => MonsterKilled != null;
+
+		internal bool HasPlayerDeath => PlayerDeath != null;
+
+		internal bool HasQuestAccepted => QuestAccepted != null;
+
+		internal bool HasQuestTurnedIn => QuestTurnedIn != null;
+
+		internal bool HasCounterAttack => CounterAttack != null;
+
+		internal bool HasItemDropped => ItemDropped != null;
+
+		internal bool HasRunToArea => RunToArea != null;
+
+		internal bool HasPlayerAFK => PlayerAFK != null;
+
+		internal bool HasJsonPacketListeners =>
+			ExtensionPacketReceived != null ||
+			MapChanged != null ||
+			MonsterKilled != null ||
+			PlayerDeath != null ||
+			QuestAccepted != null ||
+			QuestTurnedIn != null ||
+			CounterAttack != null ||
+			ItemDropped != null ||
+			RunToArea != null;
+
 		internal void RaiseExtensionPacket(dynamic packet)
 		{
-			try
-			{
-				ExtensionPacketReceived?.Invoke(packet);
-			}
-			catch
-			{
-			}
+			try { ExtensionPacketReceived?.Invoke(packet); } catch { }
+		}
+
+		internal void RaiseMapChanged(string map)
+		{
+			try { MapChanged?.Invoke(map); } catch { }
+		}
+
+		internal void RaiseCellChanged(string map, string cell, string pad)
+		{
+			try { CellChanged?.Invoke(map, cell, pad); } catch { }
+		}
+
+		internal void RaiseMonsterKilled(int mapId)
+		{
+			try { MonsterKilled?.Invoke(mapId); } catch { }
+		}
+
+		internal void RaisePlayerDeath()
+		{
+			try { PlayerDeath?.Invoke(); } catch { }
+		}
+
+		internal void RaiseQuestAccepted(int questId)
+		{
+			try { QuestAccepted?.Invoke(questId); } catch { }
+		}
+
+		internal void RaiseQuestTurnedIn(int questId)
+		{
+			try { QuestTurnedIn?.Invoke(questId); } catch { }
+		}
+
+		internal void RaiseCounterAttack(bool faded)
+		{
+			try { CounterAttack?.Invoke(faded); } catch { }
+		}
+
+		internal void RaiseItemDropped(ItemBase item, bool addedToInv, int quantityNow)
+		{
+			try { ItemDropped?.Invoke(item, addedToInv, quantityNow); } catch { }
+		}
+
+		internal void RaiseRunToArea(string zone)
+		{
+			try { RunToArea?.Invoke(zone); } catch { }
+		}
+
+		internal void RaisePlayerAFK()
+		{
+			try { PlayerAFK?.Invoke(); } catch { }
 		}
 
 		internal void RaiseScriptStopping(Exception? ex)
 		{
-			try
-			{
-				ScriptStopping?.Invoke(ex);
-			}
-			catch
-			{
-			}
+			try { ScriptStopping?.Invoke(ex); } catch { }
 		}
 
 		public void ClearHandlers()

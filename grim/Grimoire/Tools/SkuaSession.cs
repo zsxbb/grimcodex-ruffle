@@ -167,6 +167,24 @@ namespace Grimoire.Tools
             catch (System.ComponentModel.Win32Exception) { }
         }
 
+        private static void EnsureSkuaDataDirectories()
+        {
+            string skuaDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skua");
+            foreach (string dir in new[]
+            {
+                skuaDir,
+                Path.Combine(skuaDir, "Scripts"),
+                Path.Combine(skuaDir, "options"),
+                Path.Combine(skuaDir, "themes"),
+                Path.Combine(skuaDir, "plugins")
+            })
+            {
+                try { Directory.CreateDirectory(dir); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
         internal async Task RunAsync(string entry, string scripts, CancellationToken token)
         {
             if (Path.GetFileName(entry).Equals("UnlockForgeEnhancements.cs", StringComparison.OrdinalIgnoreCase))
@@ -176,6 +194,7 @@ namespace Grimoire.Tools
             string name = "GrimSkua_" + Guid.NewGuid().ToString("N");
             string cache = Path.Combine(scripts, ".cache");
             Directory.CreateDirectory(cache);
+            EnsureSkuaDataDirectories();
             using (var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
             using (var process = new Process())
             {
@@ -311,6 +330,18 @@ namespace Grimoire.Tools
             if (lastStage == text) return;
             lastStage = text;
             status(text);
+        }
+
+        private void ShowClientModeratorActivity(string clientPacket)
+        {
+            if (string.IsNullOrWhiteSpace(clientPacket) ||
+                !clientPacket.StartsWith("%xt%moderator%", StringComparison.OrdinalIgnoreCase))
+                return;
+            string[] parts = clientPacket.Trim('%').Split('%');
+            if (parts.Length < 4) return;
+            string msg = parts[3].Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (!string.IsNullOrWhiteSpace(msg))
+                Stage(msg);
         }
 
         private void InvalidateRoom()
@@ -472,6 +503,14 @@ namespace Grimoire.Tools
 
         private static JArray ReadQuests()
         {
+            // Prefer raw AQW world.questTree (exact schema expected by Skua Quest model),
+            // falling back to Grimoire's GetQuestTree if unavailable.
+            var raw = ReadGame("getGameObject", "world.questTree");
+            if (raw is JObject rawTree && rawTree.HasValues)
+                return new JArray(rawTree.Properties().Select(x => x.Value).OfType<JObject>());
+            if (raw is JArray rawRows && rawRows.Count > 0)
+                return rawRows;
+
             var data = ReadGame("GetQuestTree");
             if (data is JArray rows) return rows;
             if (data is JObject tree) return new JArray(tree.Properties().Select(x => x.Value).OfType<JObject>());
@@ -527,6 +566,8 @@ namespace Grimoire.Tools
                             return false;
                         case "loadQuests":
                             Stage("Loading quests " + arg);
+                            if (!string.IsNullOrEmpty(arg) && !arg.Contains(","))
+                                return ReadGame("LoadQuest", arg);
                             return ReadGame("LoadQuests", arg);
                         case "getQuestTree": return ReadQuests();
                         case "getDrops":
@@ -594,7 +635,11 @@ namespace Grimoire.Tools
                         await BeforeTravel(token);
                     await Proxy.Instance.SendToServer(packet);
                     return true;
-                case "send.clientPacket": await Proxy.Instance.SendToClient((string)p["packet"]); return true;
+                case "send.clientPacket":
+                    string clientPacket = (string)p["packet"];
+                    ShowClientModeratorActivity(clientPacket);
+                    await Proxy.Instance.SendToClient(clientPacket);
+                    return true;
                 case "options.set": option((string)p["key"], (bool)p["value"]); return true;
                 case "drops.pickup":
                 case "drops.pickupAll":

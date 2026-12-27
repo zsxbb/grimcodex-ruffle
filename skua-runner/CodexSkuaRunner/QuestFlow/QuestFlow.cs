@@ -16,6 +16,8 @@ public static class QuestFlow
     private static int cursor;
     private static readonly ConcurrentDictionary<int, long> loaded = new();
 
+    public static void Wake() => Volatile.Write(ref nextQuest, 0);
+
     public static void Load(IScriptInterface bot, int[] ids)
     {
         long now = Environment.TickCount64;
@@ -24,6 +26,7 @@ public static class QuestFlow
         {
             if (bot.ShouldExit) return;
             bot.Flash.Call("loadQuests", string.Join(",", chunk));
+            if (bot.Quests is CodexSkuaRunner.Bridge.ScriptQuestImpl impl) impl.InvalidateTreeCache();
             foreach (int id in chunk) loaded[id] = now;
             if (chunk.Length == 30) bot.Sleep(Math.Clamp(bot.Options.ActionDelay, 100, 1000));
         }
@@ -37,7 +40,8 @@ public static class QuestFlow
         while (!bot.ShouldExit && Environment.TickCount64 < until)
         {
             Load(bot, new[] { id });
-            bot.Sleep(125);
+            bot.Sleep(75);
+            if (bot.Quests is CodexSkuaRunner.Bridge.ScriptQuestImpl impl) impl.InvalidateTreeCache();
             if (bot.Quests.TryGetQuest(id, out found)) return found;
         }
         if (!bot.ShouldExit) throw new InvalidOperationException($"Quest #{id} did not load.");
@@ -97,14 +101,14 @@ public static class QuestFlow
                 if (!accept && !bot.Quests.CanComplete(id)) return false;
                 var limit = Environment.TickCount64 + 3000;
                 while (!bot.ShouldExit && Environment.TickCount64 < limit &&
-                    !bot.Flash.Call<bool>("questActionReady", accept)) bot.Sleep(120);
+                    !bot.Flash.Call<bool>("questActionReady", accept)) bot.Sleep(60);
                 if (bot.ShouldExit || Environment.TickCount64 >= limit) break;
                 if (IsInProgress(bot, id) == accept) return accept || i > 0;
                 bot.Flash.Call("questAction", id, accept, reward, special);
                 limit = Environment.TickCount64 + 2200;
                 while (!bot.ShouldExit && Environment.TickCount64 < limit)
                 {
-                    bot.Sleep(120);
+                    bot.Sleep(60);
                     if (IsInProgress(bot, id) == accept) return true;
                 }
             }
@@ -132,18 +136,25 @@ public static class QuestFlow
                     if (names.Length + ids.Length > 0)
                         bot.Flash.Call("pickupSelected", names, ids);
                 }
-                if (now < nextQuest || bot.ShouldExit) return;
+                if (now < Volatile.Read(ref nextQuest) || bot.ShouldExit) return;
                 var q = bot.Quests;
-                nextQuest = now + Math.Max(500, q.RegisterCompleteInterval);
+                Volatile.Write(ref nextQuest, now + Math.Max(400, q.RegisterCompleteInterval));
                 int[] registered = q.Registered.ToArray();
                 if (registered.Length == 0) return;
                 int id = registered[(int)((uint)cursor++ % registered.Length)];
                 if (!q.Registered.Contains(id) || !Monitor.TryEnter(actions)) return;
                 try
                 {
-                    if (!q.IsInProgress(id)) q.Accept(id);
+                    if (!q.IsInProgress(id))
+                    {
+                        q.Accept(id);
+                        if (registered.Length > 1) Volatile.Write(ref nextQuest, now + 400);
+                    }
                     else if (q.CanComplete(id))
+                    {
                         q.Complete(id, q.RegisteredRewards.TryGetValue(id, out int reward) ? reward : -1);
+                        Volatile.Write(ref nextQuest, now + 400);
+                    }
                 }
                 finally { Monitor.Exit(actions); }
             }

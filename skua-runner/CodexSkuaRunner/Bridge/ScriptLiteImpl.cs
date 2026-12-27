@@ -1,9 +1,21 @@
+using System;
+using System.Collections.Generic;
 using Skua.Core.Interfaces;
 
 namespace CodexSkuaRunner.Bridge
 {
 	public sealed class ScriptLiteImpl(IFlashUtil flash) : IScriptLite
 	{
+		private static readonly HashSet<string> PreservedUserSettings = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		{
+			"bFreezeMons",
+			"bDisMonAnim",
+			"bDisSelfAnim",
+			"bDisWepAnim",
+			"bDisSkillAnim",
+			"bDisAuraAnim",
+			"bInvisMons"
+		};
 		public bool CharacterSelectScreen
 		{
 			get
@@ -563,6 +575,10 @@ namespace CodexSkuaRunner.Bridge
 
 		private void Set(string key, bool val)
 		{
+			if (PreservedUserSettings.Contains(key))
+			{
+				return;
+			}
 			flash.SetGameObject("litePreference.data." + key, val);
 		}
 
@@ -573,7 +589,7 @@ namespace CodexSkuaRunner.Bridge
 
 		public void Set<T>(string optionName, T value)
 		{
-			if (value != null)
+			if (value != null && !PreservedUserSettings.Contains(optionName))
 			{
 				flash.SetGameObject("litePreference.data." + optionName, value);
 			}

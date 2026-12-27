@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using Skua.Core.Models.Converters;
 using Skua.Core.Models.Items;
 
@@ -140,7 +140,12 @@ public class Quest
     /// <summary>
     /// The items used to turn in the quest.
     /// </summary>
-    public List<ItemBase> Requirements => _reqCache ??= _reqs.Select(x => (x.Quantity = _turnin.Find(y => y.ID == x.ID).Quantity) != -1 ? x : x).ToList();
+    public List<ItemBase> Requirements => _reqCache ??= (_reqs ?? new List<ItemBase>()).Select(x =>
+    {
+        var req = _turnin?.Find(y => y != null && y.ID == x.ID);
+        if (req != null) x.Quantity = req.Quantity;
+        return x;
+    }).ToList();
 
     /// <summary>
     /// The items given as a reward for completing the quest.

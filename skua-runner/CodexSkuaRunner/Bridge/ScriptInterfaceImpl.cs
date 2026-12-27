@@ -33,6 +33,12 @@ namespace CodexSkuaRunner.Bridge
 
 		private int _disposed;
 
+		private int _joinWarningSeq;
+
+		internal int JoinWarningSeq => Volatile.Read(ref _joinWarningSeq);
+
+		internal bool HasJoinWarningSince(int seq) => Volatile.Read(ref _joinWarningSeq) != seq;
+
 		public string ScriptsRoot { get; }
 
 		public string EntryPath { get; }
@@ -293,19 +299,208 @@ namespace CodexSkuaRunner.Bridge
 		{
 			try
 			{
-				if (packet.Length > 0 && packet[0] == '{')
+				if (string.IsNullOrWhiteSpace(packet))
 				{
-					JObject value = JObject.Parse(packet);
-					JObject packet2 = new JObject { ["params"] = new JObject
+					return;
+				}
+				packet = packet.Trim();
+				if (packet[0] == '{')
+				{
+					if (!EventsImpl.HasJsonPacketListeners)
 					{
-						["type"] = "json",
-						["dataObj"] = value
-					} };
-					EventsImpl.RaiseExtensionPacket(packet2);
+						return;
+					}
+					JObject value = JObject.Parse(packet);
+					if (EventsImpl.HasExtensionPacket)
+					{
+						JObject packet2 = new JObject { ["params"] = new JObject
+						{
+							["type"] = "json",
+							["dataObj"] = value
+						} };
+						ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseExtensionPacket(packet2));
+					}
+					DispatchTypedJsonEvents(value);
+				}
+				else if (packet.StartsWith("%xt%", StringComparison.Ordinal))
+				{
+					string[] parts = packet.Trim('%').Split('%');
+					if (parts.Length >= 2)
+					{
+						string cmd = parts[1];
+						if (parts.Length >= 4 && string.Equals(cmd, "warning", StringComparison.OrdinalIgnoreCase))
+						{
+							string msg = parts[3].ToLowerInvariant();
+							if (msg.Contains("is not available") ||
+								msg.Contains("locked until") ||
+								msg.Contains("membership-only") ||
+								msg.Contains("cannot join") ||
+								msg.Contains("does not exist") ||
+								msg.Contains("not allowed") ||
+								msg.Contains("house item from") ||
+								msg.Contains("room is full") ||
+								msg.Contains("cannot travel"))
+							{
+								Interlocked.Increment(ref _joinWarningSeq);
+							}
+							if (EventsImpl.HasCounterAttack && msg.Contains("counter attack"))
+							{
+								bool faded = msg.Contains("fade") || msg.Contains("no longer");
+								ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseCounterAttack(faded));
+							}
+						}
+						else if (parts.Length >= 4 && EventsImpl.HasPlayerAFK &&
+							string.Equals(cmd, "server", StringComparison.OrdinalIgnoreCase) &&
+							parts[3].IndexOf("away from keyboard", StringComparison.OrdinalIgnoreCase) >= 0)
+						{
+							ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaisePlayerAFK());
+						}
+
+						if (EventsImpl.HasExtensionPacket)
+						{
+							JArray dataObj = new JArray();
+							for (int i = 1; i < parts.Length; i++)
+							{
+								dataObj.Add(parts[i]);
+							}
+							JObject packet2 = new JObject { ["params"] = new JObject
+							{
+								["type"] = "str",
+								["dataObj"] = dataObj
+							} };
+							ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseExtensionPacket(packet2));
+						}
+					}
 				}
 			}
 			catch
 			{
+			}
+		}
+
+		private void DispatchTypedJsonEvents(JObject root)
+		{
+			JObject? o = root["b"]?["o"] as JObject ?? root;
+			string? cmd = o["cmd"]?.Value<string>();
+			if (string.IsNullOrEmpty(cmd))
+			{
+				return;
+			}
+			switch (cmd)
+			{
+				case "moveToArea":
+					if (EventsImpl.HasMapChanged)
+					{
+						string? mapName = o["strMapName"]?.Value<string>();
+						if (!string.IsNullOrEmpty(mapName))
+						{
+							ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseMapChanged(mapName));
+						}
+					}
+					break;
+				case "event":
+					if (EventsImpl.HasRunToArea)
+					{
+						string? zone = o["args"]?["zoneSet"]?.Value<string>();
+						if (zone != null)
+						{
+							ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseRunToArea(zone));
+						}
+					}
+					break;
+				case "acceptQuest":
+					if (EventsImpl.HasQuestAccepted && o["bSuccess"]?.Value<int>() == 1 &&
+						int.TryParse(o["QuestID"]?.ToString(), out int acceptedId))
+					{
+						ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseQuestAccepted(acceptedId));
+					}
+					break;
+				case "ccqr":
+					if (EventsImpl.HasQuestTurnedIn && o["bSuccess"]?.Value<int>() == 1 &&
+						int.TryParse(o["QuestID"]?.ToString(), out int completedId))
+					{
+						ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseQuestTurnedIn(completedId));
+					}
+					break;
+				case "dropItem":
+					if (EventsImpl.HasItemDropped && o["items"] is JObject items)
+					{
+						foreach (JProperty prop in items.Properties())
+						{
+							Skua.Core.Models.Items.ItemBase? item = prop.Value.ToObject<Skua.Core.Models.Items.ItemBase>();
+							if (item != null)
+							{
+								ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseItemDropped(item, false, item.Quantity));
+							}
+						}
+					}
+					break;
+				case "ct":
+					if (EventsImpl.HasMonsterKilled && o["m"] is JObject monsters)
+					{
+						foreach (JProperty prop in monsters.Properties())
+						{
+							if (int.TryParse(prop.Name, out int monMapId) &&
+								prop.Value?["intHP"] != null &&
+								prop.Value["intHP"]!.Value<int>() == 0)
+							{
+								ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseMonsterKilled(monMapId));
+							}
+						}
+					}
+					if (EventsImpl.HasPlayerDeath && o["p"] is JObject players)
+					{
+						string? myName = null;
+						lock (_snapshotLock)
+						{
+							myName = _cachedSnapshot?["username"]?.Value<string>();
+						}
+						if (!string.IsNullOrEmpty(myName))
+						{
+							foreach (JProperty prop in players.Properties())
+							{
+								if (string.Equals(prop.Name, myName, StringComparison.OrdinalIgnoreCase))
+								{
+									JToken? hp = prop.Value?["intHP"];
+									JToken? state = prop.Value?["intState"];
+									if ((hp != null && hp.Value<int>() == 0) || (state != null && state.Value<int>() == 0))
+									{
+										ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaisePlayerDeath());
+									}
+									break;
+								}
+							}
+						}
+					}
+					if (EventsImpl.HasCounterAttack)
+					{
+						if (o["anims"] is JArray anims)
+						{
+							foreach (JToken anim in anims)
+							{
+								string? msg = anim?["msg"]?.Value<string>();
+								if (!string.IsNullOrEmpty(msg) && msg.IndexOf("counter attack", StringComparison.OrdinalIgnoreCase) >= 0)
+								{
+									bool faded = msg.IndexOf("fade", StringComparison.OrdinalIgnoreCase) >= 0 ||
+										msg.IndexOf("no longer", StringComparison.OrdinalIgnoreCase) >= 0;
+									ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseCounterAttack(faded));
+								}
+							}
+						}
+						if (o["a"] is JArray auras)
+						{
+							foreach (JToken aura in auras)
+							{
+								string? auraName = aura?["aura"]?["nam"]?.Value<string>() ?? aura?["auras"]?.First?["nam"]?.Value<string>();
+								if (!string.IsNullOrEmpty(auraName) && auraName.IndexOf("counter", StringComparison.OrdinalIgnoreCase) >= 0)
+								{
+									bool faded = string.Equals(aura?["cmd"]?.Value<string>(), "aura-", StringComparison.OrdinalIgnoreCase);
+									ThreadPool.QueueUserWorkItem(_ => EventsImpl.RaiseCounterAttack(faded));
+								}
+							}
+						}
+					}
+					break;
 			}
 		}
 

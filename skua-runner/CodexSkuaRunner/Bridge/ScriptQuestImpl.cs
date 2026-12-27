@@ -22,7 +22,15 @@ namespace CodexSkuaRunner.Bridge
 
 		private readonly Dictionary<string, long> _lastLoadSent = new Dictionary<string, long>(StringComparer.Ordinal);
 
-		public int RegisterCompleteInterval { get; set; } = 2000;
+		public int RegisterCompleteInterval { get; set; } = 1000;
+
+		internal void InvalidateTreeCache()
+		{
+			lock (_questCacheLock)
+			{
+				_treeCacheTick = 0;
+			}
+		}
 
 		public List<Quest> Tree
 		{
@@ -69,6 +77,7 @@ namespace CodexSkuaRunner.Bridge
 			{
 				_registered.Add(item);
 			}
+			QuestFlow.Wake();
 		}
 
 		public void RegisterQuests(params (int questId, int rewardId)[] quests)
@@ -79,6 +88,7 @@ namespace CodexSkuaRunner.Bridge
 				_registered.Add(num);
 				_registeredRewards[num] = value;
 			}
+			QuestFlow.Wake();
 		}
 
 		public void UnregisterQuests(params int[] ids)
