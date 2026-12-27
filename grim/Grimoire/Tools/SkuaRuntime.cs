@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -31,6 +33,15 @@ namespace Grimoire.Tools
                 return JsonConvert.DeserializeObject<Asset[]>(reader.ReadToEnd());
         });
 
+        internal static volatile string CurrentProgress;
+        internal static event Action<string> ProgressChanged;
+
+        private static void ReportProgress(string text)
+        {
+            CurrentProgress = text;
+            try { ProgressChanged?.Invoke(text); } catch { }
+        }
+
         internal static Task EnsureAsync()
         {
             lock (Gate)
@@ -61,47 +72,103 @@ namespace Grimoire.Tools
 
         private static async Task RestoreAsync()
         {
-            if (Ready()) return;
-            Directory.CreateDirectory(Runtime);
-            string folder = Path.Combine(Runtime, ".skua-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(folder);
+            ReportProgress("Checking Skua runtime...");
             try
             {
-                string zip = Path.Combine(folder, "package.zip");
-                string url = "https://github.com/zsxbb/grimcodex-ruffle/releases/download/" +
-                    Program.Version + "/Updater-Only-Skua.zip";
-                using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10)))
-                using (var client = new HttpClient(new HttpClientHandler { SslProtocols = System.Security.Authentication.SslProtocols.Tls12 }))
-                using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false))
+                if (Ready()) return;
+                Directory.CreateDirectory(Runtime);
+                string folder = Path.Combine(Runtime, ".skua-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                try
                 {
-                    response.EnsureSuccessStatusCode();
-                    using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var output = File.Create(zip))
+                    string zip = Path.Combine(folder, "package.zip");
+                    string url = "https://github.com/zsxbb/grimcodex-ruffle/releases/download/" +
+                        Program.Version + "/Updater-Only-Skua.zip";
+                    ReportProgress("Downloading Skua runtime...");
+                    using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(30)))
+                    using (var client = new HttpClient(new HttpClientHandler { SslProtocols = System.Security.Authentication.SslProtocols.Tls12 })
                     {
-                        byte[] data = new byte[81920];
-                        int count;
-                        while ((count = await input.ReadAsync(data, 0, data.Length, timeout.Token).ConfigureAwait(false)) > 0)
+                        Timeout = TimeSpan.FromMinutes(30)
+                    })
+                    {
+                        client.DefaultRequestHeaders.Add("User-Agent", "GrimCodex-Ruffle-Client");
+                        using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false))
                         {
-                            if (output.Length + count > 256L * 1024 * 1024) throw new InvalidDataException("Skua package too large.");
-                            await output.WriteAsync(data, 0, count, timeout.Token).ConfigureAwait(false);
+                            response.EnsureSuccessStatusCode();
+                            long? totalBytes = response.Content.Headers.ContentLength;
+                            long totalRead = 0;
+                            long lastReportMs = -150;
+                            var sw = Stopwatch.StartNew();
+                            using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            using (var output = File.Create(zip))
+                            {
+                                byte[] data = new byte[131072];
+                                int count;
+                                while ((count = await input.ReadAsync(data, 0, data.Length, timeout.Token).ConfigureAwait(false)) > 0)
+                                {
+                                    if (output.Length + count > 256L * 1024 * 1024) throw new InvalidDataException("Skua package too large.");
+                                    await output.WriteAsync(data, 0, count, timeout.Token).ConfigureAwait(false);
+                                    totalRead += count;
+                                    long nowMs = sw.ElapsedMilliseconds;
+                                    if (nowMs - lastReportMs >= 150)
+                                    {
+                                        lastReportMs = nowMs;
+                                        ReportDownloadProgress(totalRead, totalBytes, nowMs / 1000.0);
+                                    }
+                                }
+                            }
+                            ReportDownloadProgress(totalRead, totalBytes, sw.Elapsed.TotalSeconds);
                         }
                     }
+                    Install(folder, zip);
                 }
-                Install(folder, zip);
+                finally
+                {
+                    try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
             }
             finally
             {
-                try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                CurrentProgress = null;
+            }
+        }
+
+        private static void ReportDownloadProgress(long totalRead, long? totalBytes, double elapsedSeconds)
+        {
+            double readMb = totalRead / (1024.0 * 1024.0);
+            double bps = elapsedSeconds > 0.25 ? totalRead / elapsedSeconds : 0.0;
+            string speed = bps >= 1024.0 * 1024.0
+                ? string.Format(CultureInfo.InvariantCulture, " ({0:F1} MB/s)", bps / (1024.0 * 1024.0))
+                : bps >= 1024.0
+                    ? string.Format(CultureInfo.InvariantCulture, " ({0:F0} KB/s)", bps / 1024.0)
+                    : string.Empty;
+
+            if (totalBytes.HasValue && totalBytes.Value > 0)
+            {
+                int pct = (int)Math.Max(0, Math.Min(100, (double)totalRead / totalBytes.Value * 100.0));
+                double totalMb = totalBytes.Value / (1024.0 * 1024.0);
+                ReportProgress(string.Format(CultureInfo.InvariantCulture,
+                    "Downloading Skua runtime: {0:F1} / {1:F1} MB ({2}%){3}", readMb, totalMb, pct, speed));
+            }
+            else
+            {
+                ReportProgress(string.Format(CultureInfo.InvariantCulture,
+                    "Downloading Skua runtime: {0:F1} MB{1}", readMb, speed));
             }
         }
 
         private static void Install(string folder, string zip)
         {
             // Only extract paths from the embedded inventory. Never use a remote filename as a destination.
+            int total = Files.Value.Length;
+            int done = 0;
+            long lastReportMs = -150;
+            var sw = Stopwatch.StartNew();
+            ReportProgress($"Installing Skua runtime: 0 / {total} files (0%)");
             using (var input = File.OpenRead(zip))
             using (var archive = new ZipArchive(input, ZipArchiveMode.Read))
             {
-                if (archive.Entries.Count != Files.Value.Length) throw new InvalidDataException("Incomplete Skua archive.");
+                if (archive.Entries.Count != total) throw new InvalidDataException("Incomplete Skua archive.");
                 foreach (var file in Files.Value)
                 {
                     var entry = archive.GetEntry(file.Path);
@@ -120,8 +187,17 @@ namespace Grimoire.Tools
                         }
                     }
                     if (!Matches(path, file)) throw new InvalidDataException("Skua SHA-256 mismatch: " + file.Path);
+                    done++;
+                    long nowMs = sw.ElapsedMilliseconds;
+                    if (done == total || nowMs - lastReportMs >= 150)
+                    {
+                        lastReportMs = nowMs;
+                        int pct = total > 0 ? (int)Math.Min(100, (double)done / total * 100.0) : 100;
+                        ReportProgress($"Installing Skua runtime: {done} / {total} files ({pct}%)");
+                    }
                 }
             }
+            ReportProgress("Finalizing Skua runtime...");
             using (var guard = new FileStream(Path.Combine(Runtime, ".skua.lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose))
             {

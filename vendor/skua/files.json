@@ -27,12 +27,12 @@
     {
         "path":  "runtime/skua-runner/CodexSkuaRunner.dll",
         "size":  185344,
-        "sha256":  "5EAC83582806266CC82688A293627A84392EC91E07ABDDF3A03B7B23BC9EF104"
+        "sha256":  "6911169188D0A4A63AA2E015380B9D9545A4BCA9C669FCDF2F0FFF43A9B8EC3A"
     },
     {
         "path":  "runtime/skua-runner/CodexSkuaRunner.exe",
         "size":  150016,
-        "sha256":  "745FD278F6E237B98AEBAD984833A4306E26CBA4774597D0E6428DA83902B10E"
+        "sha256":  "37B53DDE60A16F9A4774801C12C57EBB58718DCCB1C731A6D6F5A6BD6AC16F16"
     },
     {
         "path":  "runtime/skua-runner/CodexSkuaRunner.runtimeconfig.json",
@@ -267,17 +267,17 @@
     {
         "path":  "runtime/skua-runner/Skua.Core.Interfaces.dll",
         "size":  76800,
-        "sha256":  "136CB52D6790715DE51A4D71B3A43DDF0B305AA098BBFDCD99E2AA5B414092AE"
+        "sha256":  "1D3C5CF015C201E126A6A0AE539F6FCD9A123A01DD4B5924D4DB5BB95D5C8669"
     },
     {
         "path":  "runtime/skua-runner/Skua.Core.Models.dll",
-        "size":  83456,
-        "sha256":  "428BC8A729910AA15B27268A132BA750B4DE2F5F5045B726DB139D789180BAA1"
+        "size":  82944,
+        "sha256":  "05A2732F2DD024B8E73B7996E7E2196A213A874ABBB9C052379931E4D3F6350E"
     },
     {
         "path":  "runtime/skua-runner/Skua.Core.Utils.dll",
         "size":  28672,
-        "sha256":  "B7682B9D081746358C8DC60974F6F9E7DCD6086340FB4BF176CB406D6023BDFE"
+        "sha256":  "3A309F62B4EB14620187CF90782348ED01319873EDA3B177B8B88DBD7FFD16F1"
     },
     {
         "path":  "runtime/skua-runner/System.AppContext.dll",

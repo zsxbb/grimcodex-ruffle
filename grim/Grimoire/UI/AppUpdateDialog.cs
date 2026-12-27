@@ -169,7 +169,7 @@ namespace Grimoire.UI
             catch { }
 
             HttpClient client = new HttpClient();
-            client.Timeout = TimeSpan.FromMinutes(10);
+            client.Timeout = TimeSpan.FromMinutes(30);
             client.DefaultRequestHeaders.Add("User-Agent", "GrimCodex-Ruffle-Client");
             return client;
         }
@@ -441,10 +441,12 @@ namespace Grimoire.UI
             string expectedSha,
             string engineZipTemp,
             string targetEnginePath,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string downloadLabel = "Downloading engine",
+            string retryLabel = "Retrying engine")
         {
             progressBar.Value = 0;
-            await DownloadFileWithProgressAsync(client, downloadUrl, engineZipTemp, "Downloading engine", cancellationToken, allowParallel: true);
+            await DownloadFileWithProgressAsync(client, downloadUrl, engineZipTemp, downloadLabel, cancellationToken, allowParallel: true);
             await ExtractEngineDllAsync(engineZipTemp, targetEnginePath, cancellationToken);
             TryDeleteFile(engineZipTemp);
 
@@ -478,7 +480,7 @@ namespace Grimoire.UI
             progressBar.Value = 0;
             TryDeleteFile(targetEnginePath);
             string retryUrl = AppendCacheBuster(downloadUrl);
-            await DownloadFileWithProgressAsync(client, retryUrl, engineZipTemp, "Retrying engine", cancellationToken, allowParallel: false);
+            await DownloadFileWithProgressAsync(client, retryUrl, engineZipTemp, retryLabel, cancellationToken, allowParallel: false);
             await ExtractEngineDllAsync(engineZipTemp, targetEnginePath, cancellationToken);
             TryDeleteFile(engineZipTemp);
 
@@ -502,11 +504,18 @@ namespace Grimoire.UI
             {
                 using (HttpClient client = CreateDownloadHttpClient())
                 {
+                    bool needsEngine = CodexBankManager.Instance.NeedsEngineUpdate(_manifest);
+
                     // 1. Download main GrimCodex Ruffle executable
-                    await DownloadFileWithProgressAsync(client, _manifest.AppDownloadUrl, targetExePath, "Downloading app", cancellationToken);
+                    await DownloadFileWithProgressAsync(
+                        client,
+                        _manifest.AppDownloadUrl,
+                        targetExePath,
+                        needsEngine ? "Downloading app (1/2)" : "Downloading app (1/1)",
+                        cancellationToken);
 
                     // 2. Download & extract updated Ruffle engine DLL only when missing or SHA-256 changed
-                    if (CodexBankManager.Instance.NeedsEngineUpdate(_manifest))
+                    if (needsEngine)
                     {
                         Directory.CreateDirectory(runtimeDir);
                         await DownloadExtractAndVerifyEngineAsync(
@@ -515,7 +524,9 @@ namespace Grimoire.UI
                             (_manifest.EngineDllSha256 ?? string.Empty).Trim(),
                             engineZipTemp,
                             targetEnginePath,
-                            cancellationToken);
+                            cancellationToken,
+                            downloadLabel: "Downloading engine (2/2)",
+                            retryLabel: "Retrying engine (2/2)");
 
                         updatedEngine = true;
                     }

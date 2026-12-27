@@ -351,15 +351,24 @@ namespace Grimoire.UI
                 await Task.Run(async () =>
                 {
                     if (!Player.IsLoggedIn) throw new InvalidOperationException("Log in first.");
-                    report("Checking / installing Skua runtime...");
-                    var runtime = SkuaRuntime.EnsureAsync();
-                    var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    using (token.Register(() => cancelled.TrySetResult(true)))
+                    report(SkuaRuntime.CurrentProgress ?? "Checking Skua runtime...");
+                    Action<string> onRuntimeProgress = msg => { if (!string.IsNullOrEmpty(msg)) report(msg); };
+                    SkuaRuntime.ProgressChanged += onRuntimeProgress;
+                    try
                     {
-                        await Task.WhenAny(runtime, cancelled.Task);
-                        token.ThrowIfCancellationRequested();
-                        try { await runtime; }
-                        catch (Exception ex) { throw new InvalidOperationException("Skua install failed. Retry Run. " + ex.Message, ex); }
+                        var runtime = SkuaRuntime.EnsureAsync();
+                        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        using (token.Register(() => cancelled.TrySetResult(true)))
+                        {
+                            await Task.WhenAny(runtime, cancelled.Task);
+                            token.ThrowIfCancellationRequested();
+                            try { await runtime; }
+                            catch (Exception ex) { throw new InvalidOperationException("Skua install failed. Retry Run. " + ex.Message, ex); }
+                        }
+                    }
+                    finally
+                    {
+                        SkuaRuntime.ProgressChanged -= onRuntimeProgress;
                     }
                     report("Preparing scripts...");
                     string path = await catalog.PrepareAsync(item, token);

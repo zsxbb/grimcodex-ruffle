@@ -125,6 +125,9 @@ Set-Content $probe 'using Skua.Core.Interfaces; public class Probe { public void
 ```
 *(Saat rilis tag di CI, `build.ps1` otomatis mem-build `CodexSkuaRunner` sebelum `Grimoire.csproj` sehingga hash `vendor/skua/files.json` di `.exe` dan isi `Updater-Only-Skua.zip` selalu sinkron. Pastikan ikut meng-commit `vendor/skua/files.json` bila membangun lokal.)*
 
+- **Build deterministik (hemat bandwidth):** Semua `.csproj` di `skua-runner/` memakai `Deterministic=true` dan `IncludeSourceRevisionInInformationalVersion=false` — selama source `skua-runner/` & `vendor/skua/scripts.json` tidak berubah, SHA-256 tetap sama dan user **tidak** akan mengunduh ulang `Updater-Only-Skua.zip` di rilis berikutnya.
+- **Progress & timeout updater:** Auto-updater (`AppUpdateDialog.cs`) menampilkan langkah `(1/2)` / `(2/2)` dan `SkuaRuntime.cs` menampilkan live progress MB/% di baris **Activity** jendela Skua, dengan batas timeout unduhan **30 menit** untuk keduanya.
+
 ---
 
 ## 3. Prosedur Rilis Versi Baru (`vX.Y.Z`)
