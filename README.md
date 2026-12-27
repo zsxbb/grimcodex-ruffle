@@ -48,6 +48,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for technical details.
 
 **New Users**
 1. Download `GrimCodex-Ruffle-vX.Y.Z-win64.zip` from [**Releases**](https://github.com/zsxbb/grimcodex-ruffle/releases/latest).
+   The full ZIP includes Skua. Ignore the Updater-Only files. Existing users can use About > Update App and allow Skua to install after restart.
 2. Extract the archive and run `GrimCodex Ruffle.exe`.
 
 **Existing Users**

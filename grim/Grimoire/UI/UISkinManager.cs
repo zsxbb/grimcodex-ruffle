@@ -241,7 +241,7 @@ namespace Grimoire.UI
                     }
                     finally
                     {
-                        form.ResumeLayout(false);
+                        form.ResumeLayout(BatchLayoutFor(form));
                     }
                     form.Invalidate(true);
                 }
@@ -276,7 +276,33 @@ namespace Grimoire.UI
             }
             finally
             {
-                form.ResumeLayout(false);
+                form.ResumeLayout(BatchLayoutFor(form));
+            }
+        }
+
+        private static bool BatchLayoutFor(Form form) =>
+            form is Maid.MaidCodexForm || form is BotManager || form is LogForm ||
+            form is Travel || form is PacketInterceptor || form is PacketLogger;
+
+        private static void BatchTheme(Control root, Action apply)
+        {
+            var layouts = new List<Control>();
+            void Suspend(Control c)
+            {
+                if (!c.HasChildren) return;
+                c.SuspendLayout();
+                layouts.Add(c);
+                foreach (Control child in c.Controls) Suspend(child);
+            }
+            // Suspend parent containers before inherited fonts reach their children.
+            // Resume inside-out so each parent sees the final preferred sizes.
+            try { Suspend(root); apply(); }
+            finally
+            {
+                for (int i = layouts.Count - 1; i >= 0; --i)
+                {
+                    if (!layouts[i].IsDisposed) layouts[i].ResumeLayout(true);
+                }
             }
         }
 
@@ -287,7 +313,10 @@ namespace Grimoire.UI
             Form ownerForm = ctrl as Form ?? ctrl.FindForm();
             bool isDenseForm = ownerForm is BotManager || (ownerForm != null && ownerForm.GetType().Name == "BotManager");
 
-            ApplyThemeInternal(ctrl, isDenseForm);
+            if (BatchLayoutFor(ownerForm) && ctrl.HasChildren)
+                BatchTheme(ctrl, () => ApplyThemeInternal(ctrl, isDenseForm));
+            else
+                ApplyThemeInternal(ctrl, isDenseForm);
 
             if (ctrl is Form f)
             {

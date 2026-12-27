@@ -77,7 +77,7 @@ namespace Grimoire.Botting
         private static bool _respawnProvokeEnabled;
         private static bool _enemyMagnet;
         private static bool _lagKiller;
-        private static bool _skipCutscenes;
+        private static volatile bool _skipCutscenes;
 
         public static bool ProvokeMonsters
         {
@@ -141,6 +141,7 @@ namespace Grimoire.Botting
                 if (_skipCutscenes != value)
                 {
                     _skipCutscenes = value;
+                    if (!value) DisableSceneSkip();
                     if (value)
                         Volatile.Write(ref _cutscenesDirty, 1);
                     WakeLoop();
@@ -275,7 +276,46 @@ namespace Grimoire.Botting
 
         public static void DestroyPlayers() => Flash.Call("DestroyPlayers", empty);
 
-        public static void SetSkipCutscenes() => Flash.Call("SetSkipCutscenes", empty);
+        private const string SceneDriver = "grim_scene_skip_v1.swf";
+        private static int _sceneActive;
+
+        private static void DisableSceneSkip()
+        {
+            if (Interlocked.Exchange(ref _sceneActive, 0) == 0) return;
+            try { Flash.SetGameObject("params.__grimSceneOn", "0"); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        // The old loader callback empties mcExtSWF without running the scene's exit frame.
+        // Use the same local Inline Asset mechanism as the Codex interface driver instead.
+        public static void SetSkipCutscenes()
+        {
+            if (!IsRunning || !SkipCutscenes) return;
+            try
+            {
+                string owner = Flash.GetGameObject("params.__grimSceneOwner")?.Trim().Trim('"');
+                if (owner != null && owner.Contains("_") && Volatile.Read(ref _sceneActive) != 0) return;
+                string mods = System.IO.Path.Combine(System.Windows.Forms.Application.StartupPath, "Mods");
+                string config = System.IO.Path.Combine(mods, "overrides.cfg");
+                if (!System.IO.File.Exists(config) || !Array.Exists(System.IO.File.ReadAllLines(config),
+                    line => line.Trim().Equals("enabled=1", StringComparison.OrdinalIgnoreCase))) return;
+                string path = System.IO.Path.Combine(mods, SceneDriver);
+                using (var resource = typeof(OptionsManager).Assembly.GetManifestResourceStream(SceneDriver))
+                {
+                    if (resource == null) return;
+                    var bytes = new System.IO.BinaryReader(resource).ReadBytes((int)resource.Length);
+                    if (!System.IO.File.Exists(path) || !System.Linq.Enumerable.SequenceEqual(bytes, System.IO.File.ReadAllBytes(path)))
+                        System.IO.File.WriteAllBytes(path, bytes);
+                }
+                if (!SkipCutscenes || !IsRunning) return;
+                Flash.SetGameObject("params.__grimSceneOn", "1");
+                Volatile.Write(ref _sceneActive, 1);
+                if (!SkipCutscenes || !IsRunning) { DisableSceneSkip(); return; }
+                if (owner == null || !owner.Contains("_"))
+                    Flash.CallGameFunction("ldrMC.loadFile", null, SceneDriver, "Inline Asset", false);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
 
         public static void SetWalkSpeed() => Flash.Call("SetWalkSpeed", WalkSpeed.ToString());
 
@@ -322,7 +362,10 @@ namespace Grimoire.Botting
             }
 
             if (changed)
+            {
+                DisableSceneSkip();
                 StateChanged?.Invoke(false);
+            }
         }
 
         public static bool RespawnProvoke => IsRunning &&
@@ -335,6 +378,7 @@ namespace Grimoire.Botting
             try
             {
                 const int EnemyMagnetFallbackMs = 5000;
+                int lastSceneTick = Environment.TickCount - 5000;
                 int lastMagnetTick = 0;
                 bool hasMagnetTick = false;
                 BotData.BotState = BotData.State.Combat;
@@ -342,7 +386,8 @@ namespace Grimoire.Botting
                 {
                     bool needsProvokeLoop = ProvokeMonsters && !RespawnProvokeEnabled;
                     bool needLagSync = _lastLagKillerState != LagKiller;
-                    bool needCutscenes = SkipCutscenes && Volatile.Read(ref _cutscenesDirty) != 0;
+                    bool needCutscenes = SkipCutscenes && (Volatile.Read(ref _cutscenesDirty) != 0 ||
+                        unchecked((uint)(Environment.TickCount - lastSceneTick)) >= 5000);
                     bool needPlayers = HidePlayers && Volatile.Read(ref _playersDirty) != 0;
                     int nowTick = Environment.TickCount;
                     bool magnetFallbackDue = EnemyMagnet
@@ -351,7 +396,7 @@ namespace Grimoire.Botting
 
                     if (!needsProvokeLoop && !needLagSync && !needCutscenes && !needPlayers && !needMagnet)
                     {
-                        int waitMs = EnemyMagnet ? EnemyMagnetFallbackMs : Timeout.Infinite;
+                        int waitMs = (EnemyMagnet || SkipCutscenes) ? EnemyMagnetFallbackMs : Timeout.Infinite;
                         await _wakeSignal.WaitAsync(waitMs, ct).ConfigureAwait(false);
                         continue;
                     }
@@ -366,8 +411,12 @@ namespace Grimoire.Botting
                     if (needLagSync)
                         SetLagKiller(LagKiller);
 
-                    if (needCutscenes && Interlocked.Exchange(ref _cutscenesDirty, 0) != 0)
+                    if (needCutscenes)
+                    {
+                        Interlocked.Exchange(ref _cutscenesDirty, 0);
+                        lastSceneTick = Environment.TickCount;
                         SetSkipCutscenes();
+                    }
 
                     if (needPlayers && Interlocked.Exchange(ref _playersDirty, 0) != 0)
                         DestroyPlayers();
@@ -420,7 +469,10 @@ namespace Grimoire.Botting
                     }
                 }
                 if (notifyStopped)
+                {
+                    DisableSceneSkip();
                     StateChanged?.Invoke(false);
+                }
                 try { cts.Dispose(); } catch { }
             }
         }

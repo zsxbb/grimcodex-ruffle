@@ -1,0 +1,1505 @@
+[
+  {
+    "path": "runtime/skua-runner/Accessibility.dll",
+    "size": 21304,
+    "sha256": "e03bdd60d6c31bb574331742e55d01ceb9256e0009000d77c43cd63984951fb2",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/Accessibility.dll"
+  },
+  {
+    "path": "runtime/skua-runner/clretwrc.dll",
+    "size": 311080,
+    "sha256": "6ac44768bc931b1a3503efdf7fdd561f0e2293130176be1e2b30e22ff89b66cc",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/clretwrc.dll"
+  },
+  {
+    "path": "runtime/skua-runner/clrgc.dll",
+    "size": 669480,
+    "sha256": "c5a421816fee4f88d28955c5e1840e38e37018db6698f27f082afa813e1d770e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/clrgc.dll"
+  },
+  {
+    "path": "runtime/skua-runner/clrjit.dll",
+    "size": 1777960,
+    "sha256": "cd9cd8a39fe52562dd71d4fccb8f7233b1772f218b4d2c70b0880dd709d811e9",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/clrjit.dll"
+  },
+  {
+    "path": "runtime/skua-runner/CodexSkuaRunner.deps.json",
+    "size": 42447,
+    "sha256": "23b948d4455449952040b44f14bbf5e87b30a236d24c0e7490ba6320c627b38b"
+  },
+  {
+    "path": "runtime/skua-runner/CodexSkuaRunner.dll",
+    "size": 174080,
+    "sha256": "a3059fa46d107f9037ee5d1a925e5d6b14a660d2b7766cfc8fcb1e1b03f43e33"
+  },
+  {
+    "path": "runtime/skua-runner/CodexSkuaRunner.exe",
+    "size": 150016,
+    "sha256": "97912358ca105ba0f5d81f75fba2e14c380f024bbbb899af4a237fd2dfa295fa"
+  },
+  {
+    "path": "runtime/skua-runner/CodexSkuaRunner.runtimeconfig.json",
+    "size": 676,
+    "sha256": "0333de0bc9ffa36dac64f71c717e382e666a6bec0f915e4a8f484b0c6e03cdd0"
+  },
+  {
+    "path": "runtime/skua-runner/CommunityToolkit.Mvvm.dll",
+    "size": 120616,
+    "sha256": "f278b6cdf2aff2ffb27f01d83c88ab1af540d45b41129274f367eebc601ac00b"
+  },
+  {
+    "path": "runtime/skua-runner/coreclr.dll",
+    "size": 5014800,
+    "sha256": "560888146a1a06430a8423e527e573e1fc8d2b74393fdc23669fd085221dbc94",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/coreclr.dll"
+  },
+  {
+    "path": "runtime/skua-runner/createdump.exe",
+    "size": 72024,
+    "sha256": "cd2e157d8e40e8c891a81e2c24228f436e7e6241e852e3a32286ffe1b7d2c4ea",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/createdump.exe"
+  },
+  {
+    "path": "runtime/skua-runner/D3DCompiler_47_cor3.dll",
+    "size": 4916840,
+    "sha256": "a05d04a270f68c8c6d6ea2d23bebf8cd1d5453b26b5442fa54965f90f1c62082",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/D3DCompiler_47_cor3.dll"
+  },
+  {
+    "path": "runtime/skua-runner/DirectWriteForwarder.dll",
+    "size": 502040,
+    "sha256": "baab7d568ac4f7be128864e773bcfa7060d443df359d4ba076e2c5a1a0f08b70",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/DirectWriteForwarder.dll"
+  },
+  {
+    "path": "runtime/skua-runner/GrimCodex.QuestFlow.dll",
+    "size": 10752,
+    "sha256": "5f55807aaad1fc7e5afa6584a779b49127a9809b66144854e64f6220e8ba5eab"
+  },
+  {
+    "path": "runtime/skua-runner/hostfxr.dll",
+    "size": 363280,
+    "sha256": "908941f601e2243865a2e8704016c68fc6181d42c2a7d54027e1751856228a70",
+    "dotnet": "host/fxr/8.0.19/hostfxr.dll"
+  },
+  {
+    "path": "runtime/skua-runner/hostpolicy.dll",
+    "size": 404752,
+    "sha256": "5345c40015930e0dfbaa220b2e2f4b5f97edee31266220ad634d5f2181eb493e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/hostpolicy.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.CodeAnalysis.CSharp.dll",
+    "size": 6523664,
+    "sha256": "c46e884a3f2910fd6098b104131cae600c1716ae14b27ffe2d22c54c7f71ff11"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.CodeAnalysis.dll",
+    "size": 2985224,
+    "sha256": "8d919bcf3e2f0e74dc1e79c713f06934201cd2338ad23b9a430e53944ebc0408"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.CSharp.dll",
+    "size": 1005832,
+    "sha256": "d91d7f800015c2aec2116e5d05660ff4b868c0e3edb1e7f6a31468d5bbf7925e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/Microsoft.CSharp.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.DiaSymReader.Native.amd64.dll",
+    "size": 2195504,
+    "sha256": "315a61c47c41b8d4c815f4274bb6584c1d24b4640c7eedc354ed5b03a9a1361e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/Microsoft.DiaSymReader.Native.amd64.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+    "size": 63768,
+    "sha256": "67fa4325000db017dc0c35829b416f024f042d24efb868bcf17a895ee6500a93"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.Extensions.DependencyInjection.dll",
+    "size": 92952,
+    "sha256": "158761ce778e799949f3a3060c461b1055bb35f1f5a65eff0e42397849f09ecd"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.VisualBasic.Core.dll",
+    "size": 1247504,
+    "sha256": "8b5f805605fedf204ce9db3ec574595b3a52f7a4a72d2787628ad3cdc804cf38",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/Microsoft.VisualBasic.Core.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.VisualBasic.dll",
+    "size": 19240,
+    "sha256": "9fd9eba9eec2951d2271bbec615cabd77d8301882f1986d9b578df3eedbecc01",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/Microsoft.VisualBasic.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.VisualBasic.Forms.dll",
+    "size": 248104,
+    "sha256": "943c1483958c14e838c8a72fc5f0e13ff5e8ef595d6f4420e969a299efdbcf86",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/Microsoft.VisualBasic.Forms.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.Win32.Primitives.dll",
+    "size": 15672,
+    "sha256": "0484ec0c7d31f274502bfef035cd7139509ad1a8c7dba45e82cd3d67678e4647",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/Microsoft.Win32.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.Win32.Registry.AccessControl.dll",
+    "size": 35080,
+    "sha256": "659444bb0861715d6a157ae7c61fc26294a3e99cd717a91ed3b4695eaa50c256",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/Microsoft.Win32.Registry.AccessControl.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.Win32.Registry.dll",
+    "size": 121128,
+    "sha256": "a9d8df14323f9bc9ad618d2592e7d46f5d7b16ba740e8f785b0a40ef981ef3e9",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/Microsoft.Win32.Registry.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Microsoft.Win32.SystemEvents.dll",
+    "size": 96528,
+    "sha256": "ecba81cefbdcebd7b0f2b717673ba9627fdcb34ca6d43983e95ab7fd13df1ef3",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/Microsoft.Win32.SystemEvents.dll"
+  },
+  {
+    "path": "runtime/skua-runner/mscordaccore.dll",
+    "size": 1343880,
+    "sha256": "c05d685863850917187b7282aa9739b23d5b967cac411c1fbe122b13a24ce5fa",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/mscordaccore.dll"
+  },
+  {
+    "path": "runtime/skua-runner/mscordaccore_amd64_amd64_8.0.1925.36514.dll",
+    "size": 1343880,
+    "sha256": "c05d685863850917187b7282aa9739b23d5b967cac411c1fbe122b13a24ce5fa",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/mscordaccore_amd64_amd64_8.0.1925.36514.dll"
+  },
+  {
+    "path": "runtime/skua-runner/mscordbi.dll",
+    "size": 1235800,
+    "sha256": "4aa6b61c66af99bb8aef54d7692a3c7d7455315fe8d0054ba2d5e8141f298d0e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/mscordbi.dll"
+  },
+  {
+    "path": "runtime/skua-runner/mscorlib.dll",
+    "size": 59696,
+    "sha256": "459c83ae9042a9159ccf8460123f078bde248172a0620825c6fb0d5ecf37f408",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/mscorlib.dll"
+  },
+  {
+    "path": "runtime/skua-runner/mscorrc.dll",
+    "size": 137016,
+    "sha256": "58a32a308b99e4725bad440288d85900a60ed366826a3611766266deadbbd4eb",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/mscorrc.dll"
+  },
+  {
+    "path": "runtime/skua-runner/msquic.dll",
+    "size": 529480,
+    "sha256": "b2b7fd2dc05b0009acd3f0de7ba443c660c87b1308774a5811fdb8873a76de78",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/msquic.dll"
+  },
+  {
+    "path": "runtime/skua-runner/netstandard.dll",
+    "size": 101160,
+    "sha256": "9e65cf78e38b091775ab3c0b6e4ec77d15fb54df31163a233f6144117be24a4b",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/netstandard.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Newtonsoft.Json.dll",
+    "size": 712464,
+    "sha256": "22c649f75fce5be7c7ccda8880473b634ef69ecf33f5d1ab8ad892caf47d5a07"
+  },
+  {
+    "path": "runtime/skua-runner/PenImc_cor3.dll",
+    "size": 158008,
+    "sha256": "cd22f0b5e0f3accd27b6e22ae8d963cc17a5d8663016a1d6d3e01efcb02365bf",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PenImc_cor3.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationCore.dll",
+    "size": 8542480,
+    "sha256": "d51a2ff1c1672a4db3f87e4d34e09c4635a021b8aa09fd965759082a13bb9231",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationCore.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework-SystemCore.dll",
+    "size": 39184,
+    "sha256": "bf7a692c726a04244b84fb9a5c3f8a6bb40705061ae98ed35b997eba76da6a98",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework-SystemCore.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework-SystemData.dll",
+    "size": 35104,
+    "sha256": "fd31ef4013ad1119996bcb27d3d66f132492d9eacc107125645d5a457d25ead4",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework-SystemData.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework-SystemDrawing.dll",
+    "size": 35080,
+    "sha256": "629e401d0b493582ffa6ba946c0381a1ded74d0b79b388034f0877ba6c8412f5",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework-SystemDrawing.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework-SystemXml.dll",
+    "size": 35088,
+    "sha256": "bfea1fa2b20ecb6bbba5f6b8f37ac4892d42cf81daea4b319044a6202886cdcb",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework-SystemXml.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework-SystemXmlLinq.dll",
+    "size": 30992,
+    "sha256": "2acfc6afc4c19942432d6739659c2437dcac0776e7a7cdd1db46a4e65ea07866",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework-SystemXmlLinq.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.Aero.dll",
+    "size": 444704,
+    "sha256": "d8742b8caff694dd7c8de1950b087d26b6116973dfc875b9c79685bc107e8096",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.Aero.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.Aero2.dll",
+    "size": 448824,
+    "sha256": "cb4e5e38f1283293de74364317d99d81b6cd650855b29d04d57890d21cb3e59e",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.Aero2.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.AeroLite.dll",
+    "size": 239912,
+    "sha256": "535160dd6134851ad2df6a55bc6ba6ce27edb4ac897936f191d1d42050234e35",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.AeroLite.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.Classic.dll",
+    "size": 272656,
+    "sha256": "4fc79e4944543a2691507389d397240982fc3534707672aa13602c6beab93a52",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.Classic.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.dll",
+    "size": 16128288,
+    "sha256": "43d787c1c39970d3b3e6c632895e7735718decdb76dc1719298c8e5c77339f30",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.Luna.dll",
+    "size": 670008,
+    "sha256": "e4c8427b50ab02d1e852cd413882dacd8857eb020c45df3965615987a3b5928d",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.Luna.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationFramework.Royale.dll",
+    "size": 334136,
+    "sha256": "61a1da37928ad0e3dc9caf418b0833f1716370810058e5295b5c01c087269ec6",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationFramework.Royale.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationNative_cor3.dll",
+    "size": 1236248,
+    "sha256": "36a4da0eef1dfec37488a065efdac01e7c7757539c5d4b58964a6ba50ae122d9",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationNative_cor3.dll"
+  },
+  {
+    "path": "runtime/skua-runner/PresentationUI.dll",
+    "size": 1288480,
+    "sha256": "b11857ab13e0c9140d705ab739ef120e2945fc1ba51aa70f47afbd282da75eb6",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/PresentationUI.dll"
+  },
+  {
+    "path": "runtime/skua-runner/ReachFramework.dll",
+    "size": 1603856,
+    "sha256": "43aa74182c2d20c4f42950df26026f78408ad226d70ad41cd3599eac3774c6fe",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/ReachFramework.dll"
+  },
+  {
+    "path": "runtime/skua-runner/Skua.Core.Interfaces.dll",
+    "size": 76800,
+    "sha256": "80a0bf94194d1d77786ad291f181e1c3946ec1cf890922fe40ed62af3979073f"
+  },
+  {
+    "path": "runtime/skua-runner/Skua.Core.Models.dll",
+    "size": 82432,
+    "sha256": "c11e99c86149a72130ff92ed1e92389ef4493ab11d81a2b9829f019ce6369e2d"
+  },
+  {
+    "path": "runtime/skua-runner/Skua.Core.Utils.dll",
+    "size": 28672,
+    "sha256": "6c2997f0690ae44987caeb7af0e403701b62a20de2514bdbea7d1b0f555cd602"
+  },
+  {
+    "path": "runtime/skua-runner/System.AppContext.dll",
+    "size": 15656,
+    "sha256": "d24366c5888db703d174b01193d22861e69c693fa645a1d2db615d851ed170d2",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.AppContext.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Buffers.dll",
+    "size": 15656,
+    "sha256": "d6ed00c823be8033ec804b6e62b0d899fbfbea5470684547186951d8235d089a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Buffers.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.CodeDom.dll",
+    "size": 489784,
+    "sha256": "2cec0721ad351c5d618f3c8c1e0838a88ca5d85073dabf9d8491ab80f4b68862",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.CodeDom.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Collections.Concurrent.dll",
+    "size": 276792,
+    "sha256": "23f5f65cdfe74070e09ee131ce04b5a9cef10d64b297ffd666e985d0147173d9",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Collections.Concurrent.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Collections.dll",
+    "size": 260392,
+    "sha256": "14713acd326624c2db79e549422576011d0e80176de5bee8ff7135622e7c8546",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Collections.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Collections.Immutable.dll",
+    "size": 837928,
+    "sha256": "c6af7381d785ccc808e0cbbbc8444a3fef413327dee74f2c2326f3280f554fb8",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Collections.Immutable.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Collections.NonGeneric.dll",
+    "size": 104760,
+    "sha256": "81493e6571783241cc68561bee63cc24c525af4ce865e19e5d3c39462f70c839",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Collections.NonGeneric.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Collections.Specialized.dll",
+    "size": 104736,
+    "sha256": "ec3ba13b7b3a0ac188c4c95e61a4cbe16cd5880a764622280ba2f5104f2c2b38",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Collections.Specialized.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ComponentModel.Annotations.dll",
+    "size": 203048,
+    "sha256": "8d9ece56837ece8556a2645bf3fc33b059b9a8541574e2b98727e9c7a33b8211",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ComponentModel.Annotations.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ComponentModel.DataAnnotations.dll",
+    "size": 17208,
+    "sha256": "3795741b7e53c1ff6d7070435ea6e58f0ae9ae8cc43d3ce766b1fb165701a3b5",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ComponentModel.DataAnnotations.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ComponentModel.dll",
+    "size": 31016,
+    "sha256": "f5ce57f8f71ff9cf03ae12ec52fb25556bc64144e4f552437abe1f6c03990f3a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ComponentModel.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ComponentModel.EventBasedAsync.dll",
+    "size": 47376,
+    "sha256": "9432b13dd15a91b0c018872bd2ec88e2c13ab7decd021911ca08062ecb52ad07",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ComponentModel.EventBasedAsync.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ComponentModel.Primitives.dll",
+    "size": 80184,
+    "sha256": "e11fb14cc6f2c0bc5fad26bb8aabc07d23558e7bc122d566abee25a74f2accf3",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ComponentModel.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ComponentModel.TypeConverter.dll",
+    "size": 747816,
+    "sha256": "ca20cf56194074bbeffce0b1524f7ff84b26a407a1c8081687d6d3cfa658437e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ComponentModel.TypeConverter.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Configuration.ConfigurationManager.dll",
+    "size": 1075464,
+    "sha256": "9ad80aa978b293ac78f3c63ab98a75110410a9cab96023493725ef997290b6fd",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Configuration.ConfigurationManager.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Configuration.dll",
+    "size": 19768,
+    "sha256": "21caf1d0bfb26156a68c834c0e597a20bac4da59400ae28dee95ea1526dc5831",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Configuration.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Console.dll",
+    "size": 174376,
+    "sha256": "7a2a6a8cd4b48d488fb6fa6a76c5467d615bfdedf448b309dc7a8bf4d89d5d85",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Console.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Core.dll",
+    "size": 23824,
+    "sha256": "5b4d61a73b130db025a9e7ba68914df2c248f59960c15c5ddd73ac87f8a52a55",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Core.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Data.Common.dll",
+    "size": 2861368,
+    "sha256": "b42f7da1e8a68d0b27c170fef6e8fd7e3e87c40bcb0bf08312066f9e6dae5e49",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Data.Common.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Data.DataSetExtensions.dll",
+    "size": 16160,
+    "sha256": "cdf86b65db243a9e31c0a324f22089038b8337a2718c5bf3510b468127144350",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Data.DataSetExtensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Data.dll",
+    "size": 25368,
+    "sha256": "0c3520ed9a265b71d1b2b41040d990f846276c2c2002893c521e8767416ed8e0",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Data.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Design.dll",
+    "size": 22320,
+    "sha256": "d79e1d8cdf6ce6ea549150ecce4cca8c6c386b314d66dce8543fe8ebdb43604b",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Design.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.Contracts.dll",
+    "size": 16672,
+    "sha256": "759be3e2b3f1c40c787739b060c6166d17597fe00683e457d5cf2f21c9b6d545",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.Contracts.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.Debug.dll",
+    "size": 16168,
+    "sha256": "9bccad6585bbd6c473c2c59aeb7c4bf414b53ce21fefaf4d5a309f71efe395bf",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.Debug.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.DiagnosticSource.dll",
+    "size": 416024,
+    "sha256": "a57b114ebe8db931871b62280ffd2e6af6377e96891c939a3d03b5043fcf1ffc",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.DiagnosticSource.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.EventLog.dll",
+    "size": 387376,
+    "sha256": "bad5a6ac4d5ee158de0d358e943d48598d53634f98a10462730709b2e12bde59",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Diagnostics.EventLog.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.EventLog.Messages.dll",
+    "size": 801032,
+    "sha256": "3dd70c0aacdead4df16d8179daa3ba6dfba2880222923d58792b1a66dd09285a",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Diagnostics.EventLog.Messages.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.FileVersionInfo.dll",
+    "size": 47416,
+    "sha256": "94c7e962e4bd173b711b95245f35405a1de209edd82fb9da71ea3316d1a8078c",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.FileVersionInfo.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.PerformanceCounter.dll",
+    "size": 289056,
+    "sha256": "558f15ab653046054b03ba2f683beadea4656c7d3b1a164ef699851bd5137120",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Diagnostics.PerformanceCounter.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.Process.dll",
+    "size": 338232,
+    "sha256": "b04a3d511baa85403da738355c092089376ba5e3ef5980fc72ec35753f674de7",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.Process.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.StackTrace.dll",
+    "size": 47416,
+    "sha256": "6486fb95bfcb8a68133b7e68a26e9ed0ec1eb699d22b0fd08014d33742ffa99e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.StackTrace.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.TextWriterTraceListener.dll",
+    "size": 67880,
+    "sha256": "f01177ff8e58f89206d17f89bd245b2e184f0900de3b569bb8108bd3b56d93f0",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.TextWriterTraceListener.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.Tools.dll",
+    "size": 15656,
+    "sha256": "5dc90e0168759d7113615b883749a07055d0ddae7597f828b9c480c04ab20866",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.Tools.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.TraceSource.dll",
+    "size": 145704,
+    "sha256": "85bc7ce1b69a0d27680cabae7ddf5a187cdb1edc18c8cb2b181f741a22b494c7",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.TraceSource.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Diagnostics.Tracing.dll",
+    "size": 16672,
+    "sha256": "3cc2190a8b8aefe4b314879fc44da8922078dda5cee7ee766474e0384a968588",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Diagnostics.Tracing.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.DirectoryServices.dll",
+    "size": 1046816,
+    "sha256": "cc0d21d6ed354497c3da908d06de511eeb97f8e96bf3e78dd3927ca2fe246f6e",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.DirectoryServices.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.dll",
+    "size": 50464,
+    "sha256": "e5c25fe2ee9567abfd707602475d27fa0618a52886548dcc56d55291b5c2bac6",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Drawing.Common.dll",
+    "size": 1530144,
+    "sha256": "1ccb3cca42c47d5833f5ad0196113385f433ef515212ef7899a7cc58d50e34d1",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Drawing.Common.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Drawing.Design.dll",
+    "size": 15656,
+    "sha256": "b6dd03d9b769407ea7b43a701ce73a93bb4b9af1a46683e5cdc02fddde1796ae",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Drawing.Design.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Drawing.dll",
+    "size": 21776,
+    "sha256": "cfa9dfa7c13ca69672da1562aa3ec364e83f4d858005533a3ff02ba268afe476",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Drawing.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Drawing.Primitives.dll",
+    "size": 133384,
+    "sha256": "27d1d3024e5f582eb60fd2a5b62590d6275605151ecf7db3c326f3b422819e68",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Drawing.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Dynamic.Runtime.dll",
+    "size": 16680,
+    "sha256": "b128e445adcc034fde996fff685e835d09a189000ed498b4c1c4702c64982c74",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Dynamic.Runtime.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Formats.Asn1.dll",
+    "size": 243984,
+    "sha256": "482c3e5b84df481fb1b3d29de2c077a7ed2a951a3a1c924ed9d176782fea368b",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Formats.Asn1.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Formats.Tar.dll",
+    "size": 272656,
+    "sha256": "35d3498110e8bc1955e6dc1554bd99ed234a9a176f68723476d26a3afc096a75",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Formats.Tar.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Globalization.Calendars.dll",
+    "size": 16144,
+    "sha256": "246241d9bed150245ea308089286972df06243b00d69951251cd6744890f3656",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Globalization.Calendars.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Globalization.dll",
+    "size": 16168,
+    "sha256": "704bf5fc644b5ee5176045cf74cb008f4481778149b4df04e5330499d8607c90",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Globalization.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Globalization.Extensions.dll",
+    "size": 15624,
+    "sha256": "fb20415b6e1e28d8b2455c5ffbd31028d9ae3d422628e66b03be64c26af022ef",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Globalization.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Compression.Brotli.dll",
+    "size": 84240,
+    "sha256": "f94ed5e3d06be6f6013fa513784cb56e003c4e6a2c21dd523eb5a85c03b55424",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Compression.Brotli.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Compression.dll",
+    "size": 264488,
+    "sha256": "b2e2d0a98d63a3b575d71b08d23d90a5555e3d433f2b47d5011e315ac4c61e38",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Compression.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Compression.FileSystem.dll",
+    "size": 15640,
+    "sha256": "520a67248c40eaedef7e698bc211f800a77d095129defd662f4405b83f2819f8",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Compression.FileSystem.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Compression.Native.dll",
+    "size": 831248,
+    "sha256": "707a32546033292ccf1460b1421917bd394db1454fc8cc74924214963245e57e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Compression.Native.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Compression.ZipFile.dll",
+    "size": 55608,
+    "sha256": "5b009f56549eb36d6850e8311e5470239ff7bf9280e87c7c91cfeed412a4272d",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Compression.ZipFile.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.dll",
+    "size": 16168,
+    "sha256": "660d60036a56dadfa6c1d72cac3f1e7a7089ce81568367cc52ba67633930c945",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.FileSystem.AccessControl.dll",
+    "size": 104744,
+    "sha256": "e4200f2f45a20397e01fb95ac5acf5e78acd4e08750d7259335329af2dde7a5a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.FileSystem.AccessControl.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.FileSystem.dll",
+    "size": 16136,
+    "sha256": "dcb4417afb255f05264ff1dfa7463e9c9b0b77a9cfa1284da0cae1013a75afe0",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.FileSystem.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.FileSystem.DriveInfo.dll",
+    "size": 55560,
+    "sha256": "840a2a881a648d519e9ab23ded75f0d8fb663b294bf95fb7ca541e6278578118",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.FileSystem.DriveInfo.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.FileSystem.Primitives.dll",
+    "size": 15672,
+    "sha256": "2705d688b058a0e5f70d11518e486b683ad6de8204c3c41bdeb4ed09f8af1f22",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.FileSystem.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.FileSystem.Watcher.dll",
+    "size": 88360,
+    "sha256": "d56092be1f1ffa94f41b544689a1f67478da4b2f7e95d7d1d12bb7ef241b2f39",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.FileSystem.Watcher.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.IsolatedStorage.dll",
+    "size": 92472,
+    "sha256": "46e0fffe391e84fa6e2bc0dfa192f95a87f5bcfcb36763db527075dc67c90040",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.IsolatedStorage.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.MemoryMappedFiles.dll",
+    "size": 84264,
+    "sha256": "49b1a67380eb939ac64d28a48eb9bd215d6750f8e0648dd8a7eeae5ab1f6faeb",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.MemoryMappedFiles.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Packaging.dll",
+    "size": 293128,
+    "sha256": "9c02bfc0eaee1ec7b22f323e75788b91344a5c045b600e9708664bb3613b0b5e",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.IO.Packaging.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Pipes.AccessControl.dll",
+    "size": 16656,
+    "sha256": "43458f8583cacd9748189e37dd680627db7e7a7c64a45684be2a8bc5131af6f5",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Pipes.AccessControl.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.Pipes.dll",
+    "size": 166160,
+    "sha256": "a5a698a4ae51becc4309d06f6f48394acc43f78aacabb2c5844bcbfb3d34274f",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.Pipes.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.IO.UnmanagedMemoryStream.dll",
+    "size": 15656,
+    "sha256": "267dda5a3207023c9d071444de75050e9cebb14a67f5b6f25c92ce903d18af69",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.IO.UnmanagedMemoryStream.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Linq.dll",
+    "size": 543016,
+    "sha256": "aa57dfc9f6d12f0bc54bc435e21e1632c745064b96bf3bf656a1fbe4f6386014",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Linq.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Linq.Expressions.dll",
+    "size": 3676456,
+    "sha256": "7e80d90e26da1d4e7d04a1b99948d673ec2f3df7847432cd15577b733e50799d",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Linq.Expressions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Linq.Parallel.dll",
+    "size": 805168,
+    "sha256": "f69741c40424d0c1885a35fcf187b758b9254b809090a099a19d3995eb3f5d05",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Linq.Parallel.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Linq.Queryable.dll",
+    "size": 174352,
+    "sha256": "82edda40886ca79b528bdd1fdfece2a5e17f4b8a0a407fba1317fe20c3c1f8d5",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Linq.Queryable.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Memory.dll",
+    "size": 157992,
+    "sha256": "f53153516dfbc35fe670639023c6eda0f68acaf1f837d8e69e545763d3f3a8bb",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Memory.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.dll",
+    "size": 17704,
+    "sha256": "78c1e6dc5750851fb196b1909da7b984b47bcd57e2a2a9f5590cd6177081c939",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Http.dll",
+    "size": 1730856,
+    "sha256": "3990a4ea91da00fb9c4123ab49382c45d8be75c0eb0a417134a87c5fcb47b907",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Http.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Http.Json.dll",
+    "size": 129288,
+    "sha256": "5b3613b33676e8f86989e2a56be8a313ce01c26f6a97523d7e12ab800ae8a207",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Http.Json.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.HttpListener.dll",
+    "size": 551208,
+    "sha256": "7a78e882935badf9ccc411f5832d3ad586ec6c07e31e9db0397bda0dba0788d1",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.HttpListener.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Mail.dll",
+    "size": 432424,
+    "sha256": "a2454823f6381ae06a4e97645a977dfac23bd8186f2021cbef6072ab7ff1f2c6",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Mail.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.NameResolution.dll",
+    "size": 112912,
+    "sha256": "149399a2b4969b0e607dd377dd9fee9879608be255cb0172778b06db8c02b262",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.NameResolution.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.NetworkInformation.dll",
+    "size": 157976,
+    "sha256": "e6f748de8eb0ed78a9fbc957c8f39b461bcaf56755773e8dd532387de25de897",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.NetworkInformation.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Ping.dll",
+    "size": 96552,
+    "sha256": "c8435d14cb10f493c7dbc9fdfa5776efc622f8a3ffea835f99123afd1c7f6aaf",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Ping.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Primitives.dll",
+    "size": 231720,
+    "sha256": "e885ef6b9737cd5b47c15315ff6194933ac7f802f2cc46ad3c76ce046838c218",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Quic.dll",
+    "size": 284944,
+    "sha256": "c999ae7b42c97a1f7fe593fb8abb98cc2b1f64c2b234acbc937c9f469967abe7",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Quic.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Requests.dll",
+    "size": 346384,
+    "sha256": "5e9e0abb4df99af74420f7534dd67fa7a67ec4fd537e15848d7bd08da4c80844",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Requests.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Security.dll",
+    "size": 669992,
+    "sha256": "9a0e8c8fc9c4df7cf3ccb9fe0f3eeb85c6cec8e51d2f5c3708c64fd316ed66b8",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Security.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.ServicePoint.dll",
+    "size": 47400,
+    "sha256": "11c6e6ac78b55760053b5dec7163298add909db4f4953a2176b0163f1d43c843",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.ServicePoint.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.Sockets.dll",
+    "size": 547112,
+    "sha256": "5006918befbe516bdc085f069ba89e7183373abf748b4598417a80c91dbb7df4",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.Sockets.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.WebClient.dll",
+    "size": 170280,
+    "sha256": "eaef92e17e52f399be6ff8cc0bae2cb31e5c105e31c40c8ae4a635d538e900cc",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.WebClient.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.WebHeaderCollection.dll",
+    "size": 67856,
+    "sha256": "3c903ed7e5a2e1a95b4cb95765cfe28e9f9766f9352fdd409db1356e5cd51eaa",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.WebHeaderCollection.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.WebProxy.dll",
+    "size": 43304,
+    "sha256": "e858f60148aa38063c445951807c15a2e111832fe7adf52bc9b5201a76418235",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.WebProxy.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.WebSockets.Client.dll",
+    "size": 100624,
+    "sha256": "d2833c218f8bb9489fb6055180aac212d9448300e9ed9da03ac5ea7db517f902",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.WebSockets.Client.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Net.WebSockets.dll",
+    "size": 190776,
+    "sha256": "d567f52ca3e4b1dcf2b2515b28ecc8f6412ec19b73f63f2003ccf764da2c2c4b",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Net.WebSockets.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Numerics.dll",
+    "size": 15624,
+    "sha256": "4988b05bafb0a41910df20ed2020d54b42961aa7c3fc186dd504f3306787dcb7",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Numerics.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Numerics.Vectors.dll",
+    "size": 16160,
+    "sha256": "a81c060b2f26abed85809590ff289c3c84cbc8b730208d692c38a144b476c7a2",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Numerics.Vectors.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ObjectModel.dll",
+    "size": 80144,
+    "sha256": "66bc1e4736a0cafbdf3c43cdf901b7d35d8ef742da073ee3a192035ef790ebc2",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ObjectModel.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Printing.dll",
+    "size": 977168,
+    "sha256": "b09e3e794168182d5315d97408e862e51419d8040c6d65fc953a2829b6566b34",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Printing.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Private.CoreLib.dll",
+    "size": 13175072,
+    "sha256": "f35eed5ad1c4caa037cf01acd7826d02c60154f6bfc45a062e53ce0b595fff02",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Private.CoreLib.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Private.DataContractSerialization.dll",
+    "size": 2083112,
+    "sha256": "191cd4598ff6eba99989c7403b6acc93b72ee2150e6325d8c7bebb4af8062089",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Private.DataContractSerialization.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Private.Uri.dll",
+    "size": 260384,
+    "sha256": "1dc9c5aef4bfee89505eed7135b47c3fe48b84a912618116f81c83ea2cbe7090",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Private.Uri.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Private.Xml.dll",
+    "size": 7997720,
+    "sha256": "28f871b052047a7283d85ef689d88ef846d062ee3f5bc114f3e7f22151ffeb59",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Private.Xml.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Private.Xml.Linq.dll",
+    "size": 403752,
+    "sha256": "0cb803513d901f593ff93326f708bce87502e96b5094e497ecc732e2b596e352",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Private.Xml.Linq.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.DispatchProxy.dll",
+    "size": 76080,
+    "sha256": "03e035ae8107a345f9c265333ea89093b17a3755658f5ecc9445dafadc2e65ba",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.DispatchProxy.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.dll",
+    "size": 16648,
+    "sha256": "3d71ef73839f92720100553c40c378cccbb12801186a4578911f85168915b869",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.Emit.dll",
+    "size": 129312,
+    "sha256": "e05f0a2e73500b1b43fcec2771a73a982c79c26822c502bce398cea5a8e3a3d9",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.Emit.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.Emit.ILGeneration.dll",
+    "size": 16136,
+    "sha256": "1f1e7c641004a235bbc9bfbf21da418e1ac6a5c9a8634cea65934d565a786bc7",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.Emit.ILGeneration.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.Emit.Lightweight.dll",
+    "size": 16168,
+    "sha256": "c57e1741666c2d214baa6793a34f19a590247127578ea480f0271ed246c7b061",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.Emit.Lightweight.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.Extensions.dll",
+    "size": 15624,
+    "sha256": "a02081f2f02b90cf70f80b137abbfa40658e9749d931aef22ee4ea6eafc25a8c",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.Metadata.dll",
+    "size": 1116424,
+    "sha256": "e4369543f53f4ebe15c7d4f95fad3aee98f042665dd042778f2d76faafda842e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.Metadata.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.Primitives.dll",
+    "size": 16160,
+    "sha256": "2b8d93bae889b09c0cfccbc35648d22b025eacf6e026d2c434cde6a08f18f9a3",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Reflection.TypeExtensions.dll",
+    "size": 43288,
+    "sha256": "ec6c2d7c6707ac0fd37a3cee20f5d1ae1590b9174288f0076f3f85b972bcb5c8",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Reflection.TypeExtensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Resources.Extensions.dll",
+    "size": 137504,
+    "sha256": "be3a670a4ea7ba4783aa10a995677b4e80d94dc165409614191d96d08219c5ac",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Resources.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Resources.Reader.dll",
+    "size": 15672,
+    "sha256": "df3940663144e1a83f5a34a324b88c86d70233d3aa2ee24619471b795f4c90bf",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Resources.Reader.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Resources.ResourceManager.dll",
+    "size": 16144,
+    "sha256": "54ec5fd1ba69069faaf73428a74eb5f182001c66f44ddd1b3b0c04ba170842a3",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Resources.ResourceManager.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Resources.Writer.dll",
+    "size": 51512,
+    "sha256": "3a21fe4a3e44864eafadcf046fba439079fd407fe4cf2a5075f2489baf916b98",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Resources.Writer.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.CompilerServices.Unsafe.dll",
+    "size": 15656,
+    "sha256": "f2198abb5097e6ed5a44cec4ddcd68689ae0b88c6b811b560c8214e2961aad91",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.CompilerServices.Unsafe.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.CompilerServices.VisualC.dll",
+    "size": 30984,
+    "sha256": "6476b3bf1ae7679e88cd1d333c82eda54d103fb12283d35ea33ee8abdc4226c2",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.CompilerServices.VisualC.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.dll",
+    "size": 43784,
+    "sha256": "0e47f5b0a5bdf6ed96f2af2410058e45edb1713730a6772b5efef50a84ac5138",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Extensions.dll",
+    "size": 18216,
+    "sha256": "bdbb351e25c5b936e922d4c6fcc7a26b87a5f058149cd97e0dba760a289c3994",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Handles.dll",
+    "size": 15656,
+    "sha256": "b2e76b41a48e554f3f13490ada0b19164c48a049e0dfa838dd7a45d4d55e8fd8",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Handles.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.InteropServices.dll",
+    "size": 96552,
+    "sha256": "4688dc526751725d333a1a783c2e52d962ccd8bd3727fed9b45bdc5ed507f79b",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.InteropServices.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.InteropServices.JavaScript.dll",
+    "size": 51496,
+    "sha256": "041278bac67b1fbead73af4943f4e3c3dbd7791f050aa96a0c6cdf2cf17b93bd",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.InteropServices.JavaScript.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.InteropServices.RuntimeInformation.dll",
+    "size": 15672,
+    "sha256": "18998a1a639d60f72dec2653569740236c37140d5552764f80ed52ad099cbda2",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.InteropServices.RuntimeInformation.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Intrinsics.dll",
+    "size": 17192,
+    "sha256": "5d5b3a33a443333fc4b42f7b54e603b6b9f71091e00d4979bf61da157f3e8571",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Intrinsics.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Loader.dll",
+    "size": 16136,
+    "sha256": "fe3b1a98f393208dc7d4992bafc7933ad1007b8bbbde31a35eff3440ffc8b6dc",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Loader.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Numerics.dll",
+    "size": 329992,
+    "sha256": "ee4d92a2658bbd0b50d196af1b4264e599a760df309f8c0c3ac4826e1899d758",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Numerics.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Serialization.dll",
+    "size": 17192,
+    "sha256": "89bebd6c2db21e94fc00463726c6152c03ed887c80b3c8cf4c034026a778f853",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Serialization.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Serialization.Formatters.dll",
+    "size": 309552,
+    "sha256": "dad0a711c04166441395c91fe758d1c02e03a3e35b34fc26ae8b8d5ef556cdd3",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Serialization.Formatters.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Serialization.Json.dll",
+    "size": 16168,
+    "sha256": "1fc44ec904b86e0ec71abf061c2123a7e3d19b5a1a4f43f1b2aace7d1eb67618",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Serialization.Json.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Serialization.Primitives.dll",
+    "size": 39224,
+    "sha256": "24b03c8198f6b5446f420f7e0c6cad0fd5d1cd44dc16a67d1b11c5c5d83ff9a7",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Serialization.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Runtime.Serialization.Xml.dll",
+    "size": 17192,
+    "sha256": "390c82ae5a3b755eb06d0832c61664905c8716fb19f7c219d5f7450443c1ef0c",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Runtime.Serialization.Xml.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.AccessControl.dll",
+    "size": 231720,
+    "sha256": "c42422c0b01d3689c96568ba332c9e5626a5439b7cd9d071570b73acd67511ba",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.AccessControl.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Claims.dll",
+    "size": 100632,
+    "sha256": "a7ed3b328fb6713d3195556af50f48339335db5f3d263b014b4d503543048428",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Claims.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Algorithms.dll",
+    "size": 17672,
+    "sha256": "c9443eea0b1679e7104a6a4ca36bf4cf2eee308c820fc1aeb44a7696952c81ba",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.Algorithms.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Cng.dll",
+    "size": 16680,
+    "sha256": "d747b7e8cc83f2b66cbb24fdba99eae843a69365929591c7ef4a4fad919132f5",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.Cng.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Csp.dll",
+    "size": 16168,
+    "sha256": "8bf3a9dad09c2b2e0e273b670137596a2fb8c56a45b149dc4db04dd49a708239",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.Csp.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.dll",
+    "size": 2050320,
+    "sha256": "44b7bc75c8e6eefb30723df0750ad5efdf12330bfc840d2e02c965a13db26ba1",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Encoding.dll",
+    "size": 16136,
+    "sha256": "d291ae1a1db28ae09617b0a26834aaead3f28792b0572bb36113da61718eb679",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.Encoding.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.OpenSsl.dll",
+    "size": 15632,
+    "sha256": "8198b8df6c4ff946cec1db571516ae7a8ba814aff13aa1df67d1bb653407d1bf",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.OpenSsl.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Pkcs.dll",
+    "size": 760088,
+    "sha256": "50b2e3c93399886edc13a593ca88f482e589d17b8d440368a634d094d89440de",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Security.Cryptography.Pkcs.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Primitives.dll",
+    "size": 16168,
+    "sha256": "5265c9fd51c9c549b4345c759beeaf03e3f0358c2b60d854bc4e211192a034b6",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.ProtectedData.dll",
+    "size": 55584,
+    "sha256": "cd9bb15f9725b06ae0007c1c28cf1db9ad8cc3fb8b503a43aba347d57645255d",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Security.Cryptography.ProtectedData.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.X509Certificates.dll",
+    "size": 17168,
+    "sha256": "0e6aac419b85412b4108e71db58f7e2ff1e0c2edee54b79d32a9e91f7be80526",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Cryptography.X509Certificates.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Cryptography.Xml.dll",
+    "size": 456992,
+    "sha256": "92394d7fb16530e4384ecb3e13a687f75a1b48c59903f992f65eeac6439c06da",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Security.Cryptography.Xml.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.dll",
+    "size": 18728,
+    "sha256": "ed01732b24d54e294e2aeb3511e5ac5b8bd2d2b8d16e94f388f5ed89c947885a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Permissions.dll",
+    "size": 186632,
+    "sha256": "0039fde7e1a8849c7585c35157c123adf393290bdebaf3b3286019981a9449f1",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Security.Permissions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Principal.dll",
+    "size": 15632,
+    "sha256": "d98bec9ce5888fcd16bf4c130f4a9249f38c7c83f6aa308d1f4b2b4550630738",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Principal.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.Principal.Windows.dll",
+    "size": 186640,
+    "sha256": "e60283f4b438a0b2b6db299c1f9f6088ab4fc78ce641fe8cb519ab8e9502c01f",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.Principal.Windows.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Security.SecureString.dll",
+    "size": 15648,
+    "sha256": "6b860acb5170b2dd78698f76faff1c34c936523f51ff3008b5735e677fcf7dd9",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Security.SecureString.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ServiceModel.Web.dll",
+    "size": 17192,
+    "sha256": "6a89b5a1eec5d2c43fad31c6422c1480108ebaf85d74f9954a0b021fb23bd916",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ServiceModel.Web.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ServiceProcess.dll",
+    "size": 16160,
+    "sha256": "241d333cc90669338204d3564d26683917f305f584b29248faa4a2d3732dba20",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ServiceProcess.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Text.Encoding.CodePages.dll",
+    "size": 862520,
+    "sha256": "fbd830324b618428b8cc04bc61813b1e8b943a621c74ab110f1ead011f326159",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Text.Encoding.CodePages.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Text.Encoding.dll",
+    "size": 16168,
+    "sha256": "61032285c78428cca92895886d6b9d6a4d6f03da5be24ab83a7c9cd5f37abb53",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Text.Encoding.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Text.Encoding.Extensions.dll",
+    "size": 16184,
+    "sha256": "f229730ddd10637f10100dad385363350bf1c08a256ef02ca41b5ab991926f71",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Text.Encoding.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Text.Encodings.Web.dll",
+    "size": 133392,
+    "sha256": "a489cc1e7ee3984b7cdc44f00563c266ac210d790e2825d56683570013438d38",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Text.Encodings.Web.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Text.Json.dll",
+    "size": 1501456,
+    "sha256": "51c87f2aaa25f529f5ba0a1030b29e74bb807e1a289e7abeed648f82e495568a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Text.Json.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Text.RegularExpressions.dll",
+    "size": 1022232,
+    "sha256": "ecb31277e38a83855e60f61fb3b87d2211e50bc0a5da0e8f2cbbf7fc06e1f945",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Text.RegularExpressions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.AccessControl.dll",
+    "size": 84256,
+    "sha256": "771b933ef7b79cc8c1e3e3db7698280d28da1e1325145a90f2862ac6a9d96986",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Threading.AccessControl.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Channels.dll",
+    "size": 133432,
+    "sha256": "f5a06c5cded70e03dc7d776b1e73e9b64e1e7ec4d11fc8a92a233417b9539d52",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Channels.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.dll",
+    "size": 84240,
+    "sha256": "ed7770c81c60e71d3c1565cadcf3732d7e5325ffe837d0f32a0f65c380c3b2b0",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Overlapped.dll",
+    "size": 16168,
+    "sha256": "be329467356bbd742ed3f0f95e0acbf6dc28fdc134f1f51931c8ba08d6d4cd46",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Overlapped.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Tasks.Dataflow.dll",
+    "size": 489736,
+    "sha256": "a98f27ed458192d49c0a66365a93d4ad26077593bd954a336d232e5ab5416700",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Tasks.Dataflow.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Tasks.dll",
+    "size": 17176,
+    "sha256": "83860d1cc3421cbdcb878afa84b19766a7aceed03f907c0b560117743c98e912",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Tasks.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Tasks.Extensions.dll",
+    "size": 16136,
+    "sha256": "1251fc111f5ba35d35279b44c6a4ebca533db9fe94647cf5c081726f1cc2c897",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Tasks.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Tasks.Parallel.dll",
+    "size": 133408,
+    "sha256": "be0065c767b3b7b9ddbb4e5824191c5dac2460856cfd611605dce6854b86741b",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Tasks.Parallel.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Thread.dll",
+    "size": 16168,
+    "sha256": "70a9b60dc61f242c3807689d8866ac42616c8dc7abc40ff5c0e50a661524ab86",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Thread.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.ThreadPool.dll",
+    "size": 16144,
+    "sha256": "1fe4064777f715c9ebe0b9a4054d2b839875e8f822a71323b2e7ad962c832b9a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.ThreadPool.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Threading.Timer.dll",
+    "size": 15648,
+    "sha256": "821fecd8d6458416efc798050e94275c01b4fbdd0c2f119eef452d98dd8691cd",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Threading.Timer.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Transactions.dll",
+    "size": 16696,
+    "sha256": "29d50a191534194c906a7ca0c5a6776d5c0070b588ba141544c1a9dfa609c11d",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Transactions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Transactions.Local.dll",
+    "size": 661800,
+    "sha256": "e2c4fd9a0a4871fdf0593c93b98d38e59d32f7007beb0e5303434ce1f18eb3ae",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Transactions.Local.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.ValueTuple.dll",
+    "size": 15656,
+    "sha256": "7069a83241deb5d89dfd03bd50f171adb9e7b11390c834f0c409aa29f812f973",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.ValueTuple.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Web.dll",
+    "size": 15664,
+    "sha256": "c1815b7a530c59ca3ebd6f79d02e99123493ae2173bbe169b3ded0be0ec48510",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Web.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Web.HttpUtility.dll",
+    "size": 59656,
+    "sha256": "ff291e0016a6216cae79dd991574dc5bef4fcd51d13044ef4d94bb9a79e13f0a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Web.HttpUtility.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Controls.Ribbon.dll",
+    "size": 1452328,
+    "sha256": "5f740d2a37251de6653ff5a457d1a99121b3bf4d7c33cbb61a327d248cc9bd5d",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Controls.Ribbon.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.dll",
+    "size": 16168,
+    "sha256": "07556b5574441c8cee21d90fe36ce2615b9052bfc4f261f00da9e8933a789bba",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Windows.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Extensions.dll",
+    "size": 117040,
+    "sha256": "dcbe0ffb4f949dee5fe38bd62abea3dc0cd72decd018eabf58af8ab9b316e2f3",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Extensions.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Forms.Design.dll",
+    "size": 5564720,
+    "sha256": "0b1c384c92168732e1ae83f74be048a42a819e47226d332d3b9d93c9680e1c9d",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Forms.Design.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Forms.Design.Editors.dll",
+    "size": 16680,
+    "sha256": "275ef3673989eb240e20e071227beb0833599f36decb7163182097d36f24d0f1",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Forms.Design.Editors.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Forms.dll",
+    "size": 13564176,
+    "sha256": "89e0be63be850f1b10924330a95ba8d4b1ce8fc3b437e11662530c36ac1dd40d",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Forms.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Forms.Primitives.dll",
+    "size": 3012904,
+    "sha256": "693c7b2fbf9155d35b2f43befc9756dd90d904f468a7e760aa1220ca21555740",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Forms.Primitives.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Input.Manipulations.dll",
+    "size": 137488,
+    "sha256": "ee98e981a3a7bb50b5232dce152ecf5252ee4ff17ad7b01b9e1e530421cbd123",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Input.Manipulations.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Windows.Presentation.dll",
+    "size": 30992,
+    "sha256": "4eec2038ac9cde2e6ab3045c1af65c4c27b1f9ca924cf7c8253435baff603cf8",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Windows.Presentation.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xaml.dll",
+    "size": 1423632,
+    "sha256": "80c96be82165c7b9f450c2fbde23fccd0c8e4dd12f6e6073a6e598c85de86dad",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/System.Xaml.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.dll",
+    "size": 23848,
+    "sha256": "02820d435a5710950d3601743ea72a6e351d84f949b00d8a26f55cf1c0000231",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.Linq.dll",
+    "size": 16144,
+    "sha256": "e71af155b5d76b31dc83b4250d5749aec524e359ebb122796f2b6c64e7a80f5a",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.Linq.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.ReaderWriter.dll",
+    "size": 22280,
+    "sha256": "7c13627ffb6cded67e4bab4f0a3ced3c3b342d43d7223caf5f6b47c703e2943e",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.ReaderWriter.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.Serialization.dll",
+    "size": 16648,
+    "sha256": "b8ecc06172b854b8809095ab4491e0b0ad82ee4f7507555913bc4d49491a09ae",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.Serialization.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.XDocument.dll",
+    "size": 16168,
+    "sha256": "2bd3d1756b825498400b1120fb30e4483876855a083821311fd7f906efafc684",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.XDocument.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.XmlDocument.dll",
+    "size": 16168,
+    "sha256": "3322a53e7983b59d3eb7de0418ec62860344cf6379b9cf410005f4d394793356",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.XmlDocument.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.XmlSerializer.dll",
+    "size": 18232,
+    "sha256": "d94bfc203e8d3e14e8120a197886f6e7c6005bad3a0ce352f8fb4b319cac5484",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.XmlSerializer.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.XPath.dll",
+    "size": 16168,
+    "sha256": "100d6d0c459a3109d3f33d4ca41575fb7d5ddaf1694fbb1b08af3b1b36b2c189",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.XPath.dll"
+  },
+  {
+    "path": "runtime/skua-runner/System.Xml.XPath.XDocument.dll",
+    "size": 31016,
+    "sha256": "f52f9a03d1f132d1879f6bab7e1e57abf5635d2925e4420c3b9fc7cd03e575d6",
+    "dotnet": "shared/Microsoft.NETCore.App/8.0.19/System.Xml.XPath.XDocument.dll"
+  },
+  {
+    "path": "runtime/skua-runner/UIAutomationClient.dll",
+    "size": 416032,
+    "sha256": "ca0061680140cd1e0f09f83c989adda55ce51afe94e2eb8fb2e9e14e8ac92e86",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/UIAutomationClient.dll"
+  },
+  {
+    "path": "runtime/skua-runner/UIAutomationClientSideProviders.dll",
+    "size": 870704,
+    "sha256": "e88bff8b8c1f1804071fd5c8a28903e4eecbf7cb6490e7b9aa78474e412dffce",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/UIAutomationClientSideProviders.dll"
+  },
+  {
+    "path": "runtime/skua-runner/UIAutomationProvider.dll",
+    "size": 59680,
+    "sha256": "7d3b4744b08caea20fffa51e88c66d612d2ee0f609f56643cd607c6bbaa03ff3",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/UIAutomationProvider.dll"
+  },
+  {
+    "path": "runtime/skua-runner/UIAutomationTypes.dll",
+    "size": 313616,
+    "sha256": "5274cc401d3df7431ec1f528a7756dbefe1d9c10bf5492f41794fa4eb5de4e04",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/UIAutomationTypes.dll"
+  },
+  {
+    "path": "runtime/skua-runner/vcruntime140_cor3.dll",
+    "size": 120400,
+    "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/vcruntime140_cor3.dll"
+  },
+  {
+    "path": "runtime/skua-runner/WindowsBase.dll",
+    "size": 2255120,
+    "sha256": "ca2a82edeead4dd6ee49eecdcc987f819a0e0beb2d1c3cecbf4973232f036d00",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/WindowsBase.dll"
+  },
+  {
+    "path": "runtime/skua-runner/WindowsFormsIntegration.dll",
+    "size": 211216,
+    "sha256": "6e4c637898e861ba713907fed188b1f01255e57c9ff6d700e16f0e9e3fdb3a19",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/WindowsFormsIntegration.dll"
+  },
+  {
+    "path": "runtime/skua-runner/wpfgfx_cor3.dll",
+    "size": 1959208,
+    "sha256": "e68f917c41dd587ddc31789b48017f91fc8b1c8ca37ed792e7443cc3d6731976",
+    "dotnet": "shared/Microsoft.WindowsDesktop.App/8.0.19/wpfgfx_cor3.dll"
+  },
+  {
+    "path": "Skua/Bundled/scripts.json",
+    "size": 1107369,
+    "sha256": "7025d04eeac9b0d66776c4b294275a28fb946078d2449f23f758046e72110940"
+  }
+]

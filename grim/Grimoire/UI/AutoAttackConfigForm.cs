@@ -237,7 +237,21 @@ namespace Grimoire.UI
 
         private int ScalePx(int px, float dpi) => Math.Max(1, (int)Math.Round(px * dpi));
 
+        private bool _arrangingControls;
         private void ApplyResponsiveLayout(bool setInitialSize)
+        {
+            if (_arrangingControls || IsDisposed || Disposing || WindowState == FormWindowState.Minimized) return;
+            _arrangingControls = true;
+            SuspendLayout();
+            try { ArrangeControls(setInitialSize); }
+            finally
+            {
+                try { ResumeLayout(true); }
+                finally { _arrangingControls = false; }
+            }
+        }
+
+        private void ArrangeControls(bool setInitialSize)
         {
             float dpi = CodexThemeEngine.GetDpiScale(this);
             int pad = ScalePx(12, dpi);

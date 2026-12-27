@@ -1,0 +1,29 @@
+{
+    var gcConfig = __BOT__.Config ?? throw new System.InvalidOperationException("Script options unavailable.");
+    var gcFields = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(gcConfig.Options,
+        o => o.Name != "SkipOption" && !o.Transient));
+    if (gcFields.Length > 0)
+    {
+        var gcSchema = System.Linq.Enumerable.Select(gcFields, o => new {
+            key = o.Name, label = o.DisplayName, hint = o.Description,
+            kind = o.Type.Name, choices = o.Type.IsEnum ? System.Enum.GetNames(o.Type) : null,
+            value = System.Convert.ToString(o.DefaultValue, System.Globalization.CultureInfo.InvariantCulture)
+        });
+        System.Console.WriteLine("[GrimOptions]" + System.Text.Json.JsonSerializer.Serialize(gcSchema));
+        var gcLine = System.Console.ReadLine();
+        if (string.IsNullOrEmpty(gcLine)) return;
+        var gcValues = System.Text.Json.JsonSerializer.Deserialize<string[]>(gcLine);
+        if (gcValues == null || gcValues.Length != gcFields.Length)
+            throw new System.InvalidOperationException("Invalid option count.");
+        for (int gcIndex = 0; gcIndex < gcFields.Length; gcIndex++)
+        {
+            var gcField = gcFields[gcIndex];
+            var gcText = gcValues[gcIndex];
+            object gcValue = gcField.Type.IsEnum ? System.Enum.Parse(gcField.Type, gcText)
+                : System.Convert.ChangeType(gcText, gcField.Type, System.Globalization.CultureInfo.InvariantCulture);
+            gcConfig.Set(gcField.Name, gcValue);
+        }
+    }
+    if (System.Linq.Enumerable.Any(gcConfig.Options, o => o.Name == "SkipOption"))
+        gcConfig.Set("SkipOption", true);
+}

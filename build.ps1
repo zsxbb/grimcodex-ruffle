@@ -214,6 +214,9 @@ if (Test-Path $emojiSrc) {
 }
 
 # 4. Optional: package GitHub Release artifacts (1-folder zip + standalone exe + engine zip)
+$skuaTool = Join-Path $repoRoot 'scripts\skua-runtime.ps1'
+& $skuaTool -Destination $distDir
+
 if ($PackageRelease) {
     $outDir = Join-Path $repoRoot 'release-artifacts'
     $stageRoot = Join-Path $outDir '_stage'
@@ -226,7 +229,7 @@ if ($PackageRelease) {
         $src = Join-Path $distDir $f
         if (Test-Path $src) { Copy-Item -Force $src (Join-Path $stageAppDir $f) }
     }
-    foreach ($dirName in @('Loader', 'Resources', 'runtime')) {
+    foreach ($dirName in @('Loader', 'Resources')) {
         $srcDir = Join-Path $distDir $dirName
         if (Test-Path $srcDir) { Copy-Item -Path $srcDir -Destination (Join-Path $stageAppDir $dirName) -Recurse -Force }
     }
@@ -239,14 +242,19 @@ if ($PackageRelease) {
         Copy-Item -Path $emojiDest -Destination (Join-Path $stageAppDir 'data\emoji') -Recurse -Force
     }
 
+    # Never include the user's runtime folder, caches or old runner backups wholesale.
+    New-Item -ItemType Directory -Force "$stageAppDir\runtime" | Out-Null
+    Copy-Item -LiteralPath "$distRuntime\grimcodex_engine.dll" -Destination "$stageAppDir\runtime"
+    & $skuaTool -Destination $stageAppDir -Source $distDir -Archive "$outDir\Updater-Only-Skua.zip"
+
     $fullZip = Join-Path $outDir "GrimCodex-Ruffle-v$cleanVer-win64.zip"
     Compress-Archive -Path $stageAppDir -DestinationPath $fullZip -CompressionLevel Optimal -Force
 
-    $standaloneExe = Join-Path $outDir 'GrimCodex.Ruffle.exe'
+    $standaloneExe = Join-Path $outDir 'Updater-Only-App.exe'
     Copy-Item -Force (Join-Path $distDir 'GrimCodex Ruffle.exe') $standaloneExe
 
     $engineDll = Join-Path $distRuntime 'grimcodex_engine.dll'
-    $engineZip = Join-Path $outDir 'grimcodex-engine.zip'
+    $engineZip = Join-Path $outDir 'Updater-Only-Engine.zip'
     Compress-Archive -Path $engineDll -DestinationPath $engineZip -CompressionLevel Optimal -Force
 
     $engineHash = (Get-FileHash -Algorithm SHA256 -Path $engineDll).Hash

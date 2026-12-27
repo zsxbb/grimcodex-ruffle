@@ -788,6 +788,8 @@ namespace Grimoire.UI
 
         private static bool ShouldHookControl(Control ctrl)
         {
+            // The Skua actions paint their own enabled, disabled and hover states.
+            if (ctrl is SkuaForm.ActionButton) return false;
             return ctrl is ButtonBase ||
                    ctrl is GroupBox ||
                    ctrl is ComboBox ||

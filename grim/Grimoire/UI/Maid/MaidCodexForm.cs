@@ -44,10 +44,25 @@ namespace Grimoire.UI.Maid
             }
         }
 
-        private MaidCodexForm()
+        // Only the menu initiates background I/O. All controls stay on the UI thread.
+        internal static async Task<MaidCodexForm> OpenAsync()
+        {
+            if (_instance != null && !_instance.IsDisposed) return _instance;
+            var saved = await Task.Run(() => MaidCodexStore.Load());
+            if (_instance == null || _instance.IsDisposed) _instance = new MaidCodexForm(saved);
+            return _instance;
+        }
+
+        private MaidCodexForm() : this(MaidCodexStore.Load()) { }
+
+        private MaidCodexForm(List<MaidCodexAccountConfig> saved)
         {
             InitializeLayout();
-            LoadSavedAccounts();
+            LoadSavedAccounts(saved);
+            _tabAccounts.SelectedIndexChanged += (s,e) =>
+            {
+                if (_loaded && !_suppressSave && !Disposing && !IsDisposed) EnsureSelectedPane();
+            };
         }
 
         private void InitializeLayout()
@@ -79,6 +94,7 @@ namespace Grimoire.UI.Maid
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _topBar.SuspendLayout();
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _topBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -113,6 +129,7 @@ namespace Grimoire.UI.Maid
 
             this.Controls.Add(_tabAccounts);
             this.Controls.Add(_topBar);
+            _topBar.ResumeLayout(true);
 
             this.ResumeLayout(false);
             this.PerformLayout();
@@ -137,30 +154,22 @@ namespace Grimoire.UI.Maid
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            foreach (var pane in _panes)
-            {
-                pane.ApplyPostThemeTweaks();
-            }
+            // Let WinForms finish sizing the shell first. All tabs, including the
+            // initial account, then follow the same one-time DPI and theme path.
             _loaded = true;
-            if (this.Visible)
-            {
-                if (_tabAccounts != null && !_tabAccounts.IsDisposed)
-                    _tabAccounts.SyncTabPages();
-                RefreshDetectedServersAsync();
-            }
+            EnsureSelectedPane();
+            if (Visible) RefreshDetectedServersAsync();
         }
 
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (_loaded && this.Visible)
-            {
-                if (_tabAccounts != null && !_tabAccounts.IsDisposed)
-                    _tabAccounts.SyncTabPages();
-                RefreshDetectedServersAsync();
-            }
+            if (!_loaded) return;
+            if (Visible) RefreshDetectedServersAsync();
+            else System.Threading.Interlocked.Increment(ref _serverDetectSeq);
         }
 
+        private bool _detectionScheduled;
         private void RefreshDetectedServersAsync()
         {
             if (IsDisposed || _panes.Count == 0)
@@ -178,6 +187,17 @@ namespace Grimoire.UI.Maid
             if (!anyEligible)
                 return;
 
+            if (_detectionScheduled) return;
+            _detectionScheduled = true;
+            BeginInvoke(new Action(() =>
+            {
+                _detectionScheduled = false;
+                if (!IsDisposed && Visible) DetectServer();
+            }));
+        }
+
+        private void DetectServer()
+        {
             int seq = System.Threading.Interlocked.Increment(ref _serverDetectSeq);
             Task.Run(() =>
             {
@@ -188,11 +208,11 @@ namespace Grimoire.UI.Maid
                 try
                 {
                     if (Player.IsLoggedIn)
-                        detected = ResolveMainServerName(assumeLoggedIn: true);
+                        detected = (Flash.GetGameObject("objServerInfo.sName") ?? "").Trim('"').Trim();
                 }
                 catch { }
 
-                if (string.IsNullOrWhiteSpace(detected) || IsDisposed || !IsHandleCreated)
+                if (detected == null || IsDisposed || !IsHandleCreated)
                     return;
                 if (System.Threading.Volatile.Read(ref _serverDetectSeq) != seq)
                     return;
@@ -203,10 +223,10 @@ namespace Grimoire.UI.Maid
                     {
                         if (IsDisposed || System.Threading.Volatile.Read(ref _serverDetectSeq) != seq)
                             return;
+                        if (string.IsNullOrWhiteSpace(detected) || detected == "null")
+                            detected = ResolveMainServerName(assumeLoggedIn: true, readGame: false);
                         foreach (var pane in _panes)
-                        {
                             pane.ApplyDetectedServer(detected);
-                        }
                     }));
                 }
                 catch { }
@@ -225,22 +245,49 @@ namespace Grimoire.UI.Maid
             }
         }
 
-        private void LoadSavedAccounts()
+        private void LoadSavedAccounts(List<MaidCodexAccountConfig> saved)
         {
             _suppressSave = true;
+            _tabAccounts.SuspendLayout();
             try
             {
-                var saved = MaidCodexStore.Load();
-                foreach (var cfg in saved)
-                {
-                    AddAccountTabInternal(cfg, select: false);
-                }
-                if (_tabAccounts.TabPages.Count > 0)
-                    _tabAccounts.SelectedIndex = 0;
+                foreach (var cfg in saved) AddAccountTabInternal(cfg, false);
+                if (_panes.Count > 0) _tabAccounts.SelectedIndex = 0;
             }
             finally
             {
+                _tabAccounts.ResumeLayout(true);
                 _suppressSave = false;
+            }
+        }
+
+        private void EnsureSelectedPane()
+        {
+            int i = _tabAccounts.SelectedIndex;
+            if (i >= 0 && i < _panes.Count && _panes[i].HostPage == _tabAccounts.SelectedTab)
+                EnsurePane(_panes[i]);
+        }
+
+        private void EnsurePane(MaidCodexAccountPane pane)
+        {
+            if (pane.Initialized || pane.IsDisposed || pane.HostPage.IsDisposed) return;
+            bool previous = _suppressSave;
+            _suppressSave = true;
+            var page = pane.HostPage;
+            page.SuspendLayout();
+            try
+            {
+                pane.InitializeControls();
+                float scale = CodexThemeEngine.GetDpiScale(this);
+                if (scale > 1.02f) pane.Scale(new SizeF(scale, scale));
+                // The existing themed page applies its theme via ControlAdded.
+                page.Controls.Add(pane);
+                pane.ApplyPostThemeTweaks();
+            }
+            finally
+            {
+                _suppressSave = previous;
+                page.ResumeLayout(true);
             }
         }
 
@@ -272,21 +319,14 @@ namespace Grimoire.UI.Maid
             };
 
             var pane = new MaidCodexAccountPane(config, page, idx, SaveAccounts, ResolveMainServerName);
-            page.Controls.Add(pane);
-
             _panes.Add(pane);
+            if (_loaded) UISkinManager.ApplyThemeToControl(page);
             _tabAccounts.TabPages.Add(page);
-
-            if (this.IsHandleCreated)
-            {
-                UISkinManager.ApplyThemeToControl(page);
-                pane.ApplyPostThemeTweaks();
-            }
-
             if (select)
+            {
                 _tabAccounts.SelectedTab = page;
-
-            _tabAccounts.SyncTabPages();
+                EnsureSelectedPane();
+            }
         }
 
         private void RemoveSelectedAccountTab()
@@ -312,8 +352,13 @@ namespace Grimoire.UI.Maid
             }
 
             TabPage page = pane.HostPage;
-            _panes.RemoveAt(idx);
-            _tabAccounts.TabPages.Remove(page);
+            _suppressSave = true;
+            try
+            {
+                _panes.RemoveAt(idx);
+                _tabAccounts.TabPages.Remove(page);
+            }
+            finally { _suppressSave = false; }
             pane.Dispose();
             page.Dispose();
 
@@ -326,6 +371,7 @@ namespace Grimoire.UI.Maid
                 for (int i = 0; i < _panes.Count; i++)
                     _panes[i].UpdateTabIndex(i + 1);
                 _tabAccounts.SelectedIndex = Math.Min(idx, _tabAccounts.TabPages.Count - 1);
+                EnsureSelectedPane();
             }
 
             SaveAccounts();
@@ -339,6 +385,9 @@ namespace Grimoire.UI.Maid
                 if (!string.IsNullOrWhiteSpace(pane.Config.Username) &&
                     !string.IsNullOrWhiteSpace(pane.Config.Password))
                 {
+                    if (IsDisposed || Disposing) return;
+                    if (pane.IsDisposed || pane.HostPage.IsDisposed) continue;
+                    EnsurePane(pane);
                     bool wasRunning = pane.IsRunning;
                     pane.TriggerEnableBoth();
                     if (!wasRunning && pane.IsRunning)
@@ -389,13 +438,13 @@ namespace Grimoire.UI.Maid
             return ResolveMainServerName(assumeLoggedIn: false);
         }
 
-        private static string ResolveMainServerName(bool assumeLoggedIn)
+        private static string ResolveMainServerName(bool assumeLoggedIn, bool readGame = true)
         {
             try
             {
                 if (assumeLoggedIn || Player.IsLoggedIn)
                 {
-                    string raw = Flash.GetGameObject("objServerInfo.sName");
+                    string raw = readGame ? Flash.GetGameObject("objServerInfo.sName") : null;
                     if (!string.IsNullOrEmpty(raw) && raw != "null")
                     {
                         string cleaned = raw.Trim('"').Trim();
@@ -488,6 +537,7 @@ namespace Grimoire.UI.Maid
             private bool _suppressEnableEvent;
             private bool _suppressServerEvent;
             private bool _userPickedServer;
+            private string _detectedServer;
             private bool _isDetectingClasses;
 
             public bool IsRunning => _isRunning;
@@ -507,19 +557,29 @@ namespace Grimoire.UI.Maid
                 _tabIndex = tabIndex;
                 _onConfigChanged = onConfigChanged;
                 _resolveMainServer = resolveMainServer;
+                _userPickedServer = !MaidCodexAccountConfig.IsWithMasterServer(config.ServerName);
 
                 this.Dock = DockStyle.Fill;
                 this.Padding = Padding.Empty;
+            }
 
-                BuildControls();
-                BindConfigValues();
-                RefreshTabTitle();
+            internal bool Initialized { get; private set; }
+
+            internal void InitializeControls()
+            {
+                if (Initialized) return;
+                SuspendLayout();
+                try
+                {
+                    BuildControls();
+                    BindConfigValues();
+                    Initialized = true;
+                }
+                finally { ResumeLayout(true); }
             }
 
             private void BuildControls()
             {
-                this.SuspendLayout();
-
                 _rootLayout = new TableLayoutPanel
                 {
                     Dock = DockStyle.Fill,
@@ -528,6 +588,7 @@ namespace Grimoire.UI.Maid
                     Padding = new Padding(10, 8, 10, 8),
                     Margin = Padding.Empty
                 };
+                _rootLayout.SuspendLayout();
                 _rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // Form fields
                 _rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // Pill toggle & actions
@@ -545,6 +606,7 @@ namespace Grimoire.UI.Maid
                     Margin = Padding.Empty,
                     Padding = Padding.Empty
                 };
+                _formColumns.SuspendLayout();
                 _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _formColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200F));
                 _formColumns.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -559,6 +621,7 @@ namespace Grimoire.UI.Maid
                     Margin = Padding.Empty,
                     Padding = Padding.Empty
                 };
+                _fieldsGrid.SuspendLayout();
                 _fieldsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _fieldsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _fieldsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -736,8 +799,9 @@ namespace Grimoire.UI.Maid
                 _cmbServer.SelectedIndexChanged += (s, e) =>
                 {
                     if (_suppressServerEvent) return;
-                    _userPickedServer = true;
-                    Config.ServerName = _cmbServer.SelectedItem?.ToString() ?? (_resolveMainServer?.Invoke() ?? "Yorumi");
+                    _detectedServer = null;
+                    Config.ServerName = _cmbServer.SelectedItem?.ToString() ?? "";
+                    _userPickedServer = !MaidCodexAccountConfig.IsWithMasterServer(Config.ServerName);
                     _onConfigChanged?.Invoke();
                 };
                 _btnUseMainServer = CreateCompactButton("Me", 52);
@@ -756,8 +820,7 @@ namespace Grimoire.UI.Maid
                         if (!string.IsNullOrWhiteSpace(detected))
                         {
                             _userPickedServer = false;
-                            SelectServerInDropdown(detected);
-                            Config.ServerName = detected;
+                            ApplyDetectedServer(detected);
                             _onConfigChanged?.Invoke();
                         }
                         else
@@ -792,6 +855,7 @@ namespace Grimoire.UI.Maid
                     Margin = Padding.Empty,
                     Padding = new Padding(0, 2, 0, 2)
                 };
+                optionsStack.SuspendLayout();
                 optionsStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 for (int r = 0; r < 7; r++)
                     optionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -852,6 +916,7 @@ namespace Grimoire.UI.Maid
                     Margin = new Padding(0, 2, 0, 3),
                     Padding = Padding.Empty
                 };
+                healSkillsRow.SuspendLayout();
                 healSkillsRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 healSkillsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 healSkillsRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -901,6 +966,7 @@ namespace Grimoire.UI.Maid
                     Margin = new Padding(22, 0, 0, 6),
                     Padding = Padding.Empty
                 };
+                _healPctRow.SuspendLayout();
                 _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
                 _healPctRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -997,6 +1063,7 @@ namespace Grimoire.UI.Maid
                     Margin = new Padding(0, 10, 0, 6),
                     Padding = Padding.Empty
                 };
+                _actionBar.SuspendLayout();
                 _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _actionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -1052,6 +1119,7 @@ namespace Grimoire.UI.Maid
                     Margin = new Padding(0, 2, 0, 4),
                     Padding = Padding.Empty
                 };
+                _statusBar.SuspendLayout();
                 _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 _statusBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -1060,8 +1128,10 @@ namespace Grimoire.UI.Maid
                 {
                     Text = "Offline",
                     ForeColor = Color.Silver,
-                    AutoSize = true,
-                    Anchor = AnchorStyles.Left,
+                    AutoSize = false,
+                    AutoEllipsis = true,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Dock = DockStyle.Fill,
                     Margin = new Padding(2, 0, 6, 0)
                 };
 
@@ -1108,8 +1178,14 @@ namespace Grimoire.UI.Maid
                 _rootLayout.Controls.Add(_txtLog, 0, 3);
 
                 this.Controls.Add(_rootLayout);
-                this.ResumeLayout(false);
-                this.PerformLayout();
+                _statusBar.ResumeLayout(true);
+                _actionBar.ResumeLayout(true);
+                _healPctRow.ResumeLayout(true);
+                healSkillsRow.ResumeLayout(true);
+                optionsStack.ResumeLayout(true);
+                _fieldsGrid.ResumeLayout(true);
+                _formColumns.ResumeLayout(true);
+                _rootLayout.ResumeLayout(true);
             }
 
             public void ApplyPostThemeTweaks()
@@ -1117,6 +1193,9 @@ namespace Grimoire.UI.Maid
                 try
                 {
                     float dpi = CodexThemeEngine.GetDpiScale(this);
+                    // A long map or server name must not push down the activity log.
+                    _statusBar.RowStyles[0] = new RowStyle(SizeType.Absolute,
+                        Math.Max(_lblStatus.Font.Height, _lblClearLogs.Font.Height) + (int)Math.Ceiling(3 * dpi));
                     if (_formColumns != null && _formColumns.ColumnStyles.Count > 1 && _chkAttackPriority != null)
                     {
                         int textW = TextRenderer.MeasureText("Attack Priority", _chkAttackPriority.Font).Width;
@@ -1144,14 +1223,14 @@ namespace Grimoire.UI.Maid
                     {
                         _txtLog.BackColor = Color.FromArgb(22, 22, 28);
                         _txtLog.ForeColor = Color.FromArgb(198, 204, 214);
-                        _txtLog.Font = new Font("Consolas", 8.25f);
+                        _txtLog.Font = CodexThemeEngine.GetCachedFontByFamily("Consolas", 8.25f, FontStyle.Regular);
                     }
 
                     if (_lblClearLogs != null && !_lblClearLogs.IsDisposed)
                     {
                         _lblClearLogs.BackColor = Color.Transparent;
                         _lblClearLogs.ForeColor = Color.FromArgb(148, 156, 170);
-                        _lblClearLogs.Font = new Font("Segoe UI", 7.75f, FontStyle.Regular);
+                        _lblClearLogs.Font = CodexThemeEngine.GetCachedFontByFamily("Segoe UI", 7.75f, FontStyle.Regular);
                     }
                 }
                 catch { }
@@ -1234,11 +1313,9 @@ namespace Grimoire.UI.Maid
                 _txtJoinMap.Text = "";
                 Config.StartHidden = true;
 
-                string srv = MaidCodexAccountConfig.IsWithMasterServer(Config.ServerName)
-                    ? (_resolveMainServer?.Invoke() ?? "Yorumi")
-                    : Config.ServerName.Trim();
-
-                SelectServerInDropdown(srv);
+                // Keep automatic selection unresolved until the shared lookup returns.
+                SelectServerInDropdown(MaidCodexAccountConfig.IsWithMasterServer(Config.ServerName)
+                    ? (_detectedServer ?? MaidCodexAccountConfig.AutoServerOption) : Config.ServerName.Trim());
             }
 
             private void PushHealAndPriorityLive()
@@ -1355,8 +1432,10 @@ namespace Grimoire.UI.Maid
                 if (_isRunning || _userPickedServer || string.IsNullOrWhiteSpace(detected))
                     return;
 
-                SelectServerInDropdown(detected);
-                Config.ServerName = detected;
+                // Auto-detected names belong to this session. Keep With Master on disk.
+                _detectedServer = detected;
+                Config.ServerName = "";
+                if (Initialized) SelectServerInDropdown(detected);
             }
 
             public void RefreshDetectedServer(bool force = false)
@@ -1369,8 +1448,7 @@ namespace Grimoire.UI.Maid
                     string detected = _resolveMainServer?.Invoke();
                     if (!string.IsNullOrWhiteSpace(detected))
                     {
-                        SelectServerInDropdown(detected);
-                        Config.ServerName = detected;
+                        ApplyDetectedServer(detected);
                     }
                 }
                 catch { }
@@ -1433,7 +1511,7 @@ namespace Grimoire.UI.Maid
                 string selected = Config.ServerName;
                 if (MaidCodexAccountConfig.IsWithMasterServer(selected))
                 {
-                    return _resolveMainServer?.Invoke() ?? "Yorumi";
+                    return _detectedServer ?? _resolveMainServer?.Invoke() ?? "Yorumi";
                 }
                 return selected.Trim();
             }

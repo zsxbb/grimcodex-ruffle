@@ -68,6 +68,11 @@ jobs:
       - name: Setup NuGet
         uses: nuget/setup-nuget@v2
 
+      - name: Install pinned x64 runtime packs for Skua
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.413'
+
       - name: Restore NuGet Packages
         run: nuget restore "grim\Project Grimlite.sln"
 
@@ -87,8 +92,9 @@ jobs:
           $ver = "${{ steps.meta.outputs.version }}"
           $required = @(
             "release-artifacts\GrimCodex-Ruffle-v$ver-win64.zip",
-            "release-artifacts\GrimCodex.Ruffle.exe",
-            "release-artifacts\grimcodex-engine.zip",
+            "release-artifacts\Updater-Only-App.exe",
+            "release-artifacts\Updater-Only-Engine.zip",
+            "release-artifacts\Updater-Only-Skua.zip",
             "release-artifacts\engine-sha256.txt"
           )
           foreach ($f in $required) {
@@ -97,6 +103,14 @@ jobs:
             Write-Host ("OK: {0} ({1:F2} MB)" -f $item.Name, ($item.Length / 1MB))
           }
 
+          & .\scripts\skua-runtime.ps1 -VerifyZip $required[0] -FullPackage
+          & .\scripts\skua-runtime.ps1 -VerifyZip "release-artifacts\Updater-Only-Skua.zip"
+          $runner = "$PWD\dist\runtime\skua-runner\CodexSkuaRunner.exe"
+          $probe = "$env:RUNNER_TEMP\Probe.cs"
+          Set-Content $probe 'using Skua.Core.Interfaces; public class Probe { public void ScriptMain(IScriptInterface bot) {} }'
+          & $runner --compile-only --entry $probe --scripts-root $env:RUNNER_TEMP --cache-dir "$env:RUNNER_TEMP\skua-cache"
+          if ($LASTEXITCODE) { throw "Skua compile smoke test failed" }
+
       - name: Generate Release Notes
         if: github.ref_type == 'tag'
         shell: pwsh
@@ -104,11 +118,14 @@ jobs:
           $ver = "${{ steps.meta.outputs.version }}"
           $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
           $manifest = Get-Content "grim\CodexBank\manifest.json" -Raw | ConvertFrom-Json
-          $changelog = if (-not [string]::IsNullOrWhiteSpace($manifest.changelog)) { $manifest.changelog.Trim() } else { "GrimCodex Ruffle v$ver" }
+          $changelog = if (Test-Path "release-notes/v$ver.md") { (Get-Content "release-notes/v$ver.md" -Raw -Encoding UTF8).Trim() } elseif (-not [string]::IsNullOrWhiteSpace($manifest.changelog)) { $manifest.changelog.Trim() } else { "GrimCodex Ruffle v$ver" }
           $notes = @"
           ### Installation & Update
-          - **New users:** Download **`GrimCodex-Ruffle-v$ver-win64.zip`** (full package with runtime and loader) and extract it to a folder before running `GrimCodex Ruffle.exe`.
-          - **Existing users:** Update automatically via the startup prompt or **About -> Update App**.
+          **[Download GrimCodex for Windows 64-bit (full ZIP)](https://github.com/zsxbb/grimcodex-ruffle/releases/download/v$ver/GrimCodex-Ruffle-v$ver-win64.zip)**
+
+          Extract the entire ZIP and open GrimCodex Ruffle.exe. Skua is included.
+          Already installed? Use About > Update App. Skua installs automatically after restart.
+          Files starting with Updater-Only are for the automatic updater. No separate download is needed.
 
           ### What's New
           $changelog
@@ -126,8 +143,9 @@ jobs:
           prerelease: false
           files: |
             release-artifacts/GrimCodex-Ruffle-v${{ steps.meta.outputs.version }}-win64.zip
-            release-artifacts/GrimCodex.Ruffle.exe
-            release-artifacts/grimcodex-engine.zip
+            release-artifacts/Updater-Only-App.exe
+            release-artifacts/Updater-Only-Engine.zip
+            release-artifacts/Updater-Only-Skua.zip
 
       - name: Sync manifest.json & VERSION to main
         if: github.ref_type == 'tag'
@@ -136,7 +154,7 @@ jobs:
           $ver = "${{ steps.meta.outputs.version }}"
           $engineHash = (Get-Content "release-artifacts\engine-sha256.txt" -Raw).Trim()
           $tagManifest = Get-Content "grim\CodexBank\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-          $tagChangelog = if (-not [string]::IsNullOrWhiteSpace($tagManifest.changelog)) { $tagManifest.changelog.Trim() } else { "GrimCodex Ruffle v$ver" }
+          $tagChangelog = if (Test-Path "release-notes/v$ver.md") { (Get-Content "release-notes/v$ver.md" -Raw -Encoding UTF8).Trim() } elseif (-not [string]::IsNullOrWhiteSpace($tagManifest.changelog)) { $tagManifest.changelog.Trim() } else { "GrimCodex Ruffle v$ver" }
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -152,11 +170,12 @@ jobs:
           $manifestPath = Join-Path $PWD "grim\CodexBank\manifest.json"
           $manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
           $manifest.app_version = $ver
+          $manifest.app_download_url = "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v$ver/Updater-Only-App.exe"
           # Keep legacy exe engine fields empty so <= v1.1.1 updaters cleanly upgrade to the v1.1.2+ x64 exe,
           # which then auto-downloads grimcodex_engine.dll and cleans up grimcodex-engine.exe.
           $manifest.engine_download_url = ""
           $manifest.engine_sha256 = ""
-          $manifest | Add-Member -NotePropertyName engine_dll_download_url -NotePropertyValue "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip" -Force
+          $manifest | Add-Member -NotePropertyName engine_dll_download_url -NotePropertyValue "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v$ver/Updater-Only-Engine.zip" -Force
           $manifest | Add-Member -NotePropertyName engine_dll_sha256 -NotePropertyValue $engineHash -Force
           $manifest.changelog = $tagChangelog
           $json = $manifest | ConvertTo-Json -Depth 10

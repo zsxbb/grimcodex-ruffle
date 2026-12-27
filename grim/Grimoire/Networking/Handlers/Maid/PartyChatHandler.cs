@@ -35,12 +35,16 @@ namespace Grimoire.Networking.Handlers.Maid
 					switch (command[0])
 					{
 						case ".tp":
+						    UI.Maid.MaidRemake.Instance.PauseBattle();
+						    await Player.StopBattleForTravel();
 							string map = command[1];
 							if (map.Contains("tercessuinotlim"))
 								Player.MoveToCell("m22", "Left");
 							Player.JoinMap(map, "Enter", "Spawn");
 							break;
 						case ".join":
+						    UI.Maid.MaidRemake.Instance.PauseBattle();
+						    await Player.StopBattleForTravel();
 							string join = msg.Remove(0, 5);
 							Player.JoinMap(join.Trim());
 							break;

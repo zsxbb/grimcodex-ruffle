@@ -34,7 +34,14 @@ namespace Grimoire.UI
         protected override void OnControlAdded(ControlEventArgs e)
         {
             base.OnControlAdded(e);
-            SyncTabPages();
+            // WinForms owns initial selection until the tab control is shown.
+            if (IsHandleCreated && Visible) SyncTabPages();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible && IsHandleCreated) SyncTabPages();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -76,33 +83,22 @@ namespace Grimoire.UI
         {
             base.OnSelectedIndexChanged(e);
             SyncTabPages();
-            Rectangle headerArea = new Rectangle(0, 0, this.Width, this.ItemSize.Height + 10);
-            this.Invalidate(headerArea);
+            if (IsHandleCreated && Visible)
+            {
+                int height = Math.Max(ItemSize.Height + 10, DisplayRectangle.Top);
+                Invalidate(new Rectangle(0, 0, Width, height));
+            }
         }
 
         public void SyncTabPages()
         {
-            if (this.TabPages.Count == 0) return;
-            try
-            {
-                TabPage selected = this.SelectedTab;
-                bool anyChanged = false;
-                for (int i = 0; i < this.TabPages.Count; i++)
-                {
-                    TabPage page = this.TabPages[i];
-                    bool isSelected = (page == selected);
-                    if (page.Visible != isSelected)
-                    {
-                        page.Visible = isSelected;
-                        anyChanged = true;
-                    }
-                }
-                if (selected != null && anyChanged)
-                {
-                    selected.Invalidate(true);
-                }
-            }
-            catch { }
+            if (!IsHandleCreated || !Visible || Disposing || IsDisposed || TabCount == 0) return;
+            var selected = SelectedTab;
+            if (selected == null) return;
+            // Visibility already triggers painting. Avoid invalidating every child again.
+            foreach (TabPage page in TabPages)
+                if (!page.IsDisposed && page != selected && page.Visible) page.Visible = false;
+            if (!selected.IsDisposed && !selected.Visible) selected.Visible = true;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -188,7 +184,9 @@ namespace Grimoire.UI
                 // Draw each segmented pill tab
                 for (int i = 0; i < this.TabCount; i++)
                 {
-                    DrawCodexSegmentedTab(g, this.TabPages[i], i, baseColor, borderColor, textColor, secondaryColor, normalColor, hoverColor, accentColor);
+                    Rectangle bounds = GetTabRect(i);
+                    if (!e.ClipRectangle.IntersectsWith(Rectangle.Inflate(bounds, 4, 4))) continue;
+                    DrawCodexSegmentedTab(g, this.TabPages[i], i, bounds, baseColor, borderColor, textColor, secondaryColor, normalColor, hoverColor, accentColor);
                 }
                 return;
             }
@@ -208,11 +206,10 @@ namespace Grimoire.UI
         }
 
         private void DrawCodexSegmentedTab(
-            Graphics g, TabPage tabPage, int nIndex,
+            Graphics g, TabPage tabPage, int nIndex, Rectangle tabRect,
             Color baseColor, Color borderColor, Color textColor, Color secondaryColor,
             Color normalColor, Color hoverColor, Color accentColor)
         {
-            Rectangle tabRect = this.GetTabRect(nIndex);
             if (tabRect.Width <= 0 || tabRect.Height <= 0) return;
 
             bool isSelected = (this.SelectedIndex == nIndex);

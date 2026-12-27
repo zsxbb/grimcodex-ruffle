@@ -37,11 +37,21 @@ namespace Grimoire.UI
             UpdateStatusLabelMaxWidth();
             InitRecipeList(updateStatus: false);
             _loaded = true;
-            if (Visible && !_isBrewing && cmbPotions != null && cmbPotions.Items.Count > 0)
+            QueueMaterialRefresh();
+        }
+
+        private bool _refreshQueued;
+        private void QueueMaterialRefresh()
+        {
+            if (_refreshQueued || !_loaded || !IsHandleCreated || !Visible || _isBrewing) return;
+            _refreshQueued = true;
+            BeginInvoke(new Action(() =>
             {
+                _refreshQueued = false;
+                if (IsDisposed || !Visible || _isBrewing || cmbPotions == null || cmbPotions.Items.Count == 0) return;
                 Player.Inventory?.InvalidateCache();
                 UpdateMaterialStatus();
-            }
+            }));
         }
 
         private void pnlStatus_SizeChanged(object sender, EventArgs e)
@@ -66,11 +76,7 @@ namespace Grimoire.UI
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (_loaded && Visible && !_isBrewing && cmbPotions != null && cmbPotions.Items.Count > 0)
-            {
-                Player.Inventory?.InvalidateCache();
-                UpdateMaterialStatus();
-            }
+            QueueMaterialRefresh();
         }
 
         private void AlchemistForm_FormClosing(object sender, FormClosingEventArgs e)

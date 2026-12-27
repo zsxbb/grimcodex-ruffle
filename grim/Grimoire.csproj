@@ -483,6 +483,10 @@
     <Compile Include="Grimoire\Botting\IBotCommand.cs" />
     <Compile Include="Grimoire\Botting\IBotEngine.cs" />
     <Compile Include="Grimoire\Botting\OptionsManager.cs" />
+    <EmbeddedResource Include="Grimoire\Botting\grim_scene_skip_v1.swf">
+      <LogicalName>grim_scene_skip_v1.swf</LogicalName>
+    </EmbeddedResource>
+    <None Include="Grimoire\Botting\GrimSceneSkip.as" />
     <Compile Include="Grimoire\FlashTools\FlashArray.cs" />
     <Compile Include="Grimoire\FlashTools\FlashCaller.cs" />
     <Compile Include="Grimoire\FlashTools\FlashObject.cs" />
@@ -653,6 +657,17 @@
     <Compile Include="Grimoire\UI\RawCommandEditor.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Grimoire\UI\SkuaForm.cs" />
+    <Compile Include="Grimoire\UI\SkuaOptionsForm.cs" />
+    <EmbeddedResource Include="Grimoire\UI\SkuaOptions.txt">
+      <LogicalName>skua-options.txt</LogicalName>
+    </EmbeddedResource>
+    <Compile Include="Grimoire\Tools\SkuaSession.cs" />
+    <Compile Include="Grimoire\Tools\SkuaCatalog.cs" />
+    <Compile Include="Grimoire\Tools\SkuaRuntime.cs" />
+    <EmbeddedResource Include="..\vendor\skua\files.json">
+      <LogicalName>skua-files.json</LogicalName>
+    </EmbeddedResource>
     <Compile Include="Grimoire\UI\Root.cs">
       <SubType>Form</SubType>
     </Compile>

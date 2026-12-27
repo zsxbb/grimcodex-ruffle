@@ -16,7 +16,7 @@ namespace Grimoire.UI
 {
     public partial class AppUpdateDialog : GrimDarkForm
     {
-        private const string DefaultEngineDllZipUrl = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip";
+        private const string DefaultEngineDllZipUrl = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/Updater-Only-Engine.zip";
         private const int DownloadBufferSize = 131072; // 128 KB
         private const int ParallelChunkCount = 4;
         private const long MinParallelBytes = 2L * 1024 * 1024; // 2 MB

@@ -76,6 +76,15 @@ namespace Grimoire.UI
         public ToolStripMenuItem hidePlayersToolStripMenuItem;
         public ToolStripMenuItem skipCutscenesToolStripMenuItem;
         public ToolStripMenuItem disableAnimationsToolStripMenuItem;
+        private SkuaForm _skua;
+        private readonly ToolStripMenuItem _skuaMenu = new ToolStripMenuItem("Skua") { Name = "skuaScriptsMenu" };
+        internal void SetSkuaActive(bool active)
+        {
+            if (IsDisposed || Disposing || _skuaMenu.IsDisposed) return;
+            _skuaMenu.Checked = active;
+            _skuaMenu.Invalidate();
+        }
+        internal volatile string SkuaTarget;
         public ToolStripMenuItem pluginsStrip;
         private ToolStripMenuItem aboutToolStripMenuItem;
         private ToolStripMenuItem pvptoolStripMenuItem1;
@@ -401,6 +410,13 @@ namespace Grimoire.UI
                 SetScriptUpdateNotification(isScriptAvail);
             };
 
+            // The previous updater only transfers the EXE and engine.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(4000);
+                if (!IsDisposed) await SkuaRuntime.WarmupAsync();
+            });
+
             // Startup one-shot asset sync (locations CSV + emojis) + periodic app update check (every 30m)
             Task.Run(async () =>
             {
@@ -560,6 +576,7 @@ namespace Grimoire.UI
 
         private void Root_FormClosing(object sender, FormClosingEventArgs e)
         {
+            _skua?.StopScript();
             try { Grimoire.Tools.CodexInterface.CodexInterfaceManager.Stop(); } catch { }
             try { Maid.MaidCodexForm.ShutdownAllWorkers(); } catch { }
 
@@ -847,7 +864,11 @@ namespace Grimoire.UI
             _prewarmTimer = new System.Windows.Forms.Timer { Interval = 180 };
             _prewarmTimer.Tick += (s, e) =>
             {
-                if (IsDisposed || _prewarmStep >= targets.Length)
+                // Never start another hidden form in a modal loop or during user interaction.
+                // Unused tools can still initialize normally on the first request.
+                if (IsDisposed || _prewarmStep >= targets.Length || !Enabled || !Visible ||
+                    WindowState == FormWindowState.Minimized || _activeMenuDropDownItem != null ||
+                    (Form.ActiveForm != null && Form.ActiveForm != this))
                 {
                     if (_prewarmTimer != null)
                     {
@@ -894,8 +915,7 @@ namespace Grimoire.UI
 
             CloseActiveMenuBeforeShow();
             Form form = formFactory();
-            if (form != null && !form.IsDisposed)
-                ShowForm(form);
+            ShowPreparedForm(form);
         }
 
         public void ShowForm(Form form)
@@ -904,7 +924,12 @@ namespace Grimoire.UI
                 return;
 
             CloseActiveMenuBeforeShow();
+            ShowPreparedForm(form);
+        }
 
+        private void ShowPreparedForm(Form form)
+        {
+            if (form == null || form.IsDisposed) return;
             if (form == this)
             {
                 if (this.Visible)
@@ -1391,6 +1416,7 @@ namespace Grimoire.UI
             this.optionsToolStripMenuItem,
             this.maidStrip,
             this.codexStrip,
+            this._skuaMenu,
             this.pluginsStrip,
             this.aboutToolStripMenuItem,
             this.menuCharSelect});
@@ -1894,6 +1920,12 @@ namespace Grimoire.UI
             this.pluginsStrip.Name = "pluginsStrip";
             this.pluginsStrip.Size = new System.Drawing.Size(58, 23);
             this.pluginsStrip.Text = "Plugins";
+            _skuaMenu.Click += (s, e) => ShowForm(() =>
+            {
+                if (_skua == null || _skua.IsDisposed)
+                    _skua = new SkuaForm(this);
+                return _skua;
+            });
             // 
             // appDetailMenuItem
             // 
@@ -2016,6 +2048,7 @@ namespace Grimoire.UI
         {
             if (IsRunning)
             {
+                _skua?.StopScript();
                 if (chkAutoAttack != null && chkAutoAttack.Checked)
                     chkAutoAttack.Checked = false;
                 startToolStripMenuItem.Enabled = false;
@@ -2161,7 +2194,6 @@ namespace Grimoire.UI
         private void skipCutscenesToolStripMenuItem_Click(object sender, EventArgs e)
         {
             bool check = skipCutscenesToolStripMenuItem.Checked;
-            if (check) OptionsManager.SetSkipCutscenes();
             OptionsManager.SkipCutscenes = check;
             var bm = BotManager.ExistingInstance;
             if (bm != null && bm.chkSkipCutscenes.Checked != check)
@@ -2696,7 +2728,7 @@ namespace Grimoire.UI
                             bool hasTarget = Player.HasTarget;
                             if (!hasTarget)
                             {
-                                Player.AttackMonster("*");
+                                Player.AttackMonster(SkuaTarget ?? "*");
                                 hasTarget = Player.HasTarget;
                             }
                             if (!hasTarget)
@@ -3145,9 +3177,22 @@ namespace Grimoire.UI
             ShowForm(() => Maid.MaidRemake.Instance);
         }
 
-        private void maidCodexMenuItem_Click(object sender, EventArgs e)
+        private bool _openingMaidCodex;
+        private async void maidCodexMenuItem_Click(object sender, EventArgs e)
         {
-            ShowForm(() => Maid.MaidCodexForm.Instance);
+            if (_openingMaidCodex) return;
+            _openingMaidCodex = true;
+            try
+            {
+                CloseActiveMenuBeforeShow();
+                var form = await Maid.MaidCodexForm.OpenAsync();
+                if (!IsDisposed && !Disposing) ShowPreparedForm(form);
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing) MessageBox.Show(this, ex.Message, "Maid Codex");
+            }
+            finally { _openingMaidCodex = false; }
         }
 
         private void voiceChatMenuItem_Click(object sender, EventArgs e)
@@ -3272,17 +3317,22 @@ public class CustomDarkMenuRenderer : DarkMenuRenderer
         }
     }
 
+    private static bool SkuaRunning(ToolStripItem item) =>
+        item is ToolStripMenuItem menu && menu.Name == "skuaScriptsMenu" && menu.Checked;
+
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         Graphics g = e.Graphics;
         bool isActive = e.Item.Selected || (e.Item is ToolStripMenuItem mi && mi.DropDown.Visible);
 
-        if (!isActive)
+        bool skua = SkuaRunning(e.Item);
+        if (!isActive && !skua)
         {
             return;
         }
 
-        Color fill = Grimoire.UI.UISkinManager.CodexStyleEnabled
+        Color fill = skua ? Grimoire.UI.CodexThemeEngine.GetEffectiveAccent()
+            : Grimoire.UI.UISkinManager.CodexStyleEnabled
             ? (e.ToolStrip.IsDropDown
                 ? Grimoire.UI.CodexThemeEngine.GetEffectiveAccent()
                 : Grimoire.UI.CodexThemeEngine.Blend(Grimoire.UI.UISkinManager.BaseColor, Grimoire.UI.UISkinManager.HoverColor, 0.78f))
@@ -3318,7 +3368,7 @@ public class CustomDarkMenuRenderer : DarkMenuRenderer
         {
             e.TextColor = Grimoire.UI.UISkinManager.SecondaryTextColor;
         }
-        else if (Grimoire.UI.UISkinManager.CodexStyleEnabled && isActive && e.ToolStrip.IsDropDown)
+        else if (SkuaRunning(e.Item) || (Grimoire.UI.UISkinManager.CodexStyleEnabled && isActive && e.ToolStrip.IsDropDown))
         {
             e.TextColor = Grimoire.UI.CodexThemeEngine.GetContrastingTextColor(Grimoire.UI.CodexThemeEngine.GetEffectiveAccent());
         }

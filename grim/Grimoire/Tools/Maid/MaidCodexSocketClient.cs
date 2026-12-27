@@ -1428,15 +1428,7 @@ namespace Grimoire.Tools.Maid
                         uname.Equals(master, StringComparison.OrdinalIgnoreCase) &&
                         _isAlive)
                     {
-                        if (_autoGoto && !string.IsNullOrEmpty(newCell))
-                        {
-                            string pad = string.IsNullOrEmpty(newPad) ? "Left" : newPad;
-                            if (!newCell.Equals(_myCell, StringComparison.OrdinalIgnoreCase))
-                            {
-                                MoveToCell(newCell, pad);
-                            }
-                        }
-
+                        // The follow loop owns cell changes so it can suspend combat first.
                         if (copyWalk &&
                             resolvedX.HasValue && resolvedY.HasValue &&
                             (resolvedX.Value != 0 || resolvedY.Value != 0) &&
@@ -2336,7 +2328,7 @@ namespace Grimoire.Tools.Maid
                                 _players.TryGetValue(masterIgn, out masterEntry);
                             }
 
-                            if (masterEntry == null)
+                            if (masterEntry == null || string.IsNullOrWhiteSpace(masterEntry.Cell))
                             {
                                 int now = Environment.TickCount;
                                 if (lastGotoTick == 0 || unchecked(now - lastGotoTick) >= 2800)
@@ -2350,6 +2342,15 @@ namespace Grimoire.Tools.Maid
                                         lastGotoLogTick = now;
                                         Log($"Following {masterIgn}...");
                                     }
+                                    // A same-cell move exits combat on the socket client.
+                                    skillCycleIdx = 0;
+                                    MoveToCell(_myCell, _myPad);
+                                    await SafeDelay(350, ct).ConfigureAwait(false);
+                                    ct.ThrowIfCancellationRequested();
+                                    lock (_configLock)
+                                        if (!_autoGoto || !string.Equals(_masterIgn, masterIgn, StringComparison.OrdinalIgnoreCase)) continue;
+                                    lock (_stateLock)
+                                        if (_players.TryGetValue(masterIgn, out var arrived) && !string.IsNullOrWhiteSpace(arrived.Cell)) continue;
                                     SendRaw($"%xt%zm%cmd%1%goto%{masterIgn}%");
                                 }
                                 await SafeDelay(400, ct).ConfigureAwait(false);
@@ -2363,6 +2364,7 @@ namespace Grimoire.Tools.Maid
                                 if (lastGotoTick == 0 || unchecked(now - lastGotoTick) >= 700)
                                 {
                                     lastGotoTick = now;
+                                    skillCycleIdx = 0;
                                     MoveToCell(masterEntry.Cell, string.IsNullOrEmpty(masterEntry.Pad) ? "Left" : masterEntry.Pad);
                                     await SafeDelay(300, ct).ConfigureAwait(false);
                                     SyncExactPositionToMaster();
@@ -2377,7 +2379,7 @@ namespace Grimoire.Tools.Maid
                     }
 
                     // 4. Auto Attack (exact same monster detection, attack & buff logic)
-                    bool attacking = _autoAttack && TryCombatStep(ref skillCycleIdx);
+                    bool attacking = CanAttackHere() && TryCombatStep(ref skillCycleIdx);
 
                     // 5. Periodic status update
                     int tickNow = Environment.TickCount;
@@ -2476,6 +2478,7 @@ namespace Grimoire.Tools.Maid
 
         private void MoveToCell(string cell, string pad)
         {
+            _lastMoveTick = Environment.TickCount;
             _myCell = cell;
             _myPad = pad;
             _myX = 0;
@@ -2514,6 +2517,22 @@ namespace Grimoire.Tools.Maid
 
             return int.MaxValue;
         }
+
+        private int _lastMoveTick;
+        private bool MasterReady()
+        {
+            if (!_autoGoto) return true;
+            string master;
+            lock (_configLock) master = _masterIgn;
+            if (string.IsNullOrWhiteSpace(master) || master.Equals(_canonicalUsername, StringComparison.OrdinalIgnoreCase))
+                return true;
+            lock (_stateLock)
+                return _players.TryGetValue(master, out var entry) && !string.IsNullOrWhiteSpace(entry.Cell)
+                    && entry.Cell.Equals(_myCell, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool CanAttackHere() => _autoAttack &&
+            (_lastMoveTick == 0 || unchecked((uint)(Environment.TickCount - _lastMoveTick)) >= 350) && MasterReady();
 
         private bool TryCombatStep(ref int skillCycleIdx)
         {
@@ -2810,7 +2829,7 @@ namespace Grimoire.Tools.Maid
                 targetSpec = string.Join(",", targets.Select(id => $"{skill.Ref}>m:{id}"));
             }
 
-            SendRaw($"%xt%zm%gar%1%0%{targetSpec}%wvz%");
+            if (CanAttackHere()) SendRaw($"%xt%zm%gar%1%0%{targetSpec}%wvz%");
         }
 
         private void SendRaw(string packet)

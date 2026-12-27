@@ -89,10 +89,8 @@ namespace Grimoire.Networking.Handlers.Maid
                 string cell = mapInfo.Length > 1 && !string.IsNullOrWhiteSpace(mapInfo[1]) ? mapInfo[1] : "Enter";
                 string pad = mapInfo.Length > 2 && !string.IsNullOrWhiteSpace(mapInfo[2]) ? mapInfo[2] : "Spawn";
 
-                if (Player.CurrentState == Player.State.InCombat)
-                {
-                    await Player.ExitCombat(1500, true);
-                }
+                UI.Maid.MaidRemake.Instance.PauseBattle();
+                await Player.StopBattleForTravel();
 
                 UI.LogForm.Instance.AppendDebug($"[Maid] Locked Zone Handler -> joining {map} ({cell}, {pad})", doAnyway: true);
                 Player.JoinMap(map, cell, pad);
@@ -117,10 +115,8 @@ namespace Grimoire.Networking.Handlers.Maid
                 await Task.Delay(new Random().Next(750, 1300));
                 if (!Player.IsLoggedIn)
                     return;
-                if (Player.CurrentState == Player.State.InCombat)
-                {
-                    await Player.ExitCombat(1500, true);
-                }
+                UI.Maid.MaidRemake.Instance.PauseBattle();
+                await Player.StopBattleForTravel();
                 Player.JoinMap($"whitemap-{new Random().Next(9999, 99999)}", "Enter", "Spawn");
             }
             catch { }

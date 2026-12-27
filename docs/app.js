@@ -807,6 +807,7 @@
       if (latest && Array.isArray(latest.assets) && latest.assets.length > 0 && els.relAssetsList) {
         els.relAssetsList.innerHTML = "";
         latest.assets.forEach((asset) => {
+          if (!/^GrimCodex-Ruffle-v[0-9.]+-win64\.zip$/i.test(asset.name)) return;
           const li = document.createElement("li");
           const a = document.createElement("a");
           a.className = "asset-link";

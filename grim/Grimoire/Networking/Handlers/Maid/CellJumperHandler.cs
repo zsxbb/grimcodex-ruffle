@@ -47,8 +47,11 @@ namespace Grimoire.Networking.Handlers.Maid
                         if (m.Split(':')[0] == "strPad")
                             pad = m.Split(':')[1];
                     }
-                    if (cell != null && pad != null)
+                    if (cell != null && pad != null && !string.Equals(cell, Player.Cell, System.StringComparison.OrdinalIgnoreCase))
                     {
+                        UI.Maid.MaidRemake.Instance.PauseBattle();
+                        Player.CancelAutoAttack();
+                        Player.CancelTarget();
                         Player.MoveToCell(cell, pad);
                     }
 

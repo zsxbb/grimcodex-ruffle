@@ -94,3 +94,30 @@ scratch/
 Thumbs.db
 desktop.ini
 
+
+## Additional .NET build output
+**/bin/Debug/
+**/bin/Release/
+**/obj/Debug/
+**/obj/Release/
+
+## Skua and Ruffle local caches
+**/Scripts/.cache/
+**/Scripts/.options/
+**/Scripts/OptionsStorage/
+**/swf-cache/
+
+## Local diagnostics and backups
+*.trace
+*.crash
+*.stackdump
+crash-reports/
+crash-dumps/
+*.old
+*.orig
+!Cargo.toml.orig
+*.zip.bak
+
+## Python temporary files
+__pycache__/
+*.pyc

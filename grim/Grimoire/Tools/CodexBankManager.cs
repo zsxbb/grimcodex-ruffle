@@ -69,7 +69,7 @@ namespace Grimoire.Tools
         public string AppVersion { get; set; } = "1.0.0";
 
         [JsonProperty("app_download_url")]
-        public string AppDownloadUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/GrimCodex.Ruffle.exe";
+        public string AppDownloadUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/Updater-Only-App.exe";
 
         [JsonProperty("app_release_url")]
         public string AppReleaseUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest";
@@ -81,7 +81,7 @@ namespace Grimoire.Tools
         public string EngineSha256 { get; set; } = "";
 
         [JsonProperty("engine_dll_download_url")]
-        public string EngineDllDownloadUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/grimcodex-engine.zip";
+        public string EngineDllDownloadUrl { get; set; } = "https://github.com/zsxbb/grimcodex-ruffle/releases/latest/download/Updater-Only-Engine.zip";
 
         [JsonProperty("engine_dll_sha256")]
         public string EngineDllSha256 { get; set; } = "";
@@ -129,7 +129,7 @@ namespace Grimoire.Tools
         public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
         public const string EMOJI_INDEX_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/index.json";
         public const string EMOJI_RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/";
-        public const string CURRENT_APP_VERSION = "1.5.4";
+        public const string CURRENT_APP_VERSION = "1.5.5";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 

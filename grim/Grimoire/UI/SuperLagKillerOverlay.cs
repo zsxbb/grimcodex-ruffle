@@ -2009,7 +2009,70 @@ namespace Grimoire.UI
             }
         }
 
-        private static HudSnapshot ReadSnapshot()
+        private int _targetMapId;
+        private int _knownMaxHp;
+        private string _targetMap, _targetCell, _monsterName;
+
+        private void ReadTargetHealth(HudSnapshot snap)
+        {
+            int id = 0;
+            try { id = Player.CurrentTargetId; } catch { }
+            if (id != _targetMapId || snap.Map != _targetMap || snap.Cell != _targetCell || snap.TargetName != _monsterName)
+                _knownMaxHp = 0;
+            _targetMapId = id;
+            _targetMap = snap.Map;
+            _targetCell = snap.Cell;
+            _monsterName = snap.TargetName;
+            int hp = -1, max = 0;
+            try { hp = Player.GetTargetHealth(); } catch { }
+            try
+            {
+                string raw = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
+                if (raw != null) LenientIntConverter.TryParse(raw.Trim('"'), out max);
+            }
+            catch { }
+            if (max <= 0 && id > 0)
+            {
+                max = _knownMaxHp;
+                if (max <= 0)
+                {
+                    try
+                    {
+                        string raw = Flash.GetGameObject("world.monTree." + id + ".intHPMax");
+                        if (raw != null) LenientIntConverter.TryParse(raw.Trim('"'), out max);
+                    }
+                    catch { }
+                }
+            }
+            if (max <= 0 || max < hp || hp < 0)
+            {
+                try
+                {
+                    var visible = World.VisibleMonsters;
+                    var match = visible?.FirstOrDefault(m => m != null && id > 0 && m.MonMapID == id);
+                    if (match == null && visible != null)
+                    {
+                        var same = visible.Where(m => m != null && string.Equals(m.Name, snap.TargetName,
+                            StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (same.Count > 0 && same.All(m => m.MaxHealth == same[0].MaxHealth))
+                        {
+                            max = same[0].MaxHealth;
+                            if (same.Count == 1) match = same[0];
+                        }
+                    }
+                    if (match != null)
+                    {
+                        if (match.MaxHealth > 0) max = match.MaxHealth;
+                        if (hp < 0) hp = match.Health;
+                    }
+                }
+                catch { }
+            }
+            snap.TargetHp = Math.Max(0, hp);
+            _knownMaxHp = snap.TargetHpMax = hp >= 0 && max >= hp ? max : 0;
+        }
+
+        private HudSnapshot ReadSnapshot()
         {
             var snap = new HudSnapshot();
             bool loggedIn = false;
@@ -2041,19 +2104,10 @@ namespace Grimoire.UI
                 {
                     snap.HasTarget = true;
                     snap.TargetName = tName;
-                    try { snap.TargetHp = Math.Max(0, Player.GetTargetHealth()); } catch { }
-                    try
-                    {
-                        string maxRaw = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
-                        if (!string.IsNullOrEmpty(maxRaw) &&
-                            LenientIntConverter.TryParse(maxRaw, out int maxHp) && maxHp > 0)
-                        {
-                            snap.TargetHpMax = maxHp;
-                        }
-                    }
-                    catch { }
+                    ReadTargetHealth(snap);
                 }
             }
+            if (!snap.HasTarget) _knownMaxHp = 0;
 
             return snap;
         }
@@ -2191,12 +2245,14 @@ namespace Grimoire.UI
                     }
                     else
                     {
-                        targetRatio = snap.TargetHp > 0 ? 1f : 0f;
+                        // Unknown maximum should never be shown as full health.
+                        targetRatio = 0f;
                         targetHpText = snap.TargetHp.ToString("N0", CultureInfo.InvariantCulture);
                     }
                 }
 
-                DrawStatBar(g, targetRect.X + pad, ty, innerW, dpi, "HP", targetHpText, targetRatio, targetColor, text, subText, barLabelFont, barValueFont);
+                DrawStatBar(g, targetRect.X + pad, ty, innerW, dpi, "HP", targetHpText, targetRatio, targetColor,
+                    text, subText, barLabelFont, barValueFont, true);
 
                 // Inventory Search + Live Qty Card
                 Rectangle invRect = _inventoryCardRect;
@@ -2297,32 +2353,38 @@ namespace Grimoire.UI
             Color textColor,
             Color subTextColor,
             Font labelFont,
-            Font valueFont)
+            Font valueFont,
+            bool monster = false)
         {
             const TextFormatFlags textFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
             int labelW = (int)Math.Round(22f * dpi);
-            int valW = (int)Math.Round(104f * dpi);
             int gap = (int)Math.Round(6f * dpi);
-            int barH = (int)Math.Round(7f * dpi);
+            int barH = (int)Math.Round((monster ? 10f : 7f) * dpi);
             int barX = x + labelW + gap;
-            int barW = Math.Max(36, width - labelW - valW - gap * 2);
 
             Size lblSz = TextRenderer.MeasureText(g, label, labelFont, Size.Empty, textFlags);
             Size valSz = TextRenderer.MeasureText(g, valueText, valueFont, Size.Empty, textFlags);
+            int valW = (int)Math.Round(104f * dpi);
+            if (monster) valW = Math.Max(valW, valSz.Width);
+            int barW = Math.Max(monster ? 0 : 36, width - labelW - valW - gap * 2);
             int barY = y + (lblSz.Height - barH) / 2;
 
             TextRenderer.DrawText(g, label, labelFont, new Point(x, y), subTextColor, textFlags);
 
             Rectangle trackRect = new Rectangle(barX, barY, barW, barH);
             int radius = Math.Max(2, barH / 2);
-            DrawRoundedFill(g, trackRect, Color.FromArgb(48, 48, 56), radius);
+            if (barW >= radius * 2) DrawRoundedFill(g, trackRect, Color.FromArgb(48, 48, 56), radius);
 
-            int fillW = (int)Math.Round(barW * ratio);
+            int fillW = barW >= radius * 2 ? (int)Math.Round(barW * ratio) : 0;
             if (fillW > 0)
             {
-                Rectangle fillRect = new Rectangle(barX, barY, Math.Max(radius * 2, fillW), barH);
-                if (fillRect.Width > barW) fillRect.Width = barW;
-                DrawRoundedFill(g, fillRect, fillColor, radius);
+                var saved = g.Save();
+                try
+                {
+                    g.SetClip(new Rectangle(barX, barY, fillW, barH), CombineMode.Intersect);
+                    DrawRoundedFill(g, trackRect, fillColor, radius);
+                }
+                finally { g.Restore(saved); }
             }
 
             int vx = x + width - valSz.Width;

@@ -150,15 +150,8 @@ namespace Grimoire.UI.Maid
                 if (cbSpecialAnims.Checked)
                     Flash.FlashCall2 += AnimsMsgHandler;
 
-                if (!cbUnfollow.Checked && Player.IsLoggedIn && !World.IsMapLoading && shouldFollow)//isPlayerInMyRoom && !isPlayerInMyCell)
-                {
-                    if (!isPlayerInMyRoom)
-                        await gotoTarget(targetUsername);
-                    else if (!isPlayerInMyCell)
-                        Player.GoToPlayer(targetUsername);
-                }
-
-                if (cbAttackPriority.Checked)
+                // The main loop checks the master before the first attack as well as on retries.
+            if (cbAttackPriority.Checked)
                     monsterList = tbAttPriority.Text.Split(',');
 
                 if (cbUseHeal.Checked)
@@ -192,7 +185,22 @@ namespace Grimoire.UI.Maid
                             return;
 
                         // starting the plugin
-                        if ((isPlayerInMyRoom || cbUnfollow.Checked) && Player.IsLoggedIn && !World.IsMapLoading && !onPause)
+                        if (onPause || TravelPaused || World.IsMapLoading || !Player.IsLoggedIn)
+                    {
+                        await Task.Delay(200);
+                        continue;
+                    }
+                    string master = targetUsername;
+                    bool follow = !cbUnfollow.Checked && !string.IsNullOrWhiteSpace(master) &&
+                        !string.Equals(master, Player.Username, StringComparison.OrdinalIgnoreCase);
+                    bool sameRoom = !follow || isPlayerInMyRoom;
+                    if (follow && sameRoom && !isPlayerInMyCell)
+                    {
+                        await gotoTarget(targetUsername);
+                        await Task.Delay(500);
+                        continue;
+                    }
+                    if (sameRoom)
                         {
                             gotoTry = 0;
 
@@ -314,7 +322,7 @@ namespace Grimoire.UI.Maid
                         }
                         else if (Player.IsLoggedIn && !World.IsMapLoading)
                         {
-                            _ = gotoTarget(targetUsername);
+                            await gotoTarget(targetUsername);
                             if (cbStopIf.Checked)
                             {
                                 gotoTry++;
@@ -326,7 +334,7 @@ namespace Grimoire.UI.Maid
                             }
 
                             // wait loading screen before try to goto again (max: 5100 ms)
-                            for (int i = 0; i < 36 && cbEnablePlugin.Checked && Player.IsLoggedIn && !World.IsMapLoading; i++)
+                            for (int i = 0; i < 36 && cbEnablePlugin.Checked && Player.IsLoggedIn && !World.IsMapLoading && !isPlayerInMyRoom; i++)
                                 await Task.Delay(150);
 
                             // wait map loading end
@@ -337,17 +345,6 @@ namespace Grimoire.UI.Maid
                             for (int i = 0; i < 6 && cbEnablePlugin.Checked && cbHandleLockedMap.Checked && Player.IsLoggedIn && !World.IsMapLoading; i++)
                                 await Task.Delay(500);
 
-                            // goto target current cell when in the same room
-                            while (!cbUnfollow.Checked & cbEnablePlugin.Checked && Player.IsLoggedIn && /*shouldFollow)*/ isPlayerInMyRoom && !isPlayerInMyCell)
-                            {
-                                await Player.ExitCombat(500, true);
-                                Player.GoToPlayer(targetUsername);
-                                // await gotoTarget(targetUsername);
-                                // debug("Attempt to chase");
-                                // if (cbEnablePlugin.Checked && Player.IsLoggedIn && shouldFollow) //isPlayerInMyRoom && !isPlayerInMyCell)
-                                await Task.Delay(500);
-                                // else break;
-                            }
                             BotData.BotState = BotData.State.Combat;
                         }
 
@@ -374,8 +371,13 @@ namespace Grimoire.UI.Maid
             }
             useSkill(index, true);
         }
+        private int _travelTick;
+        private bool TravelPaused => _travelTick != 0 && unchecked((uint)(Environment.TickCount - _travelTick)) < 750;
+        internal void PauseBattle() => _travelTick = Environment.TickCount;
+
         private void useSkill(string skillIndex, bool force = false)
         {
+            if (TravelPaused || World.IsMapLoading) return;
             if (isUsingCSH() || force)
             {
                 Player.ForceUseSkill(skillIndex);
@@ -897,16 +899,19 @@ namespace Grimoire.UI.Maid
 
         private async Task gotoTarget(string targetUsername)
         {
+            if (string.IsNullOrWhiteSpace(targetUsername) || !Player.IsAlive) return;
+            PauseBattle();
             BotData.BotState = BotData.State.Move;
-            await Player.ExitCombat(1500, true);
-            if (!isPlayerInMyRoom)
+            try
             {
-                string currentmap = Player.Map;
-                await Proxy.Instance.SendToServer($"%xt%zm%cmd%1%goto%{targetUsername}%");
-                await BotUtilities.WaitUntil(() => Player.Map != currentmap && !World.IsMapLoading, interval: 500);
-                // await BotUtilities.WaitUntil(() => World.IsMapLoading,interval:200);
+                await Player.StopBattleForTravel();
+                if (!cbEnablePlugin.Checked || cbUnfollow.Checked || onPause || !Player.IsLoggedIn ||
+                    !string.Equals(targetUsername, this.targetUsername, StringComparison.OrdinalIgnoreCase) ||
+                    World.IsMapLoading || !Player.IsAlive || !shouldFollow) return;
+                if (isPlayerInMyRoom) Player.GoToPlayer(targetUsername);
+                else await Proxy.Instance.SendToServer($"%xt%zm%cmd%1%goto%{targetUsername}%");
             }
-            // Player.GoToPlayer(targetUsername);
+            finally { if (cbEnablePlugin.Checked) BotData.BotState = BotData.State.Combat; }
         }
 
         /* UI state */
@@ -923,7 +928,6 @@ namespace Grimoire.UI.Maid
             btnMe.Enabled = false;
             cbCopyWalk.Enabled = false;
             cmbUltraBoss.Enabled = false;
-            Root.Instance.maidStrip.Font = new Font("Segoe UI", 9, FontStyle.Bold | FontStyle.Underline);
             if (LockedMapForm.Instance.Visible)
             {
                 if (LockedMapForm.Instance.WindowState == FormWindowState.Minimized)
@@ -969,7 +973,6 @@ namespace Grimoire.UI.Maid
                 tbSpecialMsg.Text = msgTemp;
                 msgTemp = string.Empty; // Reset setelah keluar map
             }
-            Root.Instance.maidStrip.Font = new Font("Segoe UI", 9, FontStyle.Regular);
         }
 
         public void resetSpecials()
@@ -1084,16 +1087,13 @@ namespace Grimoire.UI.Maid
         {
             if (!cbEnablePlugin.Checked)
                 return;
-            Font prev = Root.Instance.maidStrip.Font;
             if (cbUnfollow.Checked)
             {
-                Root.Instance.maidStrip.Font = new Font(prev, prev.Style | FontStyle.Italic);
                 Proxy.Instance.UnregisterHandler(CJHandler);
                 if (cbCopyWalk.Checked) Proxy.Instance.UnregisterHandler(CopyWalkHandler);
             }
             else
             {
-                Root.Instance.maidStrip.Font = new Font(prev, prev.Style & ~FontStyle.Italic);
                 Proxy.Instance.RegisterHandler(CJHandler);
                 if (cbCopyWalk.Checked) Proxy.Instance.RegisterHandler(CopyWalkHandler);
             }

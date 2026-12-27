@@ -186,6 +186,21 @@ namespace Grimoire.Game
         /// </summary>
         public static State CurrentState => (State)Flash.Call<int>("State", new string[0]);
 
+        // Do not force a detour through Cut1. Refresh only while actually in battle.
+        internal static async Task StopBattleForTravel(System.Threading.CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            CancelAutoAttack();
+            CancelTarget();
+            if (CurrentState != State.InCombat || World.IsMapLoading) return;
+            refreshCell();
+            for (int i = 0; i < 5; i++)
+            {
+                await Task.Delay(100, token);
+                if (World.IsMapLoading || CurrentState != State.InCombat) break;
+            }
+        }
+
         public static async Task ExitCombat(int delay = 1000, bool force = false)
         {
             if (State.InCombat == CurrentState || force)
