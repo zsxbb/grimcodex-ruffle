@@ -4,7 +4,9 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +23,12 @@ namespace Grimoire.Tools
             public long Size { get; set; }
             public string Sha256 { get; set; }
         }
+
+        private const int DownloadBufferSize = 131072; // 128 KB
+        private const int ParallelChunkCount = 4;
+        private const long MinParallelBytes = 2L * 1024 * 1024; // 2 MB
+        private const long MaxPackageBytes = 256L * 1024 * 1024; // 256 MB
+        private const long ProgressIntervalMs = 150;
 
         private static readonly object Gate = new object();
         private static Task pending;
@@ -86,41 +94,23 @@ namespace Grimoire.Tools
                         Program.Version + "/Updater-Only-Skua.zip";
                     ReportProgress("Downloading Skua runtime...");
                     using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(30)))
-                    using (var client = new HttpClient(new HttpClientHandler { SslProtocols = System.Security.Authentication.SslProtocols.Tls12 })
+                    using (var client = CreateDownloadHttpClient())
                     {
-                        Timeout = TimeSpan.FromMinutes(30)
-                    })
-                    {
-                        client.DefaultRequestHeaders.Add("User-Agent", "GrimCodex-Ruffle-Client");
-                        using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false))
+                        bool usedParallel = await DownloadPackageAsync(client, url, zip, timeout.Token, allowParallel: true).ConfigureAwait(false);
+                        try
                         {
-                            response.EnsureSuccessStatusCode();
-                            long? totalBytes = response.Content.Headers.ContentLength;
-                            long totalRead = 0;
-                            long lastReportMs = -150;
-                            var sw = Stopwatch.StartNew();
-                            using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            using (var output = File.Create(zip))
-                            {
-                                byte[] data = new byte[131072];
-                                int count;
-                                while ((count = await input.ReadAsync(data, 0, data.Length, timeout.Token).ConfigureAwait(false)) > 0)
-                                {
-                                    if (output.Length + count > 256L * 1024 * 1024) throw new InvalidDataException("Skua package too large.");
-                                    await output.WriteAsync(data, 0, count, timeout.Token).ConfigureAwait(false);
-                                    totalRead += count;
-                                    long nowMs = sw.ElapsedMilliseconds;
-                                    if (nowMs - lastReportMs >= 150)
-                                    {
-                                        lastReportMs = nowMs;
-                                        ReportDownloadProgress(totalRead, totalBytes, nowMs / 1000.0);
-                                    }
-                                }
-                            }
-                            ReportDownloadProgress(totalRead, totalBytes, sw.Elapsed.TotalSeconds);
+                            Install(folder, zip);
+                        }
+                        catch (InvalidDataException) when (usedParallel)
+                        {
+                            // Retry once with a clean single-stream cache-busted download if a ranged download produced invalid data.
+                            TryDeleteFile(zip);
+                            ReportProgress("Retrying Skua runtime download...");
+                            string retryUrl = AppendCacheBuster(url);
+                            await DownloadPackageAsync(client, retryUrl, zip, timeout.Token, allowParallel: false).ConfigureAwait(false);
+                            Install(folder, zip);
                         }
                     }
-                    Install(folder, zip);
                 }
                 finally
                 {
@@ -131,6 +121,239 @@ namespace Grimoire.Tools
             {
                 CurrentProgress = null;
             }
+        }
+
+        private static HttpClient CreateDownloadHttpClient()
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                if (ServicePointManager.DefaultConnectionLimit < 16)
+                    ServicePointManager.DefaultConnectionLimit = 16;
+                ServicePointManager.Expect100Continue = false;
+            }
+            catch { }
+
+            var client = new HttpClient
+            {
+                Timeout = TimeSpan.FromMinutes(30)
+            };
+            client.DefaultRequestHeaders.Add("User-Agent", "GrimCodex-Ruffle-Client");
+            return client;
+        }
+
+        private static string AppendCacheBuster(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return url;
+            string sep = url.Contains("?") ? "&" : "?";
+            return $"{url}{sep}t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch { }
+        }
+
+        private static async Task<bool> TryDownloadParallelRangeAsync(
+            HttpClient client,
+            string url,
+            string destinationPath,
+            CancellationToken cancellationToken)
+        {
+            Uri resolvedUri;
+            long totalBytes;
+
+            try
+            {
+                using (var headReq = new HttpRequestMessage(HttpMethod.Head, url))
+                using (var headResp = await client.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                {
+                    if (!headResp.IsSuccessStatusCode)
+                        return false;
+
+                    long? contentLen = headResp.Content.Headers.ContentLength;
+                    bool acceptsBytes = headResp.Headers.AcceptRanges != null &&
+                        headResp.Headers.AcceptRanges.Any(r => string.Equals(r, "bytes", StringComparison.OrdinalIgnoreCase));
+
+                    if (contentLen.HasValue && contentLen.Value > MaxPackageBytes)
+                        throw new InvalidDataException("Skua package too large.");
+
+                    if (!acceptsBytes || !contentLen.HasValue || contentLen.Value < MinParallelBytes)
+                        return false;
+
+                    totalBytes = contentLen.Value;
+                    resolvedUri = headResp.RequestMessage?.RequestUri ?? new Uri(url);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (InvalidDataException)
+            {
+                throw;
+            }
+            catch
+            {
+                return false;
+            }
+
+            try
+            {
+                using (var preAlloc = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 4096))
+                {
+                    preAlloc.SetLength(totalBytes);
+                }
+
+                long totalRead = 0;
+                long lastReportMs = 0;
+                var sw = Stopwatch.StartNew();
+
+                long chunkSize = totalBytes / ParallelChunkCount;
+                using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    Task[] workers = new Task[ParallelChunkCount];
+                    for (int i = 0; i < ParallelChunkCount; i++)
+                    {
+                        long start = i * chunkSize;
+                        long end = (i == ParallelChunkCount - 1) ? (totalBytes - 1) : ((i + 1) * chunkSize - 1);
+                        long expectedLen = end - start + 1;
+
+                        workers[i] = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                using (var req = new HttpRequestMessage(HttpMethod.Get, resolvedUri))
+                                {
+                                    req.Headers.Range = new RangeHeaderValue(start, end);
+                                    using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linkedCts.Token).ConfigureAwait(false))
+                                    {
+                                        if (resp.StatusCode != HttpStatusCode.PartialContent)
+                                            throw new InvalidOperationException("Server did not return 206 Partial Content.");
+
+                                        using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                        using (var fs = new FileStream(destinationPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, DownloadBufferSize, true))
+                                        {
+                                            fs.Seek(start, SeekOrigin.Begin);
+                                            byte[] buffer = new byte[DownloadBufferSize];
+                                            long chunkRead = 0;
+                                            int bytesRead;
+
+                                            while ((bytesRead = await netStream.ReadAsync(buffer, 0, buffer.Length, linkedCts.Token).ConfigureAwait(false)) > 0)
+                                            {
+                                                if (chunkRead + bytesRead > expectedLen)
+                                                    throw new IOException("Range chunk exceeded expected length.");
+
+                                                await fs.WriteAsync(buffer, 0, bytesRead, linkedCts.Token).ConfigureAwait(false);
+                                                chunkRead += bytesRead;
+                                                long currentTotal = Interlocked.Add(ref totalRead, bytesRead);
+
+                                                long nowMs = sw.ElapsedMilliseconds;
+                                                long prevMs = Interlocked.Read(ref lastReportMs);
+                                                if (nowMs - prevMs >= ProgressIntervalMs &&
+                                                    Interlocked.CompareExchange(ref lastReportMs, nowMs, prevMs) == prevMs)
+                                                {
+                                                    ReportDownloadProgress(currentTotal, totalBytes, sw.Elapsed.TotalSeconds);
+                                                }
+                                            }
+
+                                            if (chunkRead != expectedLen)
+                                                throw new IOException($"Incomplete range chunk ({chunkRead}/{expectedLen} bytes).");
+                                        }
+                                    }
+                                }
+                            }
+                            catch
+                            {
+                                linkedCts.Cancel();
+                                throw;
+                            }
+                        }, linkedCts.Token);
+                    }
+
+                    await Task.WhenAll(workers).ConfigureAwait(false);
+                }
+
+                if (Interlocked.Read(ref totalRead) != totalBytes)
+                {
+                    TryDeleteFile(destinationPath);
+                    return false;
+                }
+
+                ReportDownloadProgress(totalBytes, totalBytes, sw.Elapsed.TotalSeconds);
+                return true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                TryDeleteFile(destinationPath);
+                throw;
+            }
+            catch
+            {
+                TryDeleteFile(destinationPath);
+                return false;
+            }
+        }
+
+        private static async Task<bool> DownloadPackageAsync(
+            HttpClient client,
+            string url,
+            string destinationPath,
+            CancellationToken cancellationToken,
+            bool allowParallel)
+        {
+            if (allowParallel &&
+                await TryDownloadParallelRangeAsync(client, url, destinationPath, cancellationToken).ConfigureAwait(false))
+                return true;
+
+            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+            {
+                if (!allowParallel)
+                {
+                    req.Headers.CacheControl = new CacheControlHeaderValue
+                    {
+                        NoCache = true,
+                        NoStore = true
+                    };
+                }
+
+                using (var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                {
+                    response.EnsureSuccessStatusCode();
+                    long? totalBytes = response.Content.Headers.ContentLength;
+                    if (totalBytes.HasValue && totalBytes.Value > MaxPackageBytes)
+                        throw new InvalidDataException("Skua package too large.");
+
+                    long totalRead = 0;
+                    long lastReportMs = -ProgressIntervalMs;
+                    var sw = Stopwatch.StartNew();
+                    using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var output = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, DownloadBufferSize, true))
+                    {
+                        byte[] data = new byte[DownloadBufferSize];
+                        int count;
+                        while ((count = await input.ReadAsync(data, 0, data.Length, cancellationToken).ConfigureAwait(false)) > 0)
+                        {
+                            if (totalRead + count > MaxPackageBytes) throw new InvalidDataException("Skua package too large.");
+                            await output.WriteAsync(data, 0, count, cancellationToken).ConfigureAwait(false);
+                            totalRead += count;
+                            long nowMs = sw.ElapsedMilliseconds;
+                            if (nowMs - lastReportMs >= ProgressIntervalMs)
+                            {
+                                lastReportMs = nowMs;
+                                ReportDownloadProgress(totalRead, totalBytes, sw.Elapsed.TotalSeconds);
+                            }
+                        }
+                    }
+                    ReportDownloadProgress(totalRead, totalBytes, sw.Elapsed.TotalSeconds);
+                }
+            }
+            return false;
         }
 
         private static void ReportDownloadProgress(long totalRead, long? totalBytes, double elapsedSeconds)

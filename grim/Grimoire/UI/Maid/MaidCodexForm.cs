@@ -1568,6 +1568,7 @@ namespace Grimoire.UI.Maid
                     return;
 
                 _isRunning = true;
+                Root.Instance?.RefreshMaidActive();
                 SetControlsForRunning(true);
                 RefreshTabTitle();
                 UpdateStatus("Starting...", Color.Gold);
@@ -1618,6 +1619,7 @@ namespace Grimoire.UI.Maid
                 {
                     _isRunning = false;
                     lock (_clientLock) _client = null;
+                    Root.Instance?.RefreshMaidActive();
                     SetModeChecksSilently(false, false);
                     SetControlsForRunning(false);
                     RefreshTabTitle();
@@ -1660,6 +1662,7 @@ namespace Grimoire.UI.Maid
                 }
                 _isRunning = false;
                 try { client?.Dispose(); } catch { }
+                Root.Instance?.RefreshMaidActive();
             }
 
             public void StopWorker(bool forceKillAfterTimeout)
@@ -1678,6 +1681,7 @@ namespace Grimoire.UI.Maid
                 }
 
                 _isRunning = false;
+                Root.Instance?.RefreshMaidActive();
                 UpdateStatus("Logging Out...", Color.Gold);
                 AppendLog("Logging out & stopping...");
 

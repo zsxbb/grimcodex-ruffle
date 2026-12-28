@@ -19,7 +19,7 @@ Workflow [`.github/workflows/release.yml`](release.yml) berjalan otomatis setiap
 2. **Kompilasi Optimal (`-Profile dist -UsePgo`):**
    - Mengompilasi engine Rust x64 (`runtime\grimcodex_engine.dll`) menggunakan cache `Swatinem/rust-cache` + profil PGO (`engine/pgo/aqw.profdata.zip`).
    - Mem-publish **Skua Runner** (`skua-runner/CodexSkuaRunner/CodexSkuaRunner.csproj`, self-contained .NET 8 `win-x64`) langsung dari source dan memperbarui daftar hash `vendor/skua/files.json` **sebelum** aplikasi utama di-compile.
-   - Mengompilasi aplikasi C# x64 (`grim/Project Grimlite.sln` + `GrimCodex Ruffle.exe.config`) yang ikut menanamkan `vendor/skua/files.json` terbaru.
+   - Mengompilasi aplikasi C# x64 (`grim/Project Grimlite.sln` + `GrimCodex Ruffle.exe.config`) yang ikut menanamkan `vendor/skua/files.json` terbaru dan `grim/Loader/grimoire.swf` (CI memakai file `.swf` hasil commit karena `AdobeAIRSDK\` hanya lokal).
 3. **Verifikasi, Pembuatan Release Notes & Publikasi GitHub Release (`-PackageRelease`):**
    - Memverifikasi integritas SHA-256 ZIP Skua (`scripts/skua-runtime.ps1 -VerifyZip`) dan menjalankan compile smoke test `CodexSkuaRunner.exe --compile-only`.
    - Membaca field `changelog` dari `grim/CodexBank/manifest.json` pada tag rilis (atau `release-notes/v<ver>.md` bila ada) untuk menyusun catatan rilis (**Installation & Update** + **What's New** + **Full Changelog** otomatis dari GitHub).
@@ -127,6 +127,17 @@ Set-Content $probe 'using Skua.Core.Interfaces; public class Probe { public void
 
 - **Build deterministik (hemat bandwidth):** Semua `.csproj` di `skua-runner/` memakai `Deterministic=true` dan `IncludeSourceRevisionInInformationalVersion=false` — selama source `skua-runner/` & `vendor/skua/scripts.json` tidak berubah, SHA-256 tetap sama dan user **tidak** akan mengunduh ulang `Updater-Only-Skua.zip` di rilis berikutnya.
 - **Progress & timeout updater:** Auto-updater (`AppUpdateDialog.cs`) menampilkan langkah `(1/2)` / `(2/2)` dan `SkuaRuntime.cs` menampilkan live progress MB/% di baris **Activity** jendela Skua, dengan batas timeout unduhan **30 menit** untuk keduanya.
+
+### F. Update Loader AS3 (`grim/Loader/src/` → `grimoire.swf`)
+Source loader (termasuk `SceneSkipper.as`) berada di `grim/Loader/src/grimoire/` dan di-embed langsung ke `GrimCodex Ruffle.exe` (otomatis di-sync ke `Loader\grimoire.swf` saat startup; custom SWF di `ClientConfig.cfg` tidak ditimpa):
+```powershell
+# Compile grimoire.swf saja (memakai AdobeAIRSDK + JDK 21 lokal):
+powershell -ExecutionPolicy Bypass -File .\scripts\build-loader.ps1
+
+# Atau sekalian build C# (build.ps1 otomatis menjalankan build-loader.ps1 bila AdobeAIRSDK tersedia):
+powershell -ExecutionPolicy Bypass -File build.ps1 -SkipEngine
+```
+*(WAJIB ikut meng-commit `grim/Loader/grimoire.swf` bersama perubahan `.as`, karena GitHub Actions tidak memiliki folder lokal `AdobeAIRSDK\`.)*
 
 ---
 
@@ -287,7 +298,7 @@ Hasil paket siap upload akan berada di folder `release-artifacts\` (diabaikan ol
 2. **.NET 8.0 SDK** (`8.0.413`, sama seperti di `release.yml`) untuk mem-publish `skua-runner/CodexSkuaRunner` self-contained `win-x64`.
 3. **Rust (`rustup`)** sesuai versi pada `engine/RUST_VERSION` (`rustup toolchain install <versi>`).
 4. **JDK 21** (Eclipse Temurin 21 di `PATH` / `JAVA_HOME`, atau portable di `%LOCALAPPDATA%\Programs\temurin-21`) untuk kompilasi `playerglobal` pada engine Rust.
-5. **Opsional (hanya jika mengedit `CodexInterfaceDriver.as`):** **Apache Flex SDK 4.16.1** (`bin\mxmlc.bat`) + `playerglobal.swc` 32.0 ditaruh di folder lokal `AdobeAIRSDK\` (sudah diabaikan oleh `.gitignore`, tidak dipakai di GitHub Actions).
+5. **Opsional (hanya jika mengedit `CodexInterfaceDriver.as` atau `grim/Loader/src/`):** **Apache Flex SDK 4.16.1** (`lib\mxmlc.jar`) + `playerglobal.swc` 32.0 ditaruh di folder lokal `AdobeAIRSDK\` (sudah diabaikan oleh `.gitignore`, tidak dipakai di GitHub Actions).
 
 ---
 

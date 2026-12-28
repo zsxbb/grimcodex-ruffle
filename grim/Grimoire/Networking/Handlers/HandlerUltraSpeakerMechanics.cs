@@ -311,9 +311,9 @@ namespace Grimoire.Networking.Handlers
             }
 
             // Pause bot script to prevent skill command interference
-            if (Grimoire.UI.BotManager.Instance?.ActiveBotEngine != null)
+            if (Grimoire.UI.BotManager.ExistingInstance?.ActiveBotEngine != null)
             {
-                Grimoire.UI.BotManager.Instance.ActiveBotEngine.paused = true;
+                Grimoire.UI.BotManager.ExistingInstance.ActiveBotEngine.paused = true;
             }
 
             _forceSkill = true;
@@ -391,9 +391,9 @@ namespace Grimoire.Networking.Handlers
                     _forceSkill = false;
                     
                     // Resume bot script
-                    if (Grimoire.UI.BotManager.Instance?.ActiveBotEngine != null)
+                    if (Grimoire.UI.BotManager.ExistingInstance?.ActiveBotEngine != null)
                     {
-                        Grimoire.UI.BotManager.Instance.ActiveBotEngine.paused = false;
+                        Grimoire.UI.BotManager.ExistingInstance.ActiveBotEngine.paused = false;
                     }
                     
                     Grimoire.UI.LogForm.Instance.AppendDebug($"[UltraSpeaker {_role}] 🔓 Taunt flag cleared - Script resumed");

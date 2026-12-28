@@ -139,9 +139,17 @@ if (-not (Test-Path $builtEngine)) {
     throw "Built engine DLL not found at $builtEngine."
 }
 
-# 2. Build Skua runner from source first so vendor\skua\files.json is up to date before Grimoire embeds it
+# 2. Build Loader SWF (if AdobeAIRSDK + Java present) and Skua runner before Grimoire embeds them
 $skuaTool = Join-Path $repoRoot 'scripts\skua-runtime.ps1'
+$loaderTool = Join-Path $repoRoot 'scripts\build-loader.ps1'
+$mxmlcJar = Join-Path $repoRoot 'AdobeAIRSDK\apache-flex-sdk-4.16.1-bin\lib\mxmlc.jar'
 if (-not $SkipApp) {
+    if ((Test-Path $loaderTool) -and (Test-Path $mxmlcJar)) {
+        Write-Host "=== Building Loader\grimoire.swf from AS3 source ==="
+        & powershell -ExecutionPolicy Bypass -File $loaderTool
+        if ($LASTEXITCODE -ne 0) { throw "loader SWF build failed ($LASTEXITCODE)" }
+    }
+
     & $skuaTool -Build -Destination $distDir
     if ($LASTEXITCODE -ne 0) { throw "skua-runtime build failed ($LASTEXITCODE)" }
 

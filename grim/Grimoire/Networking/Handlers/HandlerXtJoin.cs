@@ -1,4 +1,4 @@
-﻿using Grimoire.Game;
+using Grimoire.Game;
 using Grimoire.Tools;
 using Grimoire.UI;
 using System;
@@ -20,16 +20,20 @@ namespace Grimoire.Networking.Handlers
             if (!message.RawContent.Contains("You joined "))
                 return;
 
-            if (BotManager.Instance.CustomName != null)
-                BotManager.Instance.CustomName = BotManager.Instance.CustomName;
-            if (BotManager.Instance.CustomGuild != null)
-                BotManager.Instance.CustomGuild = BotManager.Instance.CustomGuild;
+            var bm = BotManager.ExistingInstance;
+            if (bm == null)
+                return;
+
+            if (bm.CustomName != null)
+                bm.CustomName = bm.CustomName;
+            if (bm.CustomGuild != null)
+                bm.CustomGuild = bm.CustomGuild;
             //if (BotManager.Instance.CustomRoom != null)
             string notice = message.Arguments[4];
             string mapname = notice.Substring(notice.IndexOf('"') + 1, notice.LastIndexOf('"') - notice.IndexOf('"') - 1);
-            if (!BotManager.Instance.chkMapSpoofer.Checked)
+            if (!bm.chkMapSpoofer.Checked)
                 return;
-            mapname = BotManager.Instance.tbMapSpoof.Text;
+            mapname = bm.tbMapSpoof.Text;
             //World.UpdateAreaName(mapname,"00FFAA,AAFFAA");
 
             //LogForm.Instance.AppendChat(string.Format("[{0:hh:mm:ss}] {1}", DateTime.Now, message.Arguments[4]));

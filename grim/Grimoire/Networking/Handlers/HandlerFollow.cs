@@ -1,4 +1,4 @@
-﻿using Grimoire.Game;
+using Grimoire.Game;
 using Grimoire.UI;
 
 namespace Grimoire.Networking.Handlers
@@ -8,7 +8,7 @@ namespace Grimoire.Networking.Handlers
     {
         public string[] HandledCommands { get; } = { "uotls" };
 
-        public string targetUsername => BotManager.Instance.tbFollowPlayer2.Text.ToLower();
+        public string targetUsername => BotManager.ExistingInstance?.tbFollowPlayer2.Text.ToLower() ?? string.Empty;
 
         public void Handle(XtMessage message)
         {

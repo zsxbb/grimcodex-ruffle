@@ -60,7 +60,7 @@ public class TauntCycle : IDisposable
                 if (count <= 0)
                 {
                     prevTarget = Player.GetTargetName;
-                    var engine = BotManager.Instance?.ActiveBotEngine;
+                    var engine = BotManager.ExistingInstance?.ActiveBotEngine;
                     if (engine != null)
                         engine.paused = true;
                     try

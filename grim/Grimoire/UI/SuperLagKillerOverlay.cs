@@ -112,6 +112,11 @@ namespace Grimoire.UI
         private const int MaxChatEntries = 150;
         private const int MaxChatLength = 200;
 
+        private static readonly Color ManaBlueColor = Color.FromArgb(46, 134, 255);
+        private static readonly Color PartyChatColor = Color.FromArgb(102, 217, 255);
+        private static readonly Color GuildChatColor = Color.FromArgb(57, 255, 20);
+        private static readonly Color WhisperChatColor = Color.FromArgb(255, 119, 204);
+
         private const int SB_VERT = 1;
         private const int WM_USER = 0x0400;
         private const int EM_GETSCROLLPOS = WM_USER + 221;
@@ -170,6 +175,7 @@ namespace Grimoire.UI
         private readonly SmoothItemListBox _lstPlayers;
         private readonly RichTextBox _rtbChat;
         private readonly Panel _chatInputHost;
+        private readonly Label _lblChatPrefix;
         private readonly TextBox _txtChat;
         private readonly Button _btnSendChat;
         private readonly Button _btnClearChat;
@@ -183,6 +189,7 @@ namespace Grimoire.UI
         private volatile string _lastWhisperFrom = "";
         private bool _isPlaceholderActive = true;
         private bool _isChatPlaceholderActive = true;
+        private bool _suppressChatTextChanged;
         private volatile string _searchQuery = "";
         private string _inventorySummaryText = "Idle";
 
@@ -316,6 +323,25 @@ namespace Grimoire.UI
                 Cursor = Cursors.IBeam
             };
 
+            _lblChatPrefix = new Label
+            {
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.Transparent,
+                Visible = false,
+                Cursor = Cursors.Hand
+            };
+            _lblChatPrefix.Click += (s, e) =>
+            {
+                if (_chatChannel == ChatSendChannel.Whisper && !string.IsNullOrEmpty(_whisperTarget))
+                {
+                    _whisperTarget = "";
+                    UpdateChatChannelButtonsVisual();
+                    RefreshChatPlaceholderIfIdle();
+                }
+                _txtChat.Focus();
+            };
+
             _txtChat = new TextBox
             {
                 BorderStyle = BorderStyle.None,
@@ -327,8 +353,10 @@ namespace Grimoire.UI
             };
             _txtChat.GotFocus += TxtChat_GotFocus;
             _txtChat.LostFocus += TxtChat_LostFocus;
+            _txtChat.TextChanged += TxtChat_TextChanged;
             _txtChat.KeyDown += TxtChat_KeyDown;
 
+            _chatInputHost.Controls.Add(_lblChatPrefix);
             _chatInputHost.Controls.Add(_txtChat);
             _chatInputHost.Click += (s, e) => _txtChat.Focus();
 
@@ -461,9 +489,17 @@ namespace Grimoire.UI
         {
             if (_isChatPlaceholderActive)
             {
-                _isChatPlaceholderActive = false;
-                _txtChat.Text = "";
-                _txtChat.ForeColor = UISkinManager.TextColor;
+                _suppressChatTextChanged = true;
+                try
+                {
+                    _isChatPlaceholderActive = false;
+                    _txtChat.Text = "";
+                    _txtChat.ForeColor = GetActiveChannelInputColor();
+                }
+                finally
+                {
+                    _suppressChatTextChanged = false;
+                }
             }
         }
 
@@ -471,10 +507,50 @@ namespace Grimoire.UI
         {
             if (string.IsNullOrEmpty(_txtChat.Text))
             {
-                _isChatPlaceholderActive = true;
-                _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
-                _txtChat.Text = GetChatPlaceholder();
+                _suppressChatTextChanged = true;
+                try
+                {
+                    _isChatPlaceholderActive = true;
+                    _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
+                    _txtChat.Text = GetChatPlaceholder();
+                }
+                finally
+                {
+                    _suppressChatTextChanged = false;
+                }
             }
+        }
+
+        private void TxtChat_TextChanged(object sender, EventArgs e)
+        {
+            if (_isChatPlaceholderActive || _suppressChatTextChanged)
+                return;
+
+            string text = _txtChat.Text ?? "";
+            if (text.Length < 3 || text[0] != '/' || text[2] != ' ')
+                return;
+
+            char c = char.ToLowerInvariant(text[1]);
+            ChatSendChannel nextChannel;
+            if (c == 's') nextChannel = ChatSendChannel.Zone;
+            else if (c == 'p') nextChannel = ChatSendChannel.Party;
+            else if (c == 'g') nextChannel = ChatSendChannel.Guild;
+            else if (c == 'w') nextChannel = ChatSendChannel.Whisper;
+            else return;
+
+            string remainder = text.Length > 3 ? text.Substring(3) : "";
+            _suppressChatTextChanged = true;
+            try
+            {
+                _txtChat.Text = remainder;
+                _txtChat.SelectionStart = remainder.Length;
+            }
+            finally
+            {
+                _suppressChatTextChanged = false;
+            }
+
+            SelectChatChannel(nextChannel, focusInput: false, resetWhisperTarget: nextChannel == ChatSendChannel.Whisper);
         }
 
         private void TxtChat_KeyDown(object sender, KeyEventArgs e)
@@ -483,6 +559,14 @@ namespace Grimoire.UI
             {
                 e.SuppressKeyPress = true;
                 SendChatMessage();
+            }
+            else if (e.KeyCode == Keys.Back && !_isChatPlaceholderActive && string.IsNullOrEmpty(_txtChat.Text) &&
+                     _chatChannel == ChatSendChannel.Whisper && !string.IsNullOrEmpty(_whisperTarget))
+            {
+                _whisperTarget = "";
+                UpdateChatChannelButtonsVisual();
+                RefreshChatPlaceholderIfIdle();
+                e.SuppressKeyPress = true;
             }
             else if (e.KeyCode == Keys.Escape && !_isChatPlaceholderActive && _txtChat.Text.Length > 0)
             {
@@ -652,8 +736,9 @@ namespace Grimoire.UI
             _rtbChat.Font = _chatFont;
 
             _chatInputHost.BackColor = inputBg;
+            _lblChatPrefix.Font = _chatBoldFont;
             _txtChat.BackColor = inputBg;
-            _txtChat.ForeColor = _isChatPlaceholderActive ? UISkinManager.SecondaryTextColor : UISkinManager.TextColor;
+            _txtChat.ForeColor = _isChatPlaceholderActive ? UISkinManager.SecondaryTextColor : GetActiveChannelInputColor();
             _txtChat.Font = _searchFont;
 
             _btnSendChat.BackColor = inputBg;
@@ -852,10 +937,21 @@ namespace Grimoire.UI
             int txtH = _txtChat.PreferredHeight;
             int txtY = Math.Max(1, (_chatInputHost.Height - txtH) / 2);
 
+            int textStartX = hPad;
+            if (_lblChatPrefix != null && _lblChatPrefix.Visible && !string.IsNullOrEmpty(_lblChatPrefix.Text))
+            {
+                const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+                Size prefSz = TextRenderer.MeasureText(_lblChatPrefix.Text, _lblChatPrefix.Font ?? _chatBoldFont ?? Font, Size.Empty, flags);
+                int maxPrefixW = Math.Max(32, _chatInputHost.Width / 2);
+                int prefixW = Math.Min(maxPrefixW, prefSz.Width + (int)Math.Round(2f * dpi));
+                _lblChatPrefix.SetBounds(hPad, 0, prefixW, _chatInputHost.Height);
+                textStartX = hPad + prefixW + (int)Math.Round(4f * dpi);
+            }
+
             _txtChat.SetBounds(
-                hPad,
+                textStartX,
                 txtY,
-                Math.Max(24, _chatInputHost.Width - hPad * 2),
+                Math.Max(24, _chatInputHost.Width - textStartX - hPad),
                 txtH);
         }
 
@@ -1199,12 +1295,12 @@ namespace Grimoire.UI
                             if (prefix == "guild")
                             {
                                 kind = ChatKind.Guild;
-                                tag = "GUILD";
+                                tag = "Guild";
                             }
                             else if (prefix == "party")
                             {
                                 kind = ChatKind.Party;
-                                tag = "PARTY";
+                                tag = "Party";
                             }
                             else if (prefix == "moderator" || prefix == "mod")
                             {
@@ -1244,7 +1340,7 @@ namespace Grimoire.UI
                         {
                             Time = DateTime.Now,
                             Kind = ChatKind.Whisper,
-                            Tag = fromMe ? "TO" : "FROM",
+                            Tag = fromMe ? "To" : "From",
                             Sender = fromMe ? to : from,
                             Text = rawText,
                             IsSelf = fromMe
@@ -1422,19 +1518,23 @@ namespace Grimoire.UI
 
             AppendColoredSegment($"[{entry.Time:HH:mm}] ", muted, regular);
 
+            Color channelBodyColor = bodyColor;
             if (!string.IsNullOrEmpty(entry.Tag))
             {
                 Color tagColor;
                 switch (entry.Kind)
                 {
                     case ChatKind.Guild:
-                        tagColor = Color.FromArgb(72, 199, 116);
+                        tagColor = GuildChatColor;
+                        channelBodyColor = GuildChatColor;
                         break;
                     case ChatKind.Party:
-                        tagColor = Color.FromArgb(86, 204, 242);
+                        tagColor = PartyChatColor;
+                        channelBodyColor = PartyChatColor;
                         break;
                     case ChatKind.Whisper:
-                        tagColor = Color.FromArgb(199, 125, 255);
+                        tagColor = WhisperChatColor;
+                        channelBodyColor = WhisperChatColor;
                         break;
                     case ChatKind.Mod:
                         tagColor = Color.FromArgb(242, 201, 76);
@@ -1448,15 +1548,26 @@ namespace Grimoire.UI
 
             if (!string.IsNullOrEmpty(entry.Sender))
             {
-                Color senderColor = entry.Kind == ChatKind.Whisper
-                    ? Color.FromArgb(215, 165, 255)
-                    : entry.IsSelf
-                        ? accent
-                        : Color.FromArgb(228, 228, 236);
+                Color senderColor;
+                switch (entry.Kind)
+                {
+                    case ChatKind.Party:
+                        senderColor = PartyChatColor;
+                        break;
+                    case ChatKind.Guild:
+                        senderColor = GuildChatColor;
+                        break;
+                    case ChatKind.Whisper:
+                        senderColor = WhisperChatColor;
+                        break;
+                    default:
+                        senderColor = entry.IsSelf ? accent : Color.FromArgb(228, 228, 236);
+                        break;
+                }
                 AppendColoredSegment($"{entry.Sender}: ", senderColor, bold);
             }
 
-            AppendColoredSegment(entry.Text ?? "", entry.Kind == ChatKind.System ? Color.FromArgb(242, 201, 76) : bodyColor, regular);
+            AppendColoredSegment(entry.Text ?? "", entry.Kind == ChatKind.System ? Color.FromArgb(242, 201, 76) : channelBodyColor, regular);
         }
 
         private void AppendColoredSegment(string text, Color color, Font font)
@@ -1495,16 +1606,29 @@ namespace Grimoire.UI
                 Padding = Padding.Empty
             };
             btn.FlatAppearance.BorderSize = 0;
-            btn.Click += (s, e) => SelectChatChannel(channel, focusInput: true);
+            btn.Click += (s, e) =>
+            {
+                bool resetWhisper = channel == ChatSendChannel.Whisper &&
+                                    _chatChannel == ChatSendChannel.Whisper &&
+                                    !string.IsNullOrEmpty(_whisperTarget);
+                SelectChatChannel(channel, focusInput: true, resetWhisperTarget: resetWhisper);
+            };
             return btn;
         }
 
-        private void SelectChatChannel(ChatSendChannel channel, bool focusInput)
+        private void SelectChatChannel(ChatSendChannel channel, bool focusInput, bool resetWhisperTarget = false)
         {
             _chatChannel = channel;
-            if (channel == ChatSendChannel.Whisper && string.IsNullOrEmpty(_whisperTarget) && !string.IsNullOrEmpty(_lastWhisperFrom))
+            if (channel == ChatSendChannel.Whisper)
             {
-                _whisperTarget = _lastWhisperFrom;
+                if (resetWhisperTarget)
+                {
+                    _whisperTarget = "";
+                }
+                else if (string.IsNullOrEmpty(_whisperTarget) && !string.IsNullOrEmpty(_lastWhisperFrom))
+                {
+                    _whisperTarget = _lastWhisperFrom;
+                }
             }
             UpdateChatChannelButtonsVisual();
             RefreshChatPlaceholderIfIdle();
@@ -1514,22 +1638,70 @@ namespace Grimoire.UI
             }
         }
 
-        private void UpdateChatChannelButtonsVisual()
+        private Color GetActiveChannelInputColor()
         {
-            ApplyChannelButtonStyle(_btnChZone, _chatChannel == ChatSendChannel.Zone, Color.FromArgb(62, 102, 148));
-            ApplyChannelButtonStyle(_btnChParty, _chatChannel == ChatSendChannel.Party, Color.FromArgb(30, 118, 150));
-            ApplyChannelButtonStyle(_btnChGuild, _chatChannel == ChatSendChannel.Guild, Color.FromArgb(30, 122, 76));
-            ApplyChannelButtonStyle(_btnChWhisper, _chatChannel == ChatSendChannel.Whisper, Color.FromArgb(118, 56, 168));
+            switch (_chatChannel)
+            {
+                case ChatSendChannel.Party:
+                    return PartyChatColor;
+                case ChatSendChannel.Guild:
+                    return GuildChatColor;
+                case ChatSendChannel.Whisper:
+                    return WhisperChatColor;
+                default:
+                    return UISkinManager.TextColor;
+            }
         }
 
-        private void ApplyChannelButtonStyle(Button btn, bool active, Color activeBg)
+        private void UpdateChatChannelButtonsVisual()
+        {
+            ApplyChannelButtonStyle(_btnChZone, _chatChannel == ChatSendChannel.Zone, Color.FromArgb(62, 102, 148), Color.White);
+            ApplyChannelButtonStyle(_btnChParty, _chatChannel == ChatSendChannel.Party, Color.FromArgb(32, 138, 176), Color.White);
+            ApplyChannelButtonStyle(_btnChGuild, _chatChannel == ChatSendChannel.Guild, Color.FromArgb(28, 148, 42), Color.White);
+            ApplyChannelButtonStyle(_btnChWhisper, _chatChannel == ChatSendChannel.Whisper, Color.FromArgb(198, 66, 148), Color.White);
+
+            if (_lblChatPrefix != null && !_lblChatPrefix.IsDisposed)
+            {
+                switch (_chatChannel)
+                {
+                    case ChatSendChannel.Party:
+                        _lblChatPrefix.Text = "[Party]";
+                        _lblChatPrefix.ForeColor = PartyChatColor;
+                        _lblChatPrefix.Visible = true;
+                        break;
+                    case ChatSendChannel.Guild:
+                        _lblChatPrefix.Text = "[Guild]";
+                        _lblChatPrefix.ForeColor = GuildChatColor;
+                        _lblChatPrefix.Visible = true;
+                        break;
+                    case ChatSendChannel.Whisper:
+                        _lblChatPrefix.Text = string.IsNullOrEmpty(_whisperTarget) ? "[Whisper]" : $"[To {_whisperTarget}]";
+                        _lblChatPrefix.ForeColor = WhisperChatColor;
+                        _lblChatPrefix.Visible = true;
+                        break;
+                    default:
+                        _lblChatPrefix.Text = "";
+                        _lblChatPrefix.Visible = false;
+                        break;
+                }
+            }
+
+            if (_txtChat != null && !_txtChat.IsDisposed)
+            {
+                _txtChat.ForeColor = _isChatPlaceholderActive ? UISkinManager.SecondaryTextColor : GetActiveChannelInputColor();
+            }
+
+            LayoutChatInnerControls();
+        }
+
+        private void ApplyChannelButtonStyle(Button btn, bool active, Color activeBg, Color activeFg)
         {
             if (btn == null || btn.IsDisposed)
                 return;
 
             Color inactiveBg = Color.FromArgb(38, 38, 46);
             btn.BackColor = active ? activeBg : inactiveBg;
-            btn.ForeColor = active ? Color.White : UISkinManager.SecondaryTextColor;
+            btn.ForeColor = active ? activeFg : UISkinManager.SecondaryTextColor;
             btn.FlatAppearance.MouseOverBackColor = active ? activeBg : UISkinManager.HoverColor;
             btn.FlatAppearance.MouseDownBackColor = active ? activeBg : UISkinManager.PressedColor;
             if (_miniBtnFont != null)
@@ -1541,13 +1713,13 @@ namespace Grimoire.UI
             switch (_chatChannel)
             {
                 case ChatSendChannel.Party:
-                    return "Message to party (/s to switch)...";
+                    return "Type party message...";
                 case ChatSendChannel.Guild:
-                    return "Message to guild (/s to switch)...";
+                    return "Type guild message...";
                 case ChatSendChannel.Whisper:
                     return string.IsNullOrEmpty(_whisperTarget)
-                        ? "Type: /w <name> <message>"
-                        : $"Whisper to {_whisperTarget}...";
+                        ? "<name> <message>"
+                        : "Type whisper message...";
                 default:
                     return ChatPlaceholder;
             }
@@ -1560,8 +1732,20 @@ namespace Grimoire.UI
 
             if (_isChatPlaceholderActive)
             {
-                _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
-                _txtChat.Text = GetChatPlaceholder();
+                _suppressChatTextChanged = true;
+                try
+                {
+                    _txtChat.ForeColor = UISkinManager.SecondaryTextColor;
+                    _txtChat.Text = GetChatPlaceholder();
+                }
+                finally
+                {
+                    _suppressChatTextChanged = false;
+                }
+            }
+            else
+            {
+                _txtChat.ForeColor = GetActiveChannelInputColor();
             }
         }
 
@@ -1697,11 +1881,9 @@ namespace Grimoire.UI
                 {
                     if (rest.Length == 0)
                     {
-                        SelectChatChannel(ChatSendChannel.Whisper, focusInput: false);
+                        SelectChatChannel(ChatSendChannel.Whisper, focusInput: false, resetWhisperTarget: true);
                         _txtChat.Text = "";
                         _txtChat.Focus();
-                        if (string.IsNullOrEmpty(_whisperTarget))
-                            AppendSystemChatNotice("Usage: /w <player> <message>");
                         return;
                     }
 
@@ -1728,8 +1910,27 @@ namespace Grimoire.UI
 
             if (sendChannel == ChatSendChannel.Whisper && string.IsNullOrEmpty(sendTarget))
             {
-                AppendSystemChatNotice("Select whisper target first: /w <player> <message>");
-                return;
+                string wTarget;
+                string wMsg;
+                ParseWhisperCommand(msg, out wTarget, out wMsg);
+                if (!string.IsNullOrEmpty(wTarget))
+                {
+                    _whisperTarget = wTarget;
+                    sendTarget = wTarget;
+                    UpdateChatChannelButtonsVisual();
+                    if (wMsg.Length == 0)
+                    {
+                        _txtChat.Text = "";
+                        _txtChat.Focus();
+                        return;
+                    }
+                    msg = wMsg;
+                }
+                else
+                {
+                    AppendSystemChatNotice("Select whisper target first: /w <player> <message>");
+                    return;
+                }
             }
 
             if (msg.Length > MaxChatLength)
@@ -2213,12 +2414,12 @@ namespace Grimoire.UI
 
                 py += (int)Math.Round(20f * dpi);
 
-                // Player MP Bar
+                // Player MP Bar (always AQW blue regardless of UI Skin accent)
                 float mpRatio = snap.MpMax > 0 ? Math.Min(1f, Math.Max(0f, (float)snap.Mp / snap.MpMax)) : 0f;
                 string mpVal = snap.MpMax > 0
                     ? $"{snap.Mp.ToString("N0", CultureInfo.InvariantCulture)} / {snap.MpMax.ToString("N0", CultureInfo.InvariantCulture)}"
                     : snap.Mp.ToString("N0", CultureInfo.InvariantCulture);
-                DrawStatBar(g, playerRect.X + pad, py, innerW, dpi, "MP", mpVal, mpRatio, accent, text, subText, barLabelFont, barValueFont);
+                DrawStatBar(g, playerRect.X + pad, py, innerW, dpi, "MP", mpVal, mpRatio, ManaBlueColor, text, subText, barLabelFont, barValueFont);
 
                 // Target Card
                 Rectangle targetRect = _targetCardRect;

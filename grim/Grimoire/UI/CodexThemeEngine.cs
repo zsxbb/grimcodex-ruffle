@@ -172,6 +172,7 @@ namespace Grimoire.UI
         {
             if (form == null || form.IsDisposed) return;
             if (form.AutoScaleMode != AutoScaleMode.None) return;
+            if (form.IsHandleCreated && form.InvokeRequired) return;
             if (_dpiScaledForms.TryGetValue(form, out _)) return;
 
             _dpiScaledForms.Add(form, new object());

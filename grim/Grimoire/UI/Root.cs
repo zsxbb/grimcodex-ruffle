@@ -84,6 +84,29 @@ namespace Grimoire.UI
             _skuaMenu.Checked = active;
             _skuaMenu.Invalidate();
         }
+        internal void RefreshMaidActive()
+        {
+            if (IsDisposed || Disposing || maidStrip == null || maidStrip.IsDisposed) return;
+            Action update = () =>
+            {
+                if (IsDisposed || Disposing || maidStrip == null || maidStrip.IsDisposed) return;
+                bool active = Maid.MaidRemake.IsPluginEnabled || Maid.MaidCodexForm.IsAnyWorkerRunning;
+                if (maidStrip.Checked != active)
+                {
+                    maidStrip.Checked = active;
+                    maidStrip.Invalidate();
+                    darkMenuStrip1?.Invalidate();
+                }
+            };
+            if (InvokeRequired && IsHandleCreated)
+            {
+                try { BeginInvoke(update); } catch { }
+            }
+            else
+            {
+                update();
+            }
+        }
         internal volatile string SkuaTarget;
         public ToolStripMenuItem pluginsStrip;
         private ToolStripMenuItem aboutToolStripMenuItem;
@@ -616,18 +639,85 @@ namespace Grimoire.UI
             nTray.Dispose();
         }
 
+        private static void EnsureBundledLoaderSwf(string exeDir, string targetSwfPath)
+        {
+            try
+            {
+                using (Stream res = typeof(Root).Assembly.GetManifestResourceStream("grimoire.swf"))
+                {
+                    if (res == null) return;
+                    byte[] embedded;
+                    using (var ms = new MemoryStream((int)res.Length))
+                    {
+                        res.CopyTo(ms);
+                        embedded = ms.ToArray();
+                    }
+
+                    bool needsWrite = !File.Exists(targetSwfPath);
+                    if (!needsWrite)
+                    {
+                        try
+                        {
+                            byte[] existing = File.ReadAllBytes(targetSwfPath);
+                            needsWrite = existing.Length != embedded.Length || !existing.SequenceEqual(embedded);
+                        }
+                        catch
+                        {
+                            needsWrite = true;
+                        }
+                    }
+
+                    if (needsWrite)
+                    {
+                        string dir = Path.GetDirectoryName(targetSwfPath);
+                        if (!string.IsNullOrEmpty(dir))
+                            Directory.CreateDirectory(dir);
+                        string tmp = targetSwfPath + ".tmp";
+                        File.WriteAllBytes(tmp, embedded);
+                        if (File.Exists(targetSwfPath))
+                            File.Replace(tmp, targetSwfPath, null);
+                        else
+                            File.Move(tmp, targetSwfPath);
+                    }
+                }
+
+                string legacyDriver = Path.Combine(exeDir, "Mods", "grim_scene_skip_v1.swf");
+                if (File.Exists(legacyDriver))
+                {
+                    try { File.Delete(legacyDriver); } catch { }
+                }
+            }
+            catch { }
+        }
+
         public void InitFlashMovie(string gameSwf)
         {
             string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            string defaultLoaderPath = Path.Combine(exeDir, "Loader", "grimoire.swf");
             string swfPath = null;
+            bool isDefaultLoader = string.IsNullOrEmpty(gameSwf);
             if (!string.IsNullOrEmpty(gameSwf))
             {
                 try
                 {
                     string rel = gameSwf.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
                     swfPath = Path.Combine(exeDir, rel);
+                    isDefaultLoader = string.Equals(
+                        Path.GetFullPath(swfPath),
+                        Path.GetFullPath(defaultLoaderPath),
+                        StringComparison.OrdinalIgnoreCase);
                 }
                 catch { swfPath = null; }
+            }
+            else
+            {
+                gameSwf = @"Loader\grimoire.swf";
+                swfPath = defaultLoaderPath;
+            }
+
+            if (isDefaultLoader && !string.IsNullOrEmpty(swfPath))
+            {
+                EnsureBundledLoaderSwf(exeDir, swfPath);
             }
 
             if (string.IsNullOrEmpty(gameSwf) || string.IsNullOrEmpty(swfPath) || !File.Exists(swfPath))
@@ -2249,8 +2339,28 @@ namespace Grimoire.UI
         protected override void WndProc(ref System.Windows.Forms.Message m)
         {
             const int WM_GETMINMAXINFO = 0x0024;
+            const int WM_ENTERMENULOOP = 0x0211;
+            const int WM_EXITMENULOOP = 0x0212;
+            const int WM_ENTERSIZEMOVE = 0x0231;
+            const int WM_EXITSIZEMOVE = 0x0232;
 
-            if (m.Msg == WM_GETMINMAXINFO && this.IsHandleCreated)
+            if (m.Msg == WM_ENTERSIZEMOVE)
+            {
+                CrashWatchdog.SetSizeMoveActive(true);
+            }
+            else if (m.Msg == WM_EXITSIZEMOVE)
+            {
+                CrashWatchdog.SetSizeMoveActive(false);
+            }
+            else if (m.Msg == WM_ENTERMENULOOP)
+            {
+                CrashWatchdog.SetMenuLoopActive(true);
+            }
+            else if (m.Msg == WM_EXITMENULOOP)
+            {
+                CrashWatchdog.SetMenuLoopActive(false);
+            }
+            else if (m.Msg == WM_GETMINMAXINFO && this.IsHandleCreated)
             {
                 try
                 {
@@ -2571,7 +2681,7 @@ namespace Grimoire.UI
                     int lastManualJumpSeq = Volatile.Read(ref _manualCellJumpSeq);
                     int lastCellCheckTick = 0;
 
-                    while (!ct.IsCancellationRequested && Player.IsLoggedIn && BotManager.Instance?.ActiveBotEngine?.IsRunning != true)
+                    while (!ct.IsCancellationRequested && Player.IsLoggedIn && BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning != true)
                     {
                         int curPresetSeq = Volatile.Read(ref _skillPresetSeq);
                         if (curPresetSeq != lastPresetSeq)
@@ -2640,7 +2750,7 @@ namespace Grimoire.UI
                                 if (!Player.IsAlive ||
                                     Flash.AreaChangeSeq != lastAreaSeq ||
                                     Volatile.Read(ref _manualCellJumpSeq) != lastManualJumpSeq ||
-                                    BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+                                    BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning == true)
                                     continue;
                             }
 
@@ -2747,7 +2857,7 @@ namespace Grimoire.UI
                                             if (!Player.IsAlive ||
                                                 Flash.RespawnSeq != lastRespawnSeq ||
                                                 Flash.AreaChangeSeq != lastAreaSeq ||
-                                                BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+                                                BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning == true)
                                                 break;
 
                                             int remaining = unchecked(waitUntil - Environment.TickCount);
@@ -2758,7 +2868,7 @@ namespace Grimoire.UI
                                         if (!Player.IsAlive ||
                                             Flash.RespawnSeq != lastRespawnSeq ||
                                             Flash.AreaChangeSeq != lastAreaSeq ||
-                                            BotManager.Instance?.ActiveBotEngine?.IsRunning == true)
+                                            BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning == true)
                                             continue;
                                     }
                                 }
@@ -3170,6 +3280,7 @@ namespace Grimoire.UI
             {
                 maidCodexMenuItem.Checked = Maid.MaidCodexForm.IsAnyWorkerRunning;
             }
+            RefreshMaidActive();
         }
 
         private void maidRemakeMenuItem_Click(object sender, EventArgs e)
@@ -3317,21 +3428,22 @@ public class CustomDarkMenuRenderer : DarkMenuRenderer
         }
     }
 
-    private static bool SkuaRunning(ToolStripItem item) =>
-        item is ToolStripMenuItem menu && menu.Name == "skuaScriptsMenu" && menu.Checked;
+    private static bool IsActiveToolbarPill(ToolStripItem item) =>
+        item is ToolStripMenuItem menu && menu.Checked &&
+        (menu.Name == "skuaScriptsMenu" || menu.Name == "maidStrip");
 
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         Graphics g = e.Graphics;
         bool isActive = e.Item.Selected || (e.Item is ToolStripMenuItem mi && mi.DropDown.Visible);
 
-        bool skua = SkuaRunning(e.Item);
-        if (!isActive && !skua)
+        bool activePill = IsActiveToolbarPill(e.Item);
+        if (!isActive && !activePill)
         {
             return;
         }
 
-        Color fill = skua ? Grimoire.UI.CodexThemeEngine.GetEffectiveAccent()
+        Color fill = activePill ? Grimoire.UI.CodexThemeEngine.GetEffectiveAccent()
             : Grimoire.UI.UISkinManager.CodexStyleEnabled
             ? (e.ToolStrip.IsDropDown
                 ? Grimoire.UI.CodexThemeEngine.GetEffectiveAccent()
@@ -3368,7 +3480,7 @@ public class CustomDarkMenuRenderer : DarkMenuRenderer
         {
             e.TextColor = Grimoire.UI.UISkinManager.SecondaryTextColor;
         }
-        else if (SkuaRunning(e.Item) || (Grimoire.UI.UISkinManager.CodexStyleEnabled && isActive && e.ToolStrip.IsDropDown))
+        else if (IsActiveToolbarPill(e.Item) || (Grimoire.UI.UISkinManager.CodexStyleEnabled && isActive && e.ToolStrip.IsDropDown))
         {
             e.TextColor = Grimoire.UI.CodexThemeEngine.GetContrastingTextColor(Grimoire.UI.CodexThemeEngine.GetEffectiveAccent());
         }
