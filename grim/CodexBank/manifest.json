@@ -1,10 +1,10 @@
 {
-  "app_version": "1.5.7",
-  "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.5.7/Updater-Only-App.exe",
+  "app_version": "1.5.8",
+  "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.5.8/Updater-Only-App.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
-  "changelog": "GrimCodex Ruffle v1.5.8\nNew:\n1. Improved Cutscene Skipper: skips more in-game cutscenes (including ones without a skip button) and stays updated automatically on startup\n2. Area Stats Redesign: compact multi-column layout (up to 6 players per column) showing each player's class below their name, updated HP/MP bar colors, clearer text, and excluding your own character\n3. Overhead HP Bar Dead Indicator: displays a centered red X on overhead HP bars when a player is defeated or at 0 HP\n4. Faster Skua Downloads: downloads the Skua runtime in 4 parallel chunks with automatic fallback if needed\n5. Maid Toolbar Indicator & Room Chat: Maid highlights on the top bar when active; Super Lag Killer Room Chat now matches official /s, /p, /g, and /w colors with easier whisper target reset and an always-blue MP bar\nPatch:\n1. Stability & Freeze Fixes: fixed background-thread crashes, false freeze alerts while dragging windows or opening menus, and pipe errors when stopping Skua\n2. In-Game Integration Fixes: fixed skill readiness checks, auto-relogin reconnect handling, and restored the official AQW New Release login banner\n3. Tab Scroll Arrows: shows far-left and far-right scroll arrows only when tabs run out of space",
+  "changelog": "GrimCodex Ruffle v1.5.8\nNew:\n1. Built-in Loader Source & Cutscene Skipper: grimoire.swf is now compiled from AS3 source with integrated multi-stage SceneSkipper (auto-synced to Loader\\grimoire.swf on startup)\n2. Area Stats Redesign: compact 0.85x multi-column overlay (max 6 rows per column) with class name below player name, deeper official-style HP/MP colors, smoother Arial text, and self-exclusion\n3. Overhead HP Bar Dead Marker: shows a centered red X on overhead HP bars when a player is dead or at 0 HP\n4. Faster Skua Downloads: upgraded Skua runtime downloader to 4-chunk parallel downloads with automatic single-stream fallback\n5. Maid Toolbar Indicator & Super Lag Killer Chat: Maid shows an active pill on the top bar when running; Room Chat uses official /s, /p, /g, and /w colors with fixed whisper target reset and always-blue MP bar\nPatch:\n1. Crash & Watchdog Fixes: eliminated background-thread WinForms access crashes, false freeze alerts during window drag/menus, and unobserved Skua pipe exceptions\n2. Bridge & Loader Reliability: fixed missing IsSkillReady and ConnectTo callbacks, null guards in Caller/Player, and preserved the official AQW New Release login banner\n3. Tab Strip Scroll Arrows: shows far-left/right arrows only when tabs overflow and removes paint-time Win32 churn",
   "scripts": [
     {
       "name": "Archmage/1 Tapping Into the Arcane.gbot",
@@ -499,6 +499,6 @@
       "sha256": "05869FE656D6ABAD16381A06310F38F136110C915B90E4D7EF2F0F9A616D4992"
     }
   ],
-  "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.5.7/Updater-Only-Engine.zip",
-  "engine_dll_sha256": "BDB7CE11AC315AB760FC165BED71C1A7458B418A7869FF352BAE1995853B0300"
+  "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.5.8/Updater-Only-Engine.zip",
+  "engine_dll_sha256": "A691351E06075E3DA8D6C8AFEA1C5EB6459371C1FAB6B766F702645BD920E2D1"
 }
