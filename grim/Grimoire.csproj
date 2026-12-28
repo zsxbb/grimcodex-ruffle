@@ -483,10 +483,9 @@
     <Compile Include="Grimoire\Botting\IBotCommand.cs" />
     <Compile Include="Grimoire\Botting\IBotEngine.cs" />
     <Compile Include="Grimoire\Botting\OptionsManager.cs" />
-    <EmbeddedResource Include="Grimoire\Botting\grim_scene_skip_v1.swf">
-      <LogicalName>grim_scene_skip_v1.swf</LogicalName>
+    <EmbeddedResource Include="Loader\grimoire.swf">
+      <LogicalName>grimoire.swf</LogicalName>
     </EmbeddedResource>
-    <None Include="Grimoire\Botting\GrimSceneSkip.as" />
     <Compile Include="Grimoire\FlashTools\FlashArray.cs" />
     <Compile Include="Grimoire\FlashTools\FlashCaller.cs" />
     <Compile Include="Grimoire\FlashTools\FlashObject.cs" />

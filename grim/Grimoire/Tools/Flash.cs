@@ -479,7 +479,8 @@ namespace Grimoire.Tools
                     {
                         case "OnConnection":
                             Root.Instance.HideCharSelect();
-                            Flash.Call("SetFPS", int.Parse(ClientConfig.GetValue(ClientConfig.C_FPS)));
+                            if (int.TryParse(ClientConfig.GetValue(ClientConfig.C_FPS), out int fps) && fps > 0)
+                                Flash.Call("SetFPS", fps);
                             PacketTamperer.EnableSfcDebug();
                             break;
                         case "OnConnectionLost":
@@ -496,7 +497,6 @@ namespace Grimoire.Tools
                         SwfLoadProgress?.Invoke(pct);
                         if (pct >= 100)
                         {
-                            Flash.Call("SetTitle", $"GrimCodex Ruffle {Program.Version}");
                             CodexInterface.CodexInterfaceManager.NotifyGameSwfLoaded();
                         }
                     }

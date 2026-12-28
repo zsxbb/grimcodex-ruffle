@@ -357,6 +357,11 @@ namespace Grimoire.UI
                     try
                     {
                         var runtime = SkuaRuntime.EnsureAsync();
+                        _ = runtime.ContinueWith(
+                            t => { var _ = t.Exception; },
+                            CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
                         var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                         using (token.Register(() => cancelled.TrySetResult(true)))
                         {

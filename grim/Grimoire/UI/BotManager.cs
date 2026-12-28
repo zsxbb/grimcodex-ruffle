@@ -70,7 +70,23 @@ namespace Grimoire.UI
         };
 
         private static BotManager _instance;
-        public static BotManager Instance => (_instance == null || _instance.IsDisposed) ? (_instance = new BotManager()) : _instance;
+        public static BotManager Instance
+        {
+            get
+            {
+                if (_instance != null && !_instance.IsDisposed)
+                    return _instance;
+
+                Root root = Root.Instance;
+                if (root != null && !root.IsDisposed && root.IsHandleCreated && root.InvokeRequired)
+                {
+                    return (BotManager)root.Invoke(new Func<BotManager>(() =>
+                        (_instance == null || _instance.IsDisposed) ? (_instance = new BotManager()) : _instance));
+                }
+
+                return _instance = new BotManager();
+            }
+        }
         public static BotManager ExistingInstance => (_instance != null && !_instance.IsDisposed) ? _instance : null;
 
         public IBotEngine ActiveBotEngine

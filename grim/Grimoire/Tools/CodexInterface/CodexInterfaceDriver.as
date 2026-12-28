@@ -30,6 +30,8 @@ package {
     import flash.net.URLRequest;
     import flash.system.ApplicationDomain;
     import flash.system.LoaderContext;
+    import flash.text.AntiAliasType;
+    import flash.text.GridFitType;
     import flash.text.StaticText;
     import flash.text.TextField;
     import flash.text.TextFieldType;
@@ -371,10 +373,12 @@ package {
         // --- Adaptive Party-Style Area Stats HUD (toggled by "Codex Stats" in /who) ---
         private static const WHO_BTN_STATS_NAME:String = "__grimWhoBtnStats";
         private static const WHO_BTN_STATS_W:int = 80;
-        private static const ASTAT_CARD_W:int = 122;
-        private static const ASTAT_CARD_H:int = 32;
+        private static const ASTAT_CARD_W:int = 128;
+        private static const ASTAT_CARD_H:int = 59;
         private static const ASTAT_CARD_GAP:int = 3;
-        private static const ASTAT_BAR_H:int = 8;
+        private static const ASTAT_BAR_H:int = 12;
+        private static const ASTAT_MAX_ROWS_PER_COL:int = 6;
+        private static const ASTAT_SCALE:Number = 0.85;
         private static const ASTAT_MAX_CARDS:int = 20;
         private var _whoStatsBtn:Sprite = null;
         private var _whoStatsBtnTf:TextField = null;
@@ -11656,23 +11660,28 @@ package {
                 }
             }
 
-            if (isDead || hpVal < 0) hpVal = 0;
+            var deadFlag:Boolean = (isDead || (hasHp && hpVal <= 0));
+            if (deadFlag || hpVal < 0) hpVal = 0;
             if (hpMax > 0 && hpVal > hpMax) hpVal = hpMax;
 
             var ratio:Number = 1.0;
-            if (hasHp) {
+            if (deadFlag) {
+                ratio = 0;
+            } else if (hasHp) {
                 if (hpMax > 0) ratio = hpVal / hpMax;
                 else ratio = (hpVal > 0) ? 1.0 : 0.0;
             }
             if (ratio < 0) ratio = 0;
             else if (ratio > 1) ratio = 1;
 
-            var fillW:int = Math.round(OVERHEAD_HP_W * ratio);
-            if (ratio > 0 && fillW < 2) fillW = 2;
+            var fillW:int = deadFlag ? 0 : Math.round(OVERHEAD_HP_W * ratio);
+            if (!deadFlag && ratio > 0 && fillW < 2) fillW = 2;
 
             var fillTier:int = 0;
             var fillColor:uint = 0x00FF66;
-            if (ratio < 0.15) {
+            if (deadFlag) {
+                fillTier = 4;
+            } else if (ratio < 0.15) {
                 fillTier = 3;
                 fillColor = 0xFF1A2A;
             } else if (ratio < 0.40) {
@@ -11686,11 +11695,11 @@ package {
             if (int(entry.lastFillW) != fillW || int(entry.lastFillTier) != fillTier) {
                 entry.lastFillW = fillW;
                 entry.lastFillTier = fillTier;
-                drawOverheadHpBar(barShape.graphics, fillW, fillColor);
+                drawOverheadHpBar(barShape.graphics, fillW, fillColor, deadFlag);
             }
         }
 
-        private function drawOverheadHpBar(g:Graphics, fillW:int, fillColor:uint):void {
+        private function drawOverheadHpBar(g:Graphics, fillW:int, fillColor:uint, isDead:Boolean = false):void {
             g.clear();
             var w:Number = OVERHEAD_HP_W;
             var h:Number = OVERHEAD_HP_H;
@@ -11708,6 +11717,21 @@ package {
                 g.drawRect(x0, y0, fillW, h);
             }
             g.endFill();
+
+            if (isDead) {
+                var r:Number = 5.5;
+                g.lineStyle(4.2, 0x090C12, 0.95, false, "normal", CapsStyle.ROUND);
+                g.moveTo(-r, -r);
+                g.lineTo(r, r);
+                g.moveTo(-r, r);
+                g.lineTo(r, -r);
+                g.lineStyle(2.0, 0xFF2B3A, 1.0, false, "normal", CapsStyle.ROUND);
+                g.moveTo(-r, -r);
+                g.lineTo(r, r);
+                g.moveTo(-r, r);
+                g.lineTo(r, -r);
+                g.lineStyle(0, 0, 0);
+            }
         }
 
         private function cleanupAllHpOverlays():void {
@@ -15048,11 +15072,13 @@ package {
                 titleShadow.selectable = false;
                 titleShadow.mouseEnabled = false;
                 titleShadow.embedFonts = false;
-                titleShadow.width = 104;
-                titleShadow.height = 15;
+                titleShadow.width = 120;
+                titleShadow.height = 17;
                 titleShadow.x = 6;
-                titleShadow.y = 4;
-                titleShadow.defaultTextFormat = new TextFormat("Arial", 9.5, 0x000000, true);
+                titleShadow.y = 3;
+                titleShadow.antiAliasType = AntiAliasType.NORMAL;
+                titleShadow.gridFitType = GridFitType.NONE;
+                titleShadow.defaultTextFormat = new TextFormat("Arial", 10.5, 0x000000, false);
                 titleShadow.text = "AREA STATS";
                 hdr.addChild(titleShadow);
 
@@ -15060,11 +15086,13 @@ package {
                 titleTf.selectable = false;
                 titleTf.mouseEnabled = false;
                 titleTf.embedFonts = false;
-                titleTf.width = 104;
-                titleTf.height = 15;
+                titleTf.antiAliasType = AntiAliasType.NORMAL;
+                titleTf.gridFitType = GridFitType.NONE;
+                titleTf.width = 120;
+                titleTf.height = 17;
                 titleTf.x = 5;
-                titleTf.y = 3;
-                titleTf.defaultTextFormat = new TextFormat("Arial", 9.5, 0xFDE08D, true);
+                titleTf.y = 2;
+                titleTf.defaultTextFormat = new TextFormat("Arial", 10.5, 0xFDE08D, false);
                 titleTf.text = "AREA STATS";
                 hdr.addChild(titleTf);
 
@@ -15108,6 +15136,8 @@ package {
             }
             _areaStatsLayer.x = _areaStatsX;
             _areaStatsLayer.y = _areaStatsY;
+            _areaStatsLayer.scaleX = ASTAT_SCALE;
+            _areaStatsLayer.scaleY = ASTAT_SCALE;
             _areaStatsLayer.visible = true;
             return _areaStatsLayer;
         }
@@ -15142,8 +15172,8 @@ package {
             if (ny < 0) ny = 0;
             var stg:Stage = _areaStatsDragStage;
             if (stg != null) {
-                var maxX:Number = Math.max(0, stg.stageWidth - Math.max(40, _areaStatsLastW));
-                var maxY:Number = Math.max(0, stg.stageHeight - 28);
+                var maxX:Number = Math.max(0, stg.stageWidth - Math.max(32, _areaStatsLastW * ASTAT_SCALE));
+                var maxY:Number = Math.max(0, stg.stageHeight - Math.round(28 * ASTAT_SCALE));
                 if (nx > maxX) nx = maxX;
                 if (ny > maxY) ny = maxY;
             }
@@ -15216,21 +15246,41 @@ package {
             var bg:Shape = new Shape();
             root.addChild(bg);
 
+            var barX:int = 5;
+            var barW:int = ASTAT_CARD_W - 10;
+
             var nameTf:TextField = new TextField();
             nameTf.selectable = false;
             nameTf.mouseEnabled = false;
             nameTf.embedFonts = false;
-            nameTf.x = 5;
+            nameTf.wordWrap = false;
+            nameTf.multiline = false;
+            nameTf.antiAliasType = AntiAliasType.NORMAL;
+            nameTf.gridFitType = GridFitType.NONE;
+            nameTf.x = barX;
             nameTf.y = 1;
-            nameTf.width = ASTAT_CARD_W - 10;
-            nameTf.height = 13;
-            nameTf.defaultTextFormat = new TextFormat("Arial", 7.8, 0xFFFFFF, true);
+            nameTf.width = barW;
+            nameTf.height = 16;
+            nameTf.defaultTextFormat = new TextFormat("Arial", 10, 0xFFFFFF, false);
             root.addChild(nameTf);
 
-            var barX:int = 5;
-            var barW:int = ASTAT_CARD_W - 10;
-            var hpY:int = 13;
-            var mpY:int = 22;
+            var classTf:TextField = new TextField();
+            classTf.selectable = false;
+            classTf.mouseEnabled = false;
+            classTf.embedFonts = false;
+            classTf.wordWrap = false;
+            classTf.multiline = false;
+            classTf.antiAliasType = AntiAliasType.NORMAL;
+            classTf.gridFitType = GridFitType.NONE;
+            classTf.x = barX;
+            classTf.y = 14;
+            classTf.width = barW;
+            classTf.height = 15;
+            classTf.defaultTextFormat = new TextFormat("Arial", 9, 0xE4E4E7, false);
+            root.addChild(classTf);
+
+            var hpY:int = 30;
+            var mpY:int = hpY + ASTAT_BAR_H + 2;
 
             var hpFill:Shape = new Shape();
             hpFill.x = barX;
@@ -15242,16 +15292,22 @@ package {
             mpFill.y = mpY;
             root.addChild(mpFill);
 
+            var shFmt:TextFormat = new TextFormat("Arial", 9.5, 0x000000, false);
+            shFmt.align = "center";
+            var txFmt:TextFormat = new TextFormat("Arial", 9.5, 0xFFFFFF, false);
+            txFmt.align = "center";
+
             var hpTxtShadow:TextField = new TextField();
             hpTxtShadow.selectable = false;
             hpTxtShadow.mouseEnabled = false;
             hpTxtShadow.embedFonts = false;
+            hpTxtShadow.antiAliasType = AntiAliasType.NORMAL;
+            hpTxtShadow.gridFitType = GridFitType.NONE;
+            hpTxtShadow.alpha = 0.72;
             hpTxtShadow.x = barX + 1;
-            hpTxtShadow.y = hpY - 2;
+            hpTxtShadow.y = hpY - 1;
             hpTxtShadow.width = barW;
-            hpTxtShadow.height = 12;
-            var shFmt:TextFormat = new TextFormat("Arial", 7.2, 0x000000, true);
-            shFmt.align = "center";
+            hpTxtShadow.height = 15;
             hpTxtShadow.defaultTextFormat = shFmt;
             root.addChild(hpTxtShadow);
 
@@ -15259,12 +15315,12 @@ package {
             hpTxt.selectable = false;
             hpTxt.mouseEnabled = false;
             hpTxt.embedFonts = false;
+            hpTxt.antiAliasType = AntiAliasType.NORMAL;
+            hpTxt.gridFitType = GridFitType.NONE;
             hpTxt.x = barX;
-            hpTxt.y = hpY - 3;
+            hpTxt.y = hpY - 2;
             hpTxt.width = barW;
-            hpTxt.height = 12;
-            var txFmt:TextFormat = new TextFormat("Arial", 7.2, 0xFFFFFF, true);
-            txFmt.align = "center";
+            hpTxt.height = 15;
             hpTxt.defaultTextFormat = txFmt;
             root.addChild(hpTxt);
 
@@ -15272,10 +15328,13 @@ package {
             mpTxtShadow.selectable = false;
             mpTxtShadow.mouseEnabled = false;
             mpTxtShadow.embedFonts = false;
+            mpTxtShadow.antiAliasType = AntiAliasType.NORMAL;
+            mpTxtShadow.gridFitType = GridFitType.NONE;
+            mpTxtShadow.alpha = 0.72;
             mpTxtShadow.x = barX + 1;
-            mpTxtShadow.y = mpY - 2;
+            mpTxtShadow.y = mpY - 1;
             mpTxtShadow.width = barW;
-            mpTxtShadow.height = 12;
+            mpTxtShadow.height = 15;
             mpTxtShadow.defaultTextFormat = shFmt;
             root.addChild(mpTxtShadow);
 
@@ -15283,10 +15342,12 @@ package {
             mpTxt.selectable = false;
             mpTxt.mouseEnabled = false;
             mpTxt.embedFonts = false;
+            mpTxt.antiAliasType = AntiAliasType.NORMAL;
+            mpTxt.gridFitType = GridFitType.NONE;
             mpTxt.x = barX;
-            mpTxt.y = mpY - 3;
+            mpTxt.y = mpY - 2;
             mpTxt.width = barW;
-            mpTxt.height = 12;
+            mpTxt.height = 15;
             mpTxt.defaultTextFormat = txFmt;
             root.addChild(mpTxt);
 
@@ -15294,6 +15355,7 @@ package {
                 root: root,
                 bg: bg,
                 nameTf: nameTf,
+                classTf: classTf,
                 hpFill: hpFill,
                 mpFill: mpFill,
                 hpTxt: hpTxt,
@@ -15339,6 +15401,24 @@ package {
             try { myTarget = (myAv != null && ("target" in myAv)) ? myAv.target : null; } catch (e4:*) {}
             if (uoTree == null) return;
 
+            var myLow:String = "";
+            var myUid:int = 0;
+            try {
+                if (myAv != null) {
+                    if ("uid" in myAv && myAv.uid != null) myUid = int(myAv.uid);
+                    if (myAv.dataLeaf != null) {
+                        if (myUid <= 0 && ("entID" in myAv.dataLeaf) && myAv.dataLeaf.entID != null) myUid = int(myAv.dataLeaf.entID);
+                        if (("strUsername" in myAv.dataLeaf) && myAv.dataLeaf.strUsername != null) myLow = String(myAv.dataLeaf.strUsername).toLowerCase();
+                    }
+                    if (myLow.length == 0 && myAv.objData != null && ("strUsername" in myAv.objData) && myAv.objData.strUsername != null) {
+                        myLow = String(myAv.objData.strUsername).toLowerCase();
+                    }
+                }
+                if (myLow.length == 0 && _gameRoot != null && ("sfc" in _gameRoot) && _gameRoot.sfc != null && ("myUserName" in _gameRoot.sfc) && _gameRoot.sfc.myUserName != null) {
+                    myLow = String(_gameRoot.sfc.myUserName).toLowerCase();
+                }
+            } catch (eMe:*) {}
+
             var entries:Array = [];
             for (var k:String in uoTree) {
                 var leaf:Object = uoTree[k];
@@ -15347,7 +15427,10 @@ package {
                 if (nm.length == 0) continue;
                 var low:String = nm.toLowerCase();
                 var uid:int = ("entID" in leaf && leaf.entID != null) ? int(leaf.entID) : 0;
+                if (myLow.length > 0 && low == myLow) continue;
+                if (myUid > 0 && uid == myUid) continue;
                 var av:Object = resolveWhoAvatar(avatars, myAv, low, uid);
+                if (myAv != null && av == myAv) continue;
 
                 var hp:int = -1;
                 var hpMax:int = -1;
@@ -15357,6 +15440,15 @@ package {
 
                 var dl:Object = (av != null && av.dataLeaf != null) ? av.dataLeaf : null;
                 var od:Object = (av != null && av.objData != null) ? av.objData : null;
+
+                var clsName:String = "";
+                if (od != null && ("strClassName" in od) && od.strClassName != null && String(od.strClassName).length > 0) {
+                    clsName = String(od.strClassName);
+                } else if ("strClassName" in leaf && leaf.strClassName != null && String(leaf.strClassName).length > 0) {
+                    clsName = String(leaf.strClassName);
+                } else if (dl != null && ("strClassName" in dl) && dl.strClassName != null && String(dl.strClassName).length > 0) {
+                    clsName = String(dl.strClassName);
+                }
 
                 if ("intHP" in leaf && leaf.intHP != null) hp = int(leaf.intHP);
                 else if (dl != null && "intHP" in dl && dl.intHP != null) hp = int(dl.intHP);
@@ -15383,6 +15475,7 @@ package {
                 entries.push({
                     name: nm.toUpperCase(),
                     nameLower: low,
+                    cls: clsName,
                     av: av,
                     isTarget: (myTarget != null && av != null && av == myTarget),
                     hp: hp,
@@ -15401,9 +15494,8 @@ package {
                 entries.length = ASTAT_MAX_CARDS;
             }
             var n:int = entries.length;
-            var cols:int = (n > 8) ? 2 : 1;
-            var rows:int = int((n + cols - 1) / cols);
-            if (rows < 1) rows = 1;
+            var cols:int = (n > ASTAT_MAX_ROWS_PER_COL) ? int((n + ASTAT_MAX_ROWS_PER_COL - 1) / ASTAT_MAX_ROWS_PER_COL) : 1;
+            var rows:int = (cols > 1) ? ASTAT_MAX_ROWS_PER_COL : Math.max(1, n);
 
             var holderW:Number = cols * ASTAT_CARD_W + (cols - 1) * ASTAT_CARD_GAP;
             var holderH:Number = rows * ASTAT_CARD_H + (rows - 1) * ASTAT_CARD_GAP;
@@ -15453,24 +15545,25 @@ package {
                     continue;
                 }
                 if (!cRoot.visible) cRoot.visible = true;
-                var col:int = (cols == 2) ? int(i / rows) : 0;
-                var rowIdx:int = (cols == 2) ? (i % rows) : i;
+                var col:int = (cols > 1) ? int(i / ASTAT_MAX_ROWS_PER_COL) : 0;
+                var rowIdx:int = (cols > 1) ? (i % ASTAT_MAX_ROWS_PER_COL) : i;
                 cRoot.x = col * (ASTAT_CARD_W + ASTAT_CARD_GAP);
                 cRoot.y = rowIdx * (ASTAT_CARD_H + ASTAT_CARD_GAP);
 
                 var ent:Object = entries[i];
                 _areaStatsCardTarget[cRoot] = ent;
 
-                var sig:String = ent.name + "|" + ent.hp + "|" + ent.hpMax + "|" + ent.mp + "|" + ent.mpMax + "|" + (ent.isDead ? "1" : "0") + "|" + (ent.isTarget ? "1" : "0");
+                var clsStr:String = (ent.cls != null) ? String(ent.cls) : "";
+                var sig:String = ent.name + "|" + clsStr + "|" + ent.hp + "|" + ent.hpMax + "|" + ent.mp + "|" + ent.mpMax + "|" + (ent.isDead ? "1" : "0") + "|" + (ent.isTarget ? "1" : "0");
                 if (!force && sig == c.lastSig) continue;
                 c.lastSig = sig;
 
-                // Card background + border (matches dark AQW party card style)
+                // Card background + border (matches official AQW portrait plate tone)
                 var cbg:Graphics = Shape(c.bg).graphics;
                 cbg.clear();
-                var borderCol:uint = ent.isTarget ? 0xEAB308 : (ent.isDead ? 0x52525B : 0x3F3F46);
-                cbg.beginFill(0x16161B, ent.isDead ? 0.65 : 0.90);
-                cbg.lineStyle(1.2, borderCol, 0.95);
+                var borderCol:uint = ent.isTarget ? 0xEAB308 : (ent.isDead ? 0x52525B : 0x5A5652);
+                cbg.beginFill(0x272727, ent.isDead ? 0.65 : 0.90);
+                cbg.lineStyle(1.0, borderCol, 0.92);
                 cbg.drawRoundRect(0, 0, ASTAT_CARD_W, ASTAT_CARD_H, 6, 6);
                 cbg.endFill();
 
@@ -15478,12 +15571,18 @@ package {
                 nmTf.text = String(ent.name);
                 nmTf.textColor = ent.isDead ? 0xA1A1AA : 0xFFFFFF;
 
-                var barW:Number = Number(c.barW);
+                var clsTf:TextField = c.classTf as TextField;
+                clsTf.text = clsStr;
+                clsTf.textColor = ent.isDead ? 0x8A8A94 : 0xE4E4E7;
 
-                // HP bar (two-tone glossy red like AQW Your Party)
+                var barW:Number = Number(c.barW);
+                var barTopH:Number = ASTAT_BAR_H * 0.62;
+                var barBotH:Number = ASTAT_BAR_H - barTopH;
+
+                // HP bar (slightly deeper crimson red)
                 var hpG:Graphics = Shape(c.hpFill).graphics;
                 hpG.clear();
-                hpG.beginFill(0x2B0909, 0.95);
+                hpG.beginFill(0x240809, 0.92);
                 hpG.drawRect(0, 0, barW, ASTAT_BAR_H);
                 hpG.endFill();
                 var hpRatio:Number = 0;
@@ -15492,25 +15591,26 @@ package {
                 }
                 if (hpRatio > 0) {
                     var hw:Number = barW * hpRatio;
-                    hpG.beginFill(0xEF2323, 1.0);
-                    hpG.drawRect(0, 0, hw, ASTAT_BAR_H * 0.5);
+                    hpG.beginFill(0xDC161A, 1.0);
+                    hpG.drawRect(0, 0, hw, barTopH);
                     hpG.endFill();
-                    hpG.beginFill(0x990F0F, 1.0);
-                    hpG.drawRect(0, ASTAT_BAR_H * 0.5, hw, ASTAT_BAR_H * 0.5);
+                    hpG.beginFill(0x960E12, 1.0);
+                    hpG.drawRect(0, barTopH, hw, barBotH);
                     hpG.endFill();
-                    // Subtle glossy top highlight
-                    hpG.beginFill(0xFF8A8A, 0.35);
-                    hpG.drawRect(0, 0, hw, 2);
+                    hpG.beginFill(0xF08088, 0.50);
+                    hpG.drawRect(0, 0, hw, 1);
                     hpG.endFill();
                 }
+                hpG.lineStyle(1, 0x1A1A1E, 0.78);
+                hpG.drawRect(-0.5, -0.5, barW + 1, ASTAT_BAR_H + 1);
                 var hpLabel:String = (ent.hp >= 0) ? String(ent.hp) : "--";
                 TextField(c.hpTxt).text = hpLabel;
                 TextField(c.hpTxtShadow).text = hpLabel;
 
-                // MP bar (two-tone glossy blue like AQW Your Party)
+                // MP bar (slightly deeper royal blue)
                 var mpG:Graphics = Shape(c.mpFill).graphics;
                 mpG.clear();
-                mpG.beginFill(0x0B1936, 0.95);
+                mpG.beginFill(0x09142B, 0.92);
                 mpG.drawRect(0, 0, barW, ASTAT_BAR_H);
                 mpG.endFill();
                 var mpRatio:Number = 0;
@@ -15519,16 +15619,18 @@ package {
                 }
                 if (mpRatio > 0) {
                     var mw:Number = barW * mpRatio;
-                    mpG.beginFill(0x3B82F6, 1.0);
-                    mpG.drawRect(0, 0, mw, ASTAT_BAR_H * 0.5);
+                    mpG.beginFill(0x3174D1, 1.0);
+                    mpG.drawRect(0, 0, mw, barTopH);
                     mpG.endFill();
-                    mpG.beginFill(0x1E40AF, 1.0);
-                    mpG.drawRect(0, ASTAT_BAR_H * 0.5, mw, ASTAT_BAR_H * 0.5);
+                    mpG.beginFill(0x1F2CA3, 1.0);
+                    mpG.drawRect(0, barTopH, mw, barBotH);
                     mpG.endFill();
-                    mpG.beginFill(0x93C5FD, 0.35);
-                    mpG.drawRect(0, 0, mw, 2);
+                    mpG.beginFill(0x8BB4F5, 0.50);
+                    mpG.drawRect(0, 0, mw, 1);
                     mpG.endFill();
                 }
+                mpG.lineStyle(1, 0x1A1A1E, 0.78);
+                mpG.drawRect(-0.5, -0.5, barW + 1, ASTAT_BAR_H + 1);
                 var mpLabel:String = (ent.mp >= 0) ? String(ent.mp) : "--";
                 TextField(c.mpTxt).text = mpLabel;
                 TextField(c.mpTxtShadow).text = mpLabel;

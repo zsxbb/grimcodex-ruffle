@@ -120,6 +120,7 @@ namespace Grimoire.UI.Maid
         {
             resetSpecials();
             bool toggle = cbEnablePlugin.Checked;
+            Root.Instance?.RefreshMaidActive();
             // OptionsManager.SetSkipCutscenes();
             if (toggle)
             {

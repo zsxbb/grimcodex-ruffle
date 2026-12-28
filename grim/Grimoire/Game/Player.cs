@@ -298,22 +298,22 @@ namespace Grimoire.Game
         /// Set Skill Cooldown.
         /// <param name="index">Skill index</param>
         /// <param name="value">Skill cooldown value</param>
-        public static void SetSkillCooldown(string index, string value) => Flash.Call<int>("SetSkillCooldown", new string[2] { index, value });
+        public static void SetSkillCooldown(string index, string value) => Flash.Call("SetSkillCooldown", new string[2] { index, value });
 
         /// <summary>
         /// Set Skill Range.
         /// <param name="index"></param>
-        public static void SetSkillRange(string index, string value) => Flash.Call<int>("SetSkillRange", new string[2] { index, value });
+        public static void SetSkillRange(string index, string value) => Flash.Call("SetSkillRange", new string[2] { index, value });
 
         /// <summary>
         /// Set Skill Mana.
         /// <param name="index"></param>
-        public static void SetSkillMana(string index, string value) => Flash.Call<int>("SetSkillMana", new string[2] { index, value });
+        public static void SetSkillMana(string index, string value) => Flash.Call("SetSkillMana", new string[2] { index, value });
 
         /// <summary>
         /// Auto Target PvP.
         /// <param name="index"></param>
-        public static void SetTargetPvP(string username) => Flash.Call<int>("SetTargetPvP", new string[1] { username });
+        public static void SetTargetPvP(string username) => Flash.Call("SetTargetPvP", new string[1] { username });
 
         /// <summary>
         /// Get Avatars in Map.
@@ -448,7 +448,10 @@ namespace Grimoire.Game
                 return (int)AuraManager.SelfAura.GetRemainingTime(auraName);
             }
 
-            string[] aura = (Flash.Call<string>("AuraDuration", isSelf.ToString(), auraName).Split('/'));
+            string raw = Flash.Call<string>("AuraDuration", isSelf.ToString(), auraName);
+            if (string.IsNullOrEmpty(raw))
+                return 0;
+            string[] aura = raw.Split('/');
             if (aura.Length < 2)
                 return 0;
             int.TryParse(aura[1], out int runTime);

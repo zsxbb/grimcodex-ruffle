@@ -241,9 +241,16 @@ namespace Grimoire.Tools
                     process.BeginOutputReadLine();
                     process.BeginErrorReadLine();
                     using (token.Register(() => Task.Run(() => Kill(process))))
+                    using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
-                        var connect = pipe.WaitForConnectionAsync();
-                        var first = await Task.WhenAny(connect, exit.Task, Task.Delay(120000, token));
+                        var connect = pipe.WaitForConnectionAsync(connectCts.Token);
+                        _ = connect.ContinueWith(
+                            t => { var _ = t.Exception; },
+                            CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                        var first = await Task.WhenAny(connect, exit.Task, Task.Delay(120000, connectCts.Token));
+                        connectCts.Cancel();
                         token.ThrowIfCancellationRequested();
                         if (first == connect)
                         {
@@ -282,6 +289,8 @@ namespace Grimoire.Tools
                     foreach (string line in output.GetConsumingEnumerable(token))
                         await writer.WriteLineAsync(line);
                 }
+                catch (OperationCanceledException) { }
+                catch (ObjectDisposedException) { }
                 catch (IOException) { pipe.Dispose(); }
             });
             Flash.FlashCall += OnPacket;
@@ -312,7 +321,10 @@ namespace Grimoire.Tools
                 Flash.FlashCall -= OnPacket;
                 output.CompleteAdding();
                 pipe.Dispose();
-                try { await send; } catch (ObjectDisposedException) { }
+                try { await send; }
+                catch (ObjectDisposedException) { }
+                catch (OperationCanceledException) { }
+                catch (IOException) { }
             }
         }
 
@@ -588,7 +600,7 @@ namespace Grimoire.Tools
                         case "canComplete": return Flash.Call<bool>("CanComplete", arg);
                         case "getGameObjectKey": return ReadGame("getGameObject", arg + "." + args.ElementAtOrDefault(1));
                         case "getMapMonsters": return MapMonsters(token);
-                        case "canUseSkill": return Flash.Call<bool>("IsSkillReady", arg);
+                        case "canUseSkill": return Player.SkillAvailable(arg) == 0;
                         case "useSkill": return await attack(activeTarget ?? "*");
                         case "getPlayers": return ReadGame("PlayersInMap");
                         default: return ReadGame(function, args);

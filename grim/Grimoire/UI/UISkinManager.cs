@@ -309,6 +309,7 @@ namespace Grimoire.UI
         public static void ApplyThemeToControl(Control ctrl)
         {
             if (ctrl == null || ctrl.IsDisposed) return;
+            if (ctrl.IsHandleCreated && ctrl.InvokeRequired) return;
 
             Form ownerForm = ctrl as Form ?? ctrl.FindForm();
             bool isDenseForm = ownerForm is BotManager || (ownerForm != null && ownerForm.GetType().Name == "BotManager");

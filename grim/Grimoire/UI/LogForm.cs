@@ -100,13 +100,31 @@ namespace Grimoire.UI
 			}
 		}
 
+		private static LogForm _instance;
+
+		public static LogForm ExistingInstance => (_instance != null && !_instance.IsDisposed) ? _instance : null;
+
 		public static LogForm Instance
 		{
-			get;
+			get
+			{
+				if (_instance != null && !_instance.IsDisposed)
+					return _instance;
+
+				Root root = Root.Instance;
+				if (root != null && !root.IsDisposed && root.IsHandleCreated && root.InvokeRequired)
+				{
+					return (LogForm)root.Invoke(new Func<LogForm>(() =>
+						(_instance == null || _instance.IsDisposed) ? (_instance = new LogForm()) : _instance));
+				}
+
+				return _instance = new LogForm();
+			}
 		}
 
 		public LogForm()
 		{
+			_instance = this;
 			InitializeComponent();
 			logRec = new DebugLogger(this);
 			// default: not logging
@@ -722,11 +740,6 @@ namespace Grimoire.UI
             this.tableLayoutPanel1.ResumeLayout(false);
             this.ResumeLayout(false);
 
-		}
-
-		static LogForm()
-		{
-			Instance = new LogForm();
 		}
 
 		private void changeColorToolStripMenuItem_Click(object sender, EventArgs e)

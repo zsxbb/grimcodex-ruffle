@@ -28,6 +28,8 @@ namespace Grimoire.Tools
         private static readonly object FileLock = new object();
         private static int _installed;
         private static volatile bool _stopping;
+        private static volatile bool _inSizeMoveLoop;
+        private static volatile bool _inMenuLoop;
         private static Thread _watchdogThread;
         private static Thread _uiThread;
 
@@ -77,6 +79,16 @@ namespace Grimoire.Tools
         public static void Shutdown()
         {
             _stopping = true;
+        }
+
+        public static void SetSizeMoveActive(bool active)
+        {
+            _inSizeMoveLoop = active;
+        }
+
+        public static void SetMenuLoopActive(bool active)
+        {
+            _inMenuLoop = active;
         }
 
         public static void BeginFlashCall(string functionName)
@@ -188,6 +200,8 @@ namespace Grimoire.Tools
         {
             long initialTicks = GetTickCount64Safe();
             Volatile.Write(ref _lastUiPongTicks, initialTicks);
+            long prevLoopTicks = initialTicks;
+            long pingSentTicks = initialTicks;
             long lastFreezeReportTicks = 0;
             bool inFreeze = false;
             long freezeStartTicks = 0;
@@ -201,27 +215,47 @@ namespace Grimoire.Tools
                     if (_stopping)
                         break;
 
+                    long now = GetTickCount64Safe();
+                    long loopDelta = unchecked(now - prevLoopTicks);
+                    prevLoopTicks = now;
+
+                    // Ignore large clock jumps caused by system sleep / modern standby.
+                    if (loopDelta > PingIntervalMs * 4L)
+                    {
+                        Volatile.Write(ref _lastUiPongTicks, now);
+                        pingSentTicks = now;
+                        inFreeze = false;
+                        continue;
+                    }
+
                     Root root = Root.Instance;
                     if (root == null || root.IsDisposed || !root.IsHandleCreated)
                     {
-                        Volatile.Write(ref _lastUiPongTicks, GetTickCount64Safe());
+                        Volatile.Write(ref _lastUiPongTicks, now);
+                        pingSentTicks = now;
                         pingPending = 0;
                         inFreeze = false;
                         continue;
                     }
 
-                    long now = GetTickCount64Safe();
+                    if (_inSizeMoveLoop || _inMenuLoop)
+                    {
+                        pingSentTicks = now;
+                        inFreeze = false;
+                        continue;
+                    }
 
                     if (Volatile.Read(ref pingPending) == 0)
                     {
                         if (inFreeze)
                         {
-                            long totalFreezeMs = unchecked(Volatile.Read(ref _lastUiPongTicks) - freezeStartTicks);
+                            long totalFreezeMs = Math.Max(0, unchecked(Volatile.Read(ref _lastUiPongTicks) - freezeStartTicks));
                             WriteReport($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [FREEZE RECOVERED] UI responsive again after {totalFreezeMs} ms{Environment.NewLine}");
                             AppendDebugSafe($"[Watchdog] UI freeze recovered ({totalFreezeMs} ms).");
                             inFreeze = false;
                         }
 
+                        pingSentTicks = now;
                         Interlocked.Exchange(ref pingPending, 1);
                         try
                         {
@@ -238,14 +272,13 @@ namespace Grimoire.Tools
                         continue;
                     }
 
-                    long lastPong = Volatile.Read(ref _lastUiPongTicks);
-                    long stallMs = unchecked(now - lastPong);
+                    long stallMs = unchecked(now - pingSentTicks);
                     if (stallMs >= FreezeThresholdMs)
                     {
                         if (!inFreeze)
                         {
                             inFreeze = true;
-                            freezeStartTicks = lastPong;
+                            freezeStartTicks = pingSentTicks;
                         }
 
                         if (lastFreezeReportTicks == 0 || unchecked(now - lastFreezeReportTicks) >= FreezeReportCooldownMs)
@@ -263,10 +296,12 @@ namespace Grimoire.Tools
 
         private static string BuildFreezeReport(long stallMs)
         {
+            // Capture the UI thread stack immediately before gathering metadata so the trace
+            // reflects the actual stall rather than post-recovery WaitMessage().
+            string uiStack = TryCaptureUiStackTrace();
             var sb = new StringBuilder();
             sb.AppendLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [FREEZE DETECTED] UI unresponsive for {stallMs} ms");
             AppendContextSnapshot(sb, includeUiDiagnostics: true);
-            string uiStack = TryCaptureUiStackTrace();
             if (!string.IsNullOrEmpty(uiStack))
             {
                 sb.AppendLine("UIThreadStack:");
@@ -320,7 +355,7 @@ namespace Grimoire.Tools
                     sb.AppendLine($"ActiveFlashCall: {activeCall} ({elapsed} ms)");
                 }
 
-                sb.AppendLine($"BotRunning: {BotManager.Instance?.ActiveBotEngine?.IsRunning ?? false}");
+                sb.AppendLine($"BotRunning: {BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning ?? false}");
             }
             catch { }
         }
@@ -436,7 +471,7 @@ namespace Grimoire.Tools
         {
             try
             {
-                LogForm.Instance?.AppendDebug(line + "\r\n");
+                LogForm.ExistingInstance?.AppendDebug(line + "\r\n");
             }
             catch { }
         }

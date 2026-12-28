@@ -423,7 +423,9 @@ namespace Grimoire.Game
             }
             //_realmap = data != null ? data.areaName : Player.Map;
             //Console.WriteLine("saved realmap name : " + realmap);
-            string spoof = BotManager.Instance.tbMapSpoof.Text;
+            string spoof = BotManager.ExistingInstance?.tbMapSpoof.Text;
+            if (string.IsNullOrEmpty(spoof))
+                return;
             Flash.SetGameObject("world.strAreaName", spoof);
             if (data != null && data.strMapName == "house")
                 Flash.SetGameObject("world.objHouseData.unm", spoof);
