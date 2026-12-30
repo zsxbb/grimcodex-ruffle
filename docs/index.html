@@ -261,21 +261,17 @@
           </div>
           <div class="cap-item">
             <h3 data-i18n="cap.ruffleTitle">Ruffle Settings (Built-in)</h3>
-            <p data-i18n="cap.ruffleDesc">Right-click the game screen to open it—switch Graphics (Auto, Vulkan, DX12),
-              Scale, Smooth Motion, Mute Audio, Show FPS, or Clean RAM.</p>
+            <p data-i18n="cap.ruffleDesc">Right-click the game screen to open it—switch Graphics (Auto, Vulkan, DX12,
+              OpenGL), Scale, Smooth Motion, Mute Audio, Show FPS, or Clean RAM.</p>
           </div>
         </div>
 
         <div class="workbench-shell" aria-label="Interactive CODEX Interface and Tools simulator">
           <div class="workbench-groups" role="group" aria-label="Feature category">
-            <button type="button" class="wb-group-btn" data-wb-group="interface" aria-pressed="true">
-              <span data-i18n="wb.groupInterface">Codex Interface</span>
-              <span class="wb-group-count">4</span>
-            </button>
-            <button type="button" class="wb-group-btn" data-wb-group="tools" aria-pressed="false">
-              <span data-i18n="wb.groupTools">Codex Tools</span>
-              <span class="wb-group-count">8</span>
-            </button>
+            <button type="button" class="wb-group-btn" data-wb-group="interface" aria-pressed="true"
+              data-i18n="wb.groupInterface">Codex Interface</button>
+            <button type="button" class="wb-group-btn" data-wb-group="tools" aria-pressed="false"
+              data-i18n="wb.groupTools">Codex Tools</button>
           </div>
           <div class="workbench-tabs" role="tablist" aria-label="CODEX features">
             <button type="button" role="tab" id="wtab-codexui" data-wb-group="interface" aria-selected="true"
@@ -694,8 +690,8 @@
                   or client restarts needed.
                 </p>
                 <ul class="wb-points">
-                  <li data-i18n="wb.ruffleP1">Adjust render Scale (%), switch Graphics backend (Auto, Vulkan, DX12),
-                    or toggle Smooth Motion and Mute Audio.</li>
+                  <li data-i18n="wb.ruffleP1">Adjust render Scale (%), switch Graphics backend (Auto, Vulkan, DX12,
+                    OpenGL), or toggle Smooth Motion and Mute Audio.</li>
                   <li data-i18n="wb.ruffleP2">Monitor live RAM usage, pick a memory limit, click Clean RAM, or toggle
                     Show FPS on screen.</li>
                 </ul>
@@ -739,6 +735,8 @@
                         <button type="button" class="ruffle-seg-btn" data-gfx="Vulkan"
                           aria-pressed="false">Vulkan</button>
                         <button type="button" class="ruffle-seg-btn" data-gfx="DX12" aria-pressed="true">DX12</button>
+                        <button type="button" class="ruffle-seg-btn" data-gfx="OpenGL"
+                          aria-pressed="false">OpenGL</button>
                       </div>
                     </div>
                   </div>
