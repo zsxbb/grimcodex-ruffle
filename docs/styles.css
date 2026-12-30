@@ -649,15 +649,18 @@ img {
 }
 
 .engraving-link {
-  color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
   text-decoration: underline;
+  text-decoration-color: rgba(242, 104, 126, 0.55);
   text-underline-offset: 3px;
-  word-break: break-word;
-  transition: opacity 150ms var(--ease-out);
+  white-space: nowrap;
+  transition: color 150ms var(--ease-out), text-decoration-color 150ms var(--ease-out);
 }
 
 .engraving-link:hover {
-  opacity: 0.85;
+  color: var(--accent-red);
+  text-decoration-color: var(--accent-red);
 }
 
 .engraving-frame-link {
@@ -698,11 +701,71 @@ img {
   overflow: hidden;
 }
 
+.workbench-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  background-color: var(--bg-alt);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.wb-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-radius: var(--radius-sharp);
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+
+.wb-group-btn:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.wb-group-btn[aria-pressed="true"] {
+  background-color: var(--surface-2);
+  color: var(--text);
+  border-color: var(--accent-solid);
+  box-shadow: inset 0 -2px 0 var(--accent-solid);
+}
+
+.wb-group-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background-color: var(--bg-alt);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+}
+
+.wb-group-btn[aria-pressed="true"] .wb-group-count {
+  color: var(--accent-contrast);
+  background-color: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+
 .workbench-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 12px;
+  padding: 10px 12px;
   background-color: var(--surface-2);
   border-bottom: 1px solid var(--hairline);
 }

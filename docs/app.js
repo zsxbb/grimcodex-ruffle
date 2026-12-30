@@ -48,13 +48,15 @@
       "plates.c3Desc": "Includes built-in quest and boss scripts, searchable AQW maps for /join, and animated chat emojis.",
       "plates.c4Tag": "#4 SKUA RUNTIME",
       "plates.c4Title": "Skua Integrated",
-      "plates.c4DescPre": "Run C# Skua scripts directly inside GrimCodex. Powered by ",
-      "plates.c4DescPost": ". Support them.",
+      "plates.c4DescPre": "Run C# scripts seamlessly right inside GrimCodex. Powered by ",
+      "plates.c4DescPost": " — support them on GitHub.",
       "feat.title": "What You Get Inside",
+      "wb.groupInterface": "Codex Interface",
+      "wb.groupTools": "Codex Tools",
       "wb.tabSkill": "Skill Moment",
       "wb.tabTaunt": "Loop Taunt",
       "wb.tabVoice": "Voice Chat",
-      "wb.tabCodexUi": "Codex Interface",
+      "wb.tabCodexUi": "In-Game UI",
       "wb.tabBypass": "Bypass Map",
       "wb.tabPinner": "Quest Pinner",
       "wb.tabAlchemist": "Alchemist",
@@ -243,13 +245,15 @@
       "plates.c3Desc": "Tersedia skrip quest dan boss bawaan, pencarian map AQW untuk /join cepat, serta emoji animasi di chat.",
       "plates.c4Tag": "#4 RUNTIME SKUA",
       "plates.c4Title": "Skua Integrated",
-      "plates.c4DescPre": "Jalankan skrip C# Skua langsung di dalam GrimCodex. Didukung oleh ",
-      "plates.c4DescPost": ". Dukung mereka.",
+      "plates.c4DescPre": "Jalankan skrip C# langsung di dalam GrimCodex. Didukung oleh ",
+      "plates.c4DescPost": " — dukung mereka di GitHub.",
       "feat.title": "Fitur Utama di Dalam Aplikasi",
+      "wb.groupInterface": "Codex Interface",
+      "wb.groupTools": "Codex Tools",
       "wb.tabSkill": "Skill Moment",
       "wb.tabTaunt": "Loop Taunt",
       "wb.tabVoice": "Voice Chat",
-      "wb.tabCodexUi": "Codex Interface",
+      "wb.tabCodexUi": "UI In-Game",
       "wb.tabBypass": "Bypass Map",
       "wb.tabPinner": "Quest Pinner",
       "wb.tabAlchemist": "Alchemist",
@@ -1292,15 +1296,15 @@
       }
       const ohNm = document.createElement("div");
       ohNm.className = "cx-oh-name";
-      ohNm.textContent = "Vongola <Lord of Order>";
+      ohNm.textContent = "GrimCodex <Lord of Order>";
       ohBox.append(track, ohNm);
       stage.appendChild(ohBox);
 
       const players = [
-        { name: "VONGOLA", cls: "Lord of Order", hp: cur.hp, max: 3670, mp: 100, dead: cur.dead },
-        { name: "IMBRIS", cls: "Arcana Invoker", hp: 2950, max: 2950, mp: 100, dead: false },
-        { name: "LUES", cls: "Chrono ShadowHunter", hp: 2760, max: 2760, mp: 85, dead: false },
-        { name: "REEZEXX", cls: "Legion Revenant", hp: 2835, max: 2835, mp: 100, dead: false }
+        { name: "STAND", cls: "Lord of Order", hp: cur.hp, max: 3670, mp: 100, dead: cur.dead },
+        { name: "STRONG", cls: "Arcana Invoker", hp: 2950, max: 2950, mp: 100, dead: false },
+        { name: "WITH", cls: "Chrono ShadowHunter", hp: 2760, max: 2760, mp: 85, dead: false },
+        { name: "PALESTINE", cls: "Legion Revenant", hp: 2835, max: 2835, mp: 100, dead: false }
       ];
       const panel = document.createElement("div");
       panel.className = "cx-astat-panel";
@@ -1403,9 +1407,10 @@
       const whoList = document.createElement("div");
       whoList.className = "cx-who-list";
       const rows = [
-        { name: "Lues", cls: "Chrono ShadowHunter", lvl: 100, hp: 2760, pots: ["Fate Tonic", "Battle Elixir"] },
-        { name: "Imbris", cls: "Arcana Invoker", lvl: 100, hp: 2950, pots: ["Sage Tonic", "Potent Malevolence"] },
-        { name: "Vongola", cls: "Lord of Order", lvl: 100, hp: 3670, pots: ["Scroll of Enrage"] }
+        { name: "Stand", cls: "Lord of Order", lvl: 100, hp: 3670, pots: ["Scroll of Enrage"] },
+        { name: "Strong", cls: "Arcana Invoker", lvl: 100, hp: 2950, pots: ["Sage Tonic", "Potent Malevolence"] },
+        { name: "With", cls: "Chrono ShadowHunter", lvl: 100, hp: 2760, pots: ["Fate Tonic", "Battle Elixir"] },
+        { name: "Palestine", cls: "Legion Revenant", lvl: 100, hp: 2835, pots: ["Sage Tonic", "Potent Honor"] }
       ];
       rows.forEach((r) => {
         const div = document.createElement("div");
@@ -1548,11 +1553,16 @@
   }
 
   function setupWorkbench() {
+    const groupBtns = Array.from(document.querySelectorAll(".wb-group-btn[data-wb-group]"));
     const tabs = Array.from(document.querySelectorAll('[role="tab"].wb-tab'));
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"].wb-panel'));
     if (!tabs.length) return;
 
+    const lastTabByGroup = {};
+
     function activateTab(tab, moveFocus = false) {
+      const grp = tab.getAttribute("data-wb-group");
+      if (grp) lastTabByGroup[grp] = tab;
       tabs.forEach((item) => {
         const selected = item === tab;
         item.setAttribute("aria-selected", String(selected));
@@ -1565,20 +1575,48 @@
       if (moveFocus) tab.focus();
     }
 
-    tabs.forEach((tab, index) => {
+    function activateGroup(groupName) {
+      groupBtns.forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute("data-wb-group") === groupName));
+      });
+      let firstVisible = null;
+      tabs.forEach((tab) => {
+        const inGroup = tab.getAttribute("data-wb-group") === groupName;
+        tab.hidden = !inGroup;
+        if (inGroup && !firstVisible) firstVisible = tab;
+      });
+      const targetTab = (lastTabByGroup[groupName] && !lastTabByGroup[groupName].hidden)
+        ? lastTabByGroup[groupName]
+        : firstVisible;
+      if (targetTab) activateTab(targetTab, false);
+    }
+
+    groupBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const grp = btn.getAttribute("data-wb-group");
+        if (grp) activateGroup(grp);
+      });
+    });
+
+    tabs.forEach((tab) => {
       tab.addEventListener("click", () => activateTab(tab, false));
       tab.addEventListener("keydown", (e) => {
+        const visibleTabs = tabs.filter((t) => !t.hidden);
+        const index = visibleTabs.indexOf(tab);
+        if (index < 0) return;
         let next = null;
-        if (e.key === "ArrowRight") next = (index + 1) % tabs.length;
-        else if (e.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        if (e.key === "ArrowRight") next = (index + 1) % visibleTabs.length;
+        else if (e.key === "ArrowLeft") next = (index - 1 + visibleTabs.length) % visibleTabs.length;
         else if (e.key === "Home") next = 0;
-        else if (e.key === "End") next = tabs.length - 1;
+        else if (e.key === "End") next = visibleTabs.length - 1;
         if (next !== null) {
           e.preventDefault();
-          activateTab(tabs[next], true);
+          activateTab(visibleTabs[next], true);
         }
       });
     });
+
+    activateGroup("interface");
 
     // 1. Skill Moment
     const skillHp = document.getElementById("sim-skill-hp");

@@ -220,10 +220,10 @@
             <div class="engraving-copy">
               <span class="engraving-num" data-i18n="plates.c4Tag">#4 SKUA RUNTIME</span>
               <h3 class="engraving-title" data-i18n="plates.c4Title">Skua Integrated</h3>
-              <p class="engraving-desc"><span data-i18n="plates.c4DescPre">Run C# Skua scripts directly inside
+              <p class="engraving-desc"><span data-i18n="plates.c4DescPre">Run C# scripts seamlessly right inside
                   GrimCodex. Powered by </span><a href="https://github.com/auqw/Skua" target="_blank"
-                  rel="noopener noreferrer" class="engraving-link">github.com/auqw/Skua</a><span
-                  data-i18n="plates.c4DescPost">. Support them.</span></p>
+                  rel="noopener noreferrer" class="engraving-link">auqw/Skua</a><span
+                  data-i18n="plates.c4DescPost"> — support them on GitHub.</span></p>
             </div>
             <a href="https://github.com/auqw/Skua" target="_blank" rel="noopener noreferrer"
               class="engraving-frame-link" aria-label="Visit Skua on GitHub">
@@ -266,32 +266,42 @@
           </div>
         </div>
 
-        <div class="workbench-shell" aria-label="Interactive CODEX Tools simulator">
-          <div class="workbench-tabs" role="tablist" aria-label="CODEX Tools">
-            <button type="button" role="tab" id="wtab-voice" aria-selected="true" aria-controls="wpanel-voice"
-              class="wb-tab" data-i18n="wb.tabVoice">Voice Chat</button>
-            <button type="button" role="tab" id="wtab-codexui" aria-selected="false" aria-controls="wpanel-codexui"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabCodexUi">Codex Interface</button>
-            <button type="button" role="tab" id="wtab-chat" aria-selected="false" aria-controls="wpanel-chat"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabChat">Chat &amp; Emojis</button>
-            <button type="button" role="tab" id="wtab-maid" aria-selected="false" aria-controls="wpanel-maid"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabMaid">Maid Codex</button>
-            <button type="button" role="tab" id="wtab-alchemist" aria-selected="false" aria-controls="wpanel-alchemist"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabAlchemist">Alchemist</button>
-            <button type="button" role="tab" id="wtab-skins" aria-selected="false" aria-controls="wpanel-skins"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabSkins">UI Skins</button>
-            <button type="button" role="tab" id="wtab-lag" aria-selected="false" aria-controls="wpanel-lag"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabLag">Super Lag Killer</button>
-            <button type="button" role="tab" id="wtab-skill" aria-selected="false" aria-controls="wpanel-skill"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabSkill">Skill Moment</button>
-            <button type="button" role="tab" id="wtab-taunt" aria-selected="false" aria-controls="wpanel-taunt"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabTaunt">Loop Taunt</button>
-            <button type="button" role="tab" id="wtab-bypass" aria-selected="false" aria-controls="wpanel-bypass"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabBypass">Bypass Map</button>
-            <button type="button" role="tab" id="wtab-pinner" aria-selected="false" aria-controls="wpanel-pinner"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabPinner">Quest Pinner</button>
-            <button type="button" role="tab" id="wtab-ruffle" aria-selected="false" aria-controls="wpanel-ruffle"
-              class="wb-tab" tabindex="-1" data-i18n="wb.tabRuffle">Ruffle Settings</button>
+        <div class="workbench-shell" aria-label="Interactive CODEX Interface and Tools simulator">
+          <div class="workbench-groups" role="group" aria-label="Feature category">
+            <button type="button" class="wb-group-btn" data-wb-group="interface" aria-pressed="true">
+              <span data-i18n="wb.groupInterface">Codex Interface</span>
+              <span class="wb-group-count">4</span>
+            </button>
+            <button type="button" class="wb-group-btn" data-wb-group="tools" aria-pressed="false">
+              <span data-i18n="wb.groupTools">Codex Tools</span>
+              <span class="wb-group-count">8</span>
+            </button>
+          </div>
+          <div class="workbench-tabs" role="tablist" aria-label="CODEX features">
+            <button type="button" role="tab" id="wtab-codexui" data-wb-group="interface" aria-selected="true"
+              aria-controls="wpanel-codexui" class="wb-tab" data-i18n="wb.tabCodexUi">In-Game UI</button>
+            <button type="button" role="tab" id="wtab-voice" data-wb-group="interface" aria-selected="false"
+              aria-controls="wpanel-voice" class="wb-tab" tabindex="-1" data-i18n="wb.tabVoice">Voice Chat</button>
+            <button type="button" role="tab" id="wtab-chat" data-wb-group="interface" aria-selected="false"
+              aria-controls="wpanel-chat" class="wb-tab" tabindex="-1" data-i18n="wb.tabChat">Chat &amp; Emojis</button>
+            <button type="button" role="tab" id="wtab-ruffle" data-wb-group="interface" aria-selected="false"
+              aria-controls="wpanel-ruffle" class="wb-tab" tabindex="-1" data-i18n="wb.tabRuffle">Ruffle Settings</button>
+            <button type="button" role="tab" id="wtab-maid" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-maid" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabMaid">Maid Codex</button>
+            <button type="button" role="tab" id="wtab-alchemist" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-alchemist" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabAlchemist">Alchemist</button>
+            <button type="button" role="tab" id="wtab-skins" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-skins" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabSkins">UI Skins</button>
+            <button type="button" role="tab" id="wtab-lag" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-lag" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabLag">Super Lag Killer</button>
+            <button type="button" role="tab" id="wtab-skill" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-skill" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabSkill">Skill Moment</button>
+            <button type="button" role="tab" id="wtab-taunt" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-taunt" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabTaunt">Loop Taunt</button>
+            <button type="button" role="tab" id="wtab-bypass" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-bypass" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabBypass">Bypass Map</button>
+            <button type="button" role="tab" id="wtab-pinner" data-wb-group="tools" aria-selected="false"
+              aria-controls="wpanel-pinner" class="wb-tab" tabindex="-1" hidden data-i18n="wb.tabPinner">Quest Pinner</button>
           </div>
 
           <div class="workbench-stage">
@@ -370,7 +380,7 @@
             </div>
 
             <!-- 3. Voice Chat -->
-            <div id="wpanel-voice" role="tabpanel" aria-labelledby="wtab-voice" class="wb-panel">
+            <div id="wpanel-voice" role="tabpanel" aria-labelledby="wtab-voice" class="wb-panel" hidden>
               <div class="wb-explain">
                 <h3 class="wb-title" data-i18n="wb.voiceTitle">Room Voice Chat</h3>
                 <p class="wb-desc" data-i18n="wb.voiceDesc">
@@ -632,7 +642,7 @@
             </div>
 
             <!-- 10b. Codex Interface (In-Game SWF) -->
-            <div id="wpanel-codexui" role="tabpanel" aria-labelledby="wtab-codexui" class="wb-panel" hidden>
+            <div id="wpanel-codexui" role="tabpanel" aria-labelledby="wtab-codexui" class="wb-panel">
               <div class="wb-explain">
                 <h3 class="wb-title" data-i18n="wb.codexTitle">Codex Interface (In-Game SWF)</h3>
                 <p class="wb-desc" data-i18n="wb.codexDesc">
