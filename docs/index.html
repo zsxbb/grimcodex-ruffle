@@ -20,8 +20,8 @@
     <link rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   </noscript>
-  <link rel="stylesheet" href="./styles.css?v=3">
-  <script src="./app.js?v=3" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=4">
+  <script src="./app.js?v=4" defer></script>
 </head>
 
 <body>
@@ -215,6 +215,23 @@
                 loading="lazy" class="engraving-img">
             </a>
           </article>
+
+          <article class="engraving-card">
+            <div class="engraving-copy">
+              <span class="engraving-num" data-i18n="plates.c4Tag">#4 SKUA RUNTIME</span>
+              <h3 class="engraving-title" data-i18n="plates.c4Title">Skua Integrated</h3>
+              <p class="engraving-desc"><span data-i18n="plates.c4DescPre">Run C# Skua scripts directly inside
+                  GrimCodex. Powered by </span><a href="https://github.com/auqw/Skua" target="_blank"
+                  rel="noopener noreferrer" class="engraving-link">github.com/auqw/Skua</a><span
+                  data-i18n="plates.c4DescPost">. Support them.</span></p>
+            </div>
+            <a href="https://github.com/auqw/Skua" target="_blank" rel="noopener noreferrer"
+              class="engraving-frame-link" aria-label="Visit Skua on GitHub">
+              <img src="./assets/plates/plate-skua-wings.jpg"
+                alt="Crimson halftone engraving of a flying skua bird over astrolabe rings" width="768" height="768"
+                loading="lazy" class="engraving-img">
+            </a>
+          </article>
         </div>
       </div>
     </section>
@@ -238,8 +255,9 @@
           </div>
           <div class="cap-item">
             <h3 data-i18n="cap.swfTitle">CODEX In-Game SWF Interface</h3>
-            <p data-i18n="cap.swfDesc">Enhances the game screen with an updated /who room list (HP &amp; active
-              potions), Stats Overview, Battle Analyzer, /join search, and animated emojis.</p>
+            <p data-i18n="cap.swfDesc">Upgrades AQW's native screens with Dual-Panel Bank &amp; smart Inventory,
+              Shop/Quest Owned badges, live /who &amp; Area Stats HUD, Overhead HP Bars, Boss Ribbons, Focus crosshair,
+              and a Dynamic Login Scene.</p>
           </div>
           <div class="cap-item">
             <h3 data-i18n="cap.ruffleTitle">Ruffle Settings (Built-in)</h3>
@@ -252,6 +270,8 @@
           <div class="workbench-tabs" role="tablist" aria-label="CODEX Tools">
             <button type="button" role="tab" id="wtab-voice" aria-selected="true" aria-controls="wpanel-voice"
               class="wb-tab" data-i18n="wb.tabVoice">Voice Chat</button>
+            <button type="button" role="tab" id="wtab-codexui" aria-selected="false" aria-controls="wpanel-codexui"
+              class="wb-tab" tabindex="-1" data-i18n="wb.tabCodexUi">Codex Interface</button>
             <button type="button" role="tab" id="wtab-chat" aria-selected="false" aria-controls="wpanel-chat"
               class="wb-tab" tabindex="-1" data-i18n="wb.tabChat">Chat &amp; Emojis</button>
             <button type="button" role="tab" id="wtab-maid" aria-selected="false" aria-controls="wpanel-maid"
@@ -608,6 +628,50 @@
                   </div>
                   <p class="sim-hint" id="sim-hint"></p>
                 </div>
+              </div>
+            </div>
+
+            <!-- 10b. Codex Interface (In-Game SWF) -->
+            <div id="wpanel-codexui" role="tabpanel" aria-labelledby="wtab-codexui" class="wb-panel" hidden>
+              <div class="wb-explain">
+                <h3 class="wb-title" data-i18n="wb.codexTitle">Codex Interface (In-Game SWF)</h3>
+                <p class="wb-desc" data-i18n="wb.codexDesc">
+                  Upgrades AQW's native Flash interface directly inside the game screen with no extra overlay windows.
+                  Individual visuals can be toggled anytime under Options &rarr; Codex &rarr; Interface.
+                </p>
+                <ul class="wb-points">
+                  <li data-i18n="wb.codexP1">Dual-Panel Bank &amp; Smart Inventory: independent Bank &amp; Inventory
+                    columns, rarity/AC/Gold/Legend/Favorite filters, combined search, [Q]/[E] &amp; [A]/[D] category
+                    hotkeys, Multi-select bulk transfer, vertical Class filter, real Potion/Tonic/Elixir icons,
+                    Auto-Sort, and sequential Multi-Use.</li>
+                  <li data-i18n="wb.codexP2">Shop, Merge &amp; Quest Owned Badges: displays compact Owned / Quantity
+                    pills right on Shop, Merge Shop, and Quest Reward rows.</li>
+                  <li data-i18n="wb.codexP3">Enhanced /who &amp; AREA STATS HUD: /who (U) shows live player HP and
+                    active Tonic/Elixir icons with hover tooltips; click Codex Stats for the draggable multi-column AREA
+                    STATS overlay (name, class below, HP/MP bars, click-to-target, self-excluded).</li>
+                  <li data-i18n="wb.codexP4">Overhead HP Bar ([V]): thin color-tiered HP bars above characters with a
+                    centered red X marker when a player is defeated (0 HP).</li>
+                  <li data-i18n="wb.codexP5">Boss Combat Ribbons &amp; Focus Crosshair: replaces plain yellow battle
+                    text with color-coded tapered ribbons (Hazard, CC, Skill Lock, Effect End) and upgrades Focus into a
+                    clean single-ring crosshair.</li>
+                  <li data-i18n="wb.codexP6">Dynamic Login Scene &amp; Safe Keyboard Nav: random AQW map + your last
+                    equipped outfit on login, plus safe Arrow/Space navigation that blocks accidental walking in menus.
+                  </li>
+                </ul>
+              </div>
+              <div class="wb-sim-box">
+                <div class="wb-btn-row" role="group" aria-label="Codex Interface feature previews">
+                  <button type="button" class="wb-chip-btn codex-mode-btn" data-cx-mode="stats" aria-pressed="true"
+                    data-i18n="wb.codexTabStats">Area Stats &amp; HP Bar</button>
+                  <button type="button" class="wb-chip-btn codex-mode-btn" data-cx-mode="boss" aria-pressed="false"
+                    data-i18n="wb.codexTabBoss">Boss Ribbons &amp; Focus</button>
+                  <button type="button" class="wb-chip-btn codex-mode-btn" data-cx-mode="who" aria-pressed="false"
+                    data-i18n="wb.codexTabWho">/who &amp; Owned</button>
+                  <button type="button" class="wb-chip-btn codex-mode-btn" data-cx-mode="bank" aria-pressed="false"
+                    data-i18n="wb.codexTabBank">Bank &amp; Inventory</button>
+                </div>
+                <div id="sim-codex-stage" class="cx-stage"></div>
+                <div id="sim-codex-log" class="wb-output" role="status" aria-live="polite"></div>
               </div>
             </div>
 

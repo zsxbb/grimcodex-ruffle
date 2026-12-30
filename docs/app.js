@@ -46,10 +46,15 @@
       "plates.c3Tag": "#3 SCRIPTS & MAPS",
       "plates.c3Title": "Ready-to-Use Library",
       "plates.c3Desc": "Includes built-in quest and boss scripts, searchable AQW maps for /join, and animated chat emojis.",
+      "plates.c4Tag": "#4 SKUA RUNTIME",
+      "plates.c4Title": "Skua Integrated",
+      "plates.c4DescPre": "Run C# Skua scripts directly inside GrimCodex. Powered by ",
+      "plates.c4DescPost": ". Support them.",
       "feat.title": "What You Get Inside",
       "wb.tabSkill": "Skill Moment",
       "wb.tabTaunt": "Loop Taunt",
       "wb.tabVoice": "Voice Chat",
+      "wb.tabCodexUi": "Codex Interface",
       "wb.tabBypass": "Bypass Map",
       "wb.tabPinner": "Quest Pinner",
       "wb.tabAlchemist": "Alchemist",
@@ -128,6 +133,18 @@
       "wb.ruffleDesc": "Right-click anywhere on the game screen to open the built-in Ruffle Settings panel—no extra windows or client restarts needed.",
       "wb.ruffleP1": "Adjust render Scale (%), switch Graphics backend (Auto, Vulkan, DX12), or toggle Smooth Motion and Mute Audio.",
       "wb.ruffleP2": "Monitor live RAM usage, pick a memory limit, click Clean RAM, or toggle Show FPS on screen.",
+      "wb.codexTitle": "Codex Interface (In-Game SWF)",
+      "wb.codexDesc": "Upgrades AQW's native Flash interface directly inside the game screen with no extra overlay windows. Individual visuals can be toggled anytime under Options → Codex → Interface.",
+      "wb.codexP1": "Dual-Panel Bank & Smart Inventory: independent Bank & Inventory columns, rarity/AC/Gold/Legend/Favorite filters, combined search, [Q]/[E] & [A]/[D] category hotkeys, Multi-select bulk transfer, vertical Class filter, real Potion/Tonic/Elixir icons, Auto-Sort, and sequential Multi-Use.",
+      "wb.codexP2": "Shop, Merge & Quest Owned Badges: displays compact Owned / Quantity pills right on Shop, Merge Shop, and Quest Reward rows.",
+      "wb.codexP3": "Enhanced /who & AREA STATS HUD: /who (U) shows live player HP and active Tonic/Elixir icons with hover tooltips; click Codex Stats for the draggable multi-column AREA STATS overlay (name, class below, HP/MP bars, click-to-target, self-excluded).",
+      "wb.codexP4": "Overhead HP Bar ([V]): thin color-tiered HP bars above characters with a centered red X marker when a player is defeated (0 HP).",
+      "wb.codexP5": "Boss Combat Ribbons & Focus Crosshair: replaces plain yellow battle text with color-coded tapered ribbons (Hazard, CC, Skill Lock, Effect End) and upgrades Focus into a clean single-ring crosshair.",
+      "wb.codexP6": "Dynamic Login Scene & Safe Keyboard Nav: random AQW map + your last equipped outfit on login, plus safe Arrow/Space navigation that blocks accidental walking in menus.",
+      "wb.codexTabStats": "Area Stats & HP Bar",
+      "wb.codexTabBoss": "Boss Ribbons & Focus",
+      "wb.codexTabWho": "/who & Owned",
+      "wb.codexTabBank": "Bank & Inventory",
       "sim.title": "Chat Shortcuts & Animated Emojis",
       "sim.sub": "Type /join to search AQW maps instantly, or type : to drop animated emojis right into your character speech bubble.",
       "sim.inputLabel": "Try typing /join or : emoji",
@@ -137,7 +154,7 @@
       "cap.codexTitle": "New CODEX Tools",
       "cap.codexDesc": "Adds Room Voice Chat, Maid Codex, Alchemist, Skill Moment, Loop Taunt, Quest Pinner, Bypass Map, UI Skins, and Super Lag Killer.",
       "cap.swfTitle": "CODEX In-Game SWF Interface",
-      "cap.swfDesc": "Enhances the game screen with an updated /who room list (HP & active potions), Stats Overview, Battle Analyzer, /join search, and animated emojis.",
+      "cap.swfDesc": "Upgrades AQW's native screens with Dual-Panel Bank & smart Inventory, Shop/Quest Owned badges, live /who & Area Stats HUD, Overhead HP Bars, Boss Ribbons, Focus crosshair, and a Dynamic Login Scene.",
       "cap.ruffleTitle": "Ruffle Settings (Built-in)",
       "cap.ruffleDesc": "Right-click the game screen to open it—switch Graphics (Auto, Vulkan, DX12), Scale, Smooth Motion, Mute Audio, Show FPS, or Clean RAM.",
       "bank.title": "Ready-to-Use Scripts (CodexBank)",
@@ -224,10 +241,15 @@
       "plates.c3Tag": "#3 SKRIP & MAP",
       "plates.c3Title": "Koleksi Siap Pakai",
       "plates.c3Desc": "Tersedia skrip quest dan boss bawaan, pencarian map AQW untuk /join cepat, serta emoji animasi di chat.",
+      "plates.c4Tag": "#4 RUNTIME SKUA",
+      "plates.c4Title": "Skua Integrated",
+      "plates.c4DescPre": "Jalankan skrip C# Skua langsung di dalam GrimCodex. Didukung oleh ",
+      "plates.c4DescPost": ". Dukung mereka.",
       "feat.title": "Fitur Utama di Dalam Aplikasi",
       "wb.tabSkill": "Skill Moment",
       "wb.tabTaunt": "Loop Taunt",
       "wb.tabVoice": "Voice Chat",
+      "wb.tabCodexUi": "Codex Interface",
       "wb.tabBypass": "Bypass Map",
       "wb.tabPinner": "Quest Pinner",
       "wb.tabAlchemist": "Alchemist",
@@ -306,6 +328,18 @@
       "wb.ruffleDesc": "Klik kanan di mana saja pada layar game untuk membuka menu Ruffle Settings bawaan—tanpa jendela tambahan atau restart klien.",
       "wb.ruffleP1": "Atur Scale (%) tampilan, pilih backend Graphics (Auto, Vulkan, DX12), serta nyalakan Smooth Motion atau Mute Audio.",
       "wb.ruffleP2": "Pantau pemakaian RAM secara langsung, atur batas memori, klik Clean RAM, atau tampilkan Show FPS di layar.",
+      "wb.codexTitle": "Codex Interface (UI In-Game)",
+      "wb.codexDesc": "Memperbarui antarmuka Flash bawaan AQW langsung di dalam layar game tanpa jendela tambahan. Tampilan fitur bisa diaktifkan/dimatikan kapan saja lewat Options → Codex → Interface.",
+      "wb.codexP1": "Bank Dual-Panel & Inventory Pintar: kolom Bank dan Inventory terpisah, filter rarity/AC/Gold/Legend/Favorit, pencarian gabungan, pintasan kategori [Q]/[E] & [A]/[D], Multi-select pindah massal, filter Class vertikal, ikon asli Potion/Tonic/Elixir, Auto-Sort, dan antrean Multi-Use berurutan.",
+      "wb.codexP2": "Indikator Owned di Shop, Merge & Quest: menampilkan lencana Owned / jumlah milik Anda langsung di baris Shop, Merge Shop, dan hadiah Quest.",
+      "wb.codexP3": "/who Live & HUD AREA STATS: menu /who (U) menampilkan HP live serta ikon Tonic/Elixir aktif dengan tooltip; klik Codex Stats untuk panel AREA STATS multi-kolom (nama, class di bawah nama, bar HP/MP, klik untuk target, tanpa menduplikasi karakter sendiri).",
+      "wb.codexP4": "Overhead HP Bar ([V]): bar HP tipis berwarna sesuai sisa darah di atas karakter, plus tanda X merah di tengah saat pemain mati (HP 0).",
+      "wb.codexP5": "Pita Notifikasi Boss & Ikon Focus: mengganti teks kuning biasa dengan pita berwarna (Hazard, CC, Skill Lock, Effect End) serta ikon aura Focus model bidikan ring tunggal yang bersih.",
+      "wb.codexP6": "Layar Login Dinamis & Navigasi Keyboard Aman: latar login menampilkan map AQW acak dengan outfit terakhir Anda, dan tombol panah/spasi di menu tidak membuat karakter ikut berjalan.",
+      "wb.codexTabStats": "Area Stats & HP Bar",
+      "wb.codexTabBoss": "Notif Boss & Focus",
+      "wb.codexTabWho": "/who & Owned",
+      "wb.codexTabBank": "Bank & Inventory",
       "sim.title": "Pintasan Chat & Emoji Animasi",
       "sim.sub": "Ketik /join untuk mencari map AQW seketika, atau ketik : untuk mengirim emoji animasi ke balon chat karakter.",
       "sim.inputLabel": "Coba ketik /join atau : emoji",
@@ -315,7 +349,7 @@
       "cap.codexTitle": "Fitur Baru CODEX",
       "cap.codexDesc": "Menambah Room Voice Chat, Maid Codex, Alchemist, Skill Moment, Loop Taunt, Quest Pinner, Bypass Map, UI Skins, dan Super Lag Killer.",
       "cap.swfTitle": "Antarmuka SWF CODEX In-Game",
-      "cap.swfDesc": "Memperbarui layar game dengan daftar /who (HP & potion aktif), Stats Overview, Battle Analyzer, pencarian /join, serta emoji animasi.",
+      "cap.swfDesc": "Memperbarui layar game dengan Bank Dual-Panel & Inventory pintar, lencana Owned di Shop/Quest, /who & Area Stats HUD, Overhead HP Bar, pita notif Boss, ikon Focus bersih, serta layar login dinamis.",
       "cap.ruffleTitle": "Ruffle Settings (Bawaan)",
       "cap.ruffleDesc": "Klik kanan layar game untuk membukanya—atur Graphics (Auto, Vulkan, DX12), Scale, Smooth Motion, Mute Audio, Show FPS, atau Clean RAM.",
       "bank.title": "Koleksi Skrip Siap Pakai (CodexBank)",
@@ -435,6 +469,22 @@
         ramMb: 441,
         limitMb: 1024,
         showFps: false
+      },
+      codex: {
+        mode: "stats",
+        hpStage: 0,
+        targetIdx: 0,
+        ribbonKind: "hazard",
+        ownedOn: true,
+        bankFilter: "all",
+        bankItems: [
+          { id: 1, name: "Necrotic Sword of Doom", loc: "bank", ac: true, potion: false, selected: true },
+          { id: 2, name: "Legion Revenant", loc: "bank", ac: true, potion: false, selected: false },
+          { id: 3, name: "Fate Tonic (x25)", loc: "inv", ac: false, potion: true, selected: false },
+          { id: 4, name: "Potent Battle Elixir (x20)", loc: "inv", ac: false, potion: true, selected: false },
+          { id: 5, name: "Empowered Caladbolg", loc: "inv", ac: true, potion: false, selected: false },
+          { id: 6, name: "Scroll of Enrage (x99)", loc: "bank", ac: false, potion: true, selected: false }
+        ]
       }
     }
   };
@@ -1177,6 +1227,324 @@
         ? "Di dalam aplikasi, klik kanan layar game kapan saja untuk membuka menu ini."
         : "Inside the app, right-click anywhere on the game screen to open this menu.";
     }
+
+    renderCodexUiSim(id);
+  }
+
+  function renderCodexUiSim(id) {
+    const cx = state.wb.codex;
+    const stage = document.getElementById("sim-codex-stage");
+    const log = document.getElementById("sim-codex-log");
+    if (!stage) return;
+
+    document.querySelectorAll(".codex-mode-btn").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-cx-mode") === cx.mode));
+    });
+
+    stage.innerHTML = "";
+
+    if (cx.mode === "stats") {
+      const stages = [
+        { pct: 100, color: "#00FF66", hp: 3670, dead: false, labelEn: "Healthy (100%)", labelId: "Penuh (100%)" },
+        { pct: 32, color: "#FF6B00", hp: 1175, dead: false, labelEn: "Low HP (32%)", labelId: "HP Rendah (32%)" },
+        { pct: 0, color: "#FF1A2A", hp: 0, dead: true, labelEn: "Defeated (0 HP — X)", labelId: "Mati (0 HP — tanda X)" }
+      ];
+      const cur = stages[cx.hpStage % stages.length];
+
+      const ctrlRow = document.createElement("div");
+      ctrlRow.className = "wb-btn-row";
+      const cycleBtn = document.createElement("button");
+      cycleBtn.type = "button";
+      cycleBtn.className = "btn-outline";
+      cycleBtn.textContent = id
+        ? `Ganti Status HP: ${cur.labelId}`
+        : `Cycle Overhead HP: ${cur.labelEn}`;
+      cycleBtn.addEventListener("click", () => {
+        cx.hpStage = (cx.hpStage + 1) % stages.length;
+        if (log) {
+          log.dataset.custom = "1";
+          const nxt = stages[cx.hpStage];
+          log.textContent = nxt.dead
+            ? (id ? "Pemain mati (HP 0): bar HP atas otomatis menampilkan tanda X merah di tengah." : "Player defeated (0 HP): overhead HP bar switches to a centered red X marker.")
+            : (id ? `Status bar HP atas berubah ke ${nxt.labelId}.` : `Overhead HP bar updated to ${nxt.labelEn}.`);
+        }
+        renderCodexUiSim(state.lang === "id");
+      });
+      ctrlRow.appendChild(cycleBtn);
+      stage.appendChild(ctrlRow);
+
+      const ohBox = document.createElement("div");
+      ohBox.className = "cx-overhead-box";
+      const track = document.createElement("div");
+      track.className = "cx-oh-track";
+      const fill = document.createElement("div");
+      fill.className = "cx-oh-fill";
+      fill.style.width = `${cur.pct}%`;
+      fill.style.backgroundColor = cur.color;
+      track.appendChild(fill);
+      if (cur.dead) {
+        const xSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        xSvg.setAttribute("viewBox", "0 0 16 16");
+        xSvg.setAttribute("aria-hidden", "true");
+        xSvg.setAttribute("class", "cx-oh-x");
+        xSvg.innerHTML = '<path d="M3 3L13 13M3 13L13 3" stroke="#090C12" stroke-width="4.4" stroke-linecap="round"/><path d="M3 3L13 13M3 13L13 3" stroke="#FF2B3A" stroke-width="2.1" stroke-linecap="round"/>';
+        track.appendChild(xSvg);
+      }
+      const ohNm = document.createElement("div");
+      ohNm.className = "cx-oh-name";
+      ohNm.textContent = "Vongola <Lord of Order>";
+      ohBox.append(track, ohNm);
+      stage.appendChild(ohBox);
+
+      const players = [
+        { name: "VONGOLA", cls: "Lord of Order", hp: cur.hp, max: 3670, mp: 100, dead: cur.dead },
+        { name: "IMBRIS", cls: "Arcana Invoker", hp: 2950, max: 2950, mp: 100, dead: false },
+        { name: "LUES", cls: "Chrono ShadowHunter", hp: 2760, max: 2760, mp: 85, dead: false },
+        { name: "REEZEXX", cls: "Legion Revenant", hp: 2835, max: 2835, mp: 100, dead: false }
+      ];
+      const panel = document.createElement("div");
+      panel.className = "cx-astat-panel";
+      const hdr = document.createElement("div");
+      hdr.className = "cx-astat-hdr";
+      hdr.innerHTML = `<span>AREA STATS (${players.length})</span><span style="color:#A6A6B0;font-size:0.74rem">${id ? "Klik kartu untuk target" : "Click card to target"}</span>`;
+      const grid = document.createElement("div");
+      grid.className = "cx-astat-grid";
+      players.forEach((p, idx) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `cx-astat-card${p.dead ? " is-dead" : ""}`;
+        card.setAttribute("aria-pressed", String(cx.targetIdx === idx));
+        const hpPct = p.max > 0 ? Math.round((p.hp / p.max) * 100) : 0;
+        card.innerHTML =
+          `<span class="cx-astat-nm">${p.name}</span>` +
+          `<span class="cx-astat-cls">${p.cls}</span>` +
+          `<span class="cx-bar cx-bar-hp"><span class="cx-bar-fill" style="width:${hpPct}%"></span><span class="cx-bar-val">${p.hp}</span></span>` +
+          `<span class="cx-bar cx-bar-mp"><span class="cx-bar-fill" style="width:${p.mp}%"></span><span class="cx-bar-val">${p.mp}</span></span>`;
+        card.addEventListener("click", () => {
+          cx.targetIdx = idx;
+          if (log) {
+            log.dataset.custom = "1";
+            log.textContent = id
+              ? `Target dikunci ke ${p.name} (${p.cls}) — karakter Anda sendiri tidak ditampilkan.`
+              : `Targeted ${p.name} (${p.cls}) — your own character is automatically excluded.`;
+          }
+          renderCodexUiSim(state.lang === "id");
+        });
+        grid.appendChild(card);
+      });
+      panel.append(hdr, grid);
+      stage.appendChild(panel);
+    } else if (cx.mode === "boss") {
+      const ribbons = {
+        hazard: {
+          cls: "kind-hazard",
+          label: "Hazard Alert",
+          text: "Ultra Speaker: TRUTH — Stand in the Zone!",
+          icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.5L15 13.5H1Z" fill="#D96B08" stroke="#FFD080" stroke-width="1.1"/><path d="M8 5.5V9.3" stroke="#FFF" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1" fill="#FFF"/></svg>'
+        },
+        cc: {
+          cls: "kind-cc",
+          label: "CC Alert",
+          text: "Stunned! Cannot use skills for 3s.",
+          icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="#C93B16" stroke="#FFD2BF" stroke-width="1.1"/><path d="M4.5 11.5L11.5 4.5" stroke="#FFF" stroke-width="1.6" stroke-linecap="round"/></svg>'
+        },
+        lock: {
+          cls: "kind-lock",
+          label: "Skill Lock",
+          text: "Ultra Dage: Healing is disabled (Noxious Decay)!",
+          icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="3" fill="#B91C1C" stroke="#FECACA" stroke-width="1.1"/><rect x="5" y="7.5" width="6" height="4.2" rx="1" fill="#FFF"/><path d="M6 7.5V6a2 2 0 0 1 4 0v1.5" fill="none" stroke="#FFF" stroke-width="1.3"/></svg>'
+        },
+        end: {
+          cls: "kind-end",
+          label: "Effect End",
+          text: "Focus taunt faded — ready for next turn.",
+          icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="#15803D" stroke="#BBF7D0" stroke-width="1.1"/><path d="M5 8.2L7.2 10.4L11.2 6" fill="none" stroke="#FFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        }
+      };
+
+      const btnRow = document.createElement("div");
+      btnRow.className = "wb-btn-row";
+      Object.keys(ribbons).forEach((k) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "wb-chip-btn";
+        b.setAttribute("aria-pressed", String(cx.ribbonKind === k));
+        b.textContent = ribbons[k].label;
+        b.addEventListener("click", () => {
+          cx.ribbonKind = k;
+          if (log) {
+            log.dataset.custom = "1";
+            log.textContent = id
+              ? `Pita notifikasi "${ribbons[k].label}" menggantikan teks kuning mcUpdates bawaan.`
+              : `"${ribbons[k].label}" tapered ribbon replaces plain yellow mcUpdates boss text.`;
+          }
+          renderCodexUiSim(state.lang === "id");
+        });
+        btnRow.appendChild(b);
+      });
+      stage.appendChild(btnRow);
+
+      const curR = ribbons[cx.ribbonKind] || ribbons.hazard;
+      const rib = document.createElement("div");
+      rib.className = `cx-ribbon ${curR.cls}`;
+      rib.innerHTML = `${curR.icon}<span>${curR.text}</span>`;
+      stage.appendChild(rib);
+
+      const focusRow = document.createElement("div");
+      focusRow.className = "cx-focus-row";
+      focusRow.innerHTML =
+        `<span class="cx-focus-badge">` +
+        `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#F87171" stroke-width="2"/><path d="M12 1.5V6M12 18V22.5M1.5 12H6M18 12H22.5" stroke="#FECACA" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#EF4444"/></svg>` +
+        `<span>${id ? "Ikon Aura Focus (Bidikan Ring Tunggal)" : "Focus Taunt Aura (Single-Ring Crosshair)"}</span>` +
+        `</span>` +
+        `<span style="color:#A6A6B0;font-size:0.76rem">Options &rarr; Codex</span>`;
+      stage.appendChild(focusRow);
+    } else if (cx.mode === "who") {
+      const whoList = document.createElement("div");
+      whoList.className = "cx-who-list";
+      const rows = [
+        { name: "Lues", cls: "Chrono ShadowHunter", lvl: 100, hp: 2760, pots: ["Fate Tonic", "Battle Elixir"] },
+        { name: "Imbris", cls: "Arcana Invoker", lvl: 100, hp: 2950, pots: ["Sage Tonic", "Potent Malevolence"] },
+        { name: "Vongola", cls: "Lord of Order", lvl: 100, hp: 3670, pots: ["Scroll of Enrage"] }
+      ];
+      rows.forEach((r) => {
+        const div = document.createElement("div");
+        div.className = "cx-who-row";
+        const potsHtml = r.pots.map((pt) => `<span class="cx-pot-pill">${pt}</span>`).join("");
+        div.innerHTML =
+          `<div><strong>${r.name}</strong> <span class="cx-who-meta">${r.cls} &middot; Lv ${r.lvl}</span></div>` +
+          `<div class="cx-who-right"><span class="cx-who-hp">${r.hp}</span>${potsHtml}</div>`;
+        whoList.appendChild(div);
+      });
+      stage.appendChild(whoList);
+
+      const toggleRow = document.createElement("div");
+      toggleRow.className = "wb-btn-row";
+      const ownBtn = document.createElement("button");
+      ownBtn.type = "button";
+      ownBtn.className = "wb-chip-btn";
+      ownBtn.setAttribute("aria-pressed", String(cx.ownedOn));
+      ownBtn.textContent = id
+        ? `Indikator Owned / Qty: ${cx.ownedOn ? "Aktif" : "Mati"}`
+        : `Quantity Items Indicator: ${cx.ownedOn ? "On" : "Off"}`;
+      ownBtn.addEventListener("click", () => {
+        cx.ownedOn = !cx.ownedOn;
+        if (log) {
+          log.dataset.custom = "1";
+          log.textContent = cx.ownedOn
+            ? (id ? "Lencana Owned/Qty tampil di Shop, Merge Shop, dan Quest Reward." : "Owned / Quantity badges shown on Shop, Merge Shop, and Quest Rewards.")
+            : (id ? "Lencana Owned/Qty disembunyikan sementara." : "Owned / Quantity badges hidden.");
+        }
+        renderCodexUiSim(state.lang === "id");
+      });
+      toggleRow.appendChild(ownBtn);
+      stage.appendChild(toggleRow);
+
+      const shopList = document.createElement("div");
+      shopList.className = "cx-shop-list";
+      [
+        { name: "ArchMage's Book (Merge Shop)", badge: "Owned" },
+        { name: "Darkon's Receipt (Quest Reward)", badge: "x42" }
+      ].forEach((s) => {
+        const div = document.createElement("div");
+        div.className = "cx-shop-row";
+        div.innerHTML = `<span>${s.name}</span>${cx.ownedOn ? `<span class="cx-owned-pill">${s.badge}</span>` : ""}`;
+        shopList.appendChild(div);
+      });
+      stage.appendChild(shopList);
+    } else if (cx.mode === "bank") {
+      const fRow = document.createElement("div");
+      fRow.className = "wb-btn-row";
+      [
+        { key: "all", label: id ? "Semua" : "All" },
+        { key: "ac", label: "AC" },
+        { key: "potion", label: id ? "Potion / Tonic" : "Potions" }
+      ].forEach((f) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "wb-chip-btn";
+        b.setAttribute("aria-pressed", String(cx.bankFilter === f.key));
+        b.textContent = f.label;
+        b.addEventListener("click", () => {
+          cx.bankFilter = f.key;
+          renderCodexUiSim(state.lang === "id");
+        });
+        fRow.appendChild(b);
+      });
+      const moveBtn = document.createElement("button");
+      moveBtn.type = "button";
+      moveBtn.className = "btn-primary";
+      const selCount = cx.bankItems.filter((it) => it.selected).length;
+      moveBtn.textContent = id ? `Pindah Pilihan (${selCount})` : `Move Selected (${selCount})`;
+      moveBtn.addEventListener("click", () => {
+        let moved = 0;
+        cx.bankItems.forEach((it) => {
+          if (it.selected) {
+            it.loc = it.loc === "bank" ? "inv" : "bank";
+            it.selected = false;
+            moved++;
+          }
+        });
+        if (log) {
+          log.dataset.custom = "1";
+          log.textContent = moved > 0
+            ? (id ? `${moved} item dipindahkan secara massal antara Bank dan Inventory.` : `Bulk-transferred ${moved} item(s) between Bank and Inventory.`)
+            : (id ? "Klik item di Bank atau Inventory untuk memilih lebih dari satu." : "Click items in Bank or Inventory first to multi-select them.");
+        }
+        renderCodexUiSim(state.lang === "id");
+      });
+      const useBtn = document.createElement("button");
+      useBtn.type = "button";
+      useBtn.className = "btn-outline";
+      useBtn.textContent = id ? "Multi-Use Potion" : "Multi-Use Potions";
+      useBtn.addEventListener("click", () => {
+        if (log) {
+          log.dataset.custom = "1";
+          log.textContent = id
+            ? "Antrean Multi-Use berjalan berurutan: Fate Tonic -> Potent Battle Elixir (tetap jalan meski tas ditutup)."
+            : "Sequential Multi-Use queue running: Fate Tonic -> Potent Battle Elixir (continues even if Inventory closes).";
+        }
+      });
+      fRow.append(moveBtn, useBtn);
+      stage.appendChild(fRow);
+
+      const filtered = cx.bankItems.filter((it) => {
+        if (cx.bankFilter === "ac") return it.ac;
+        if (cx.bankFilter === "potion") return it.potion;
+        return true;
+      });
+      const bGrid = document.createElement("div");
+      bGrid.className = "cx-bank-grid";
+      ["bank", "inv"].forEach((colKey) => {
+        const col = document.createElement("div");
+        col.className = "cx-bank-col";
+        const items = filtered.filter((it) => it.loc === colKey);
+        const head = document.createElement("div");
+        head.className = "cx-bank-col-head";
+        head.innerHTML = `<span>${colKey === "bank" ? "BANK [Q/E]" : "INVENTORY [A/D]"}</span><span>${items.length}</span>`;
+        col.appendChild(head);
+        items.forEach((it) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cx-bank-item";
+          btn.setAttribute("aria-pressed", String(it.selected));
+          btn.innerHTML = `<span>${it.selected ? "&#9745; " : "&#9744; "}${it.name}</span>${it.ac ? '<span class="cx-tag-ac">AC</span>' : ""}`;
+          btn.addEventListener("click", () => {
+            it.selected = !it.selected;
+            renderCodexUiSim(state.lang === "id");
+          });
+          col.appendChild(btn);
+        });
+        bGrid.appendChild(col);
+      });
+      stage.appendChild(bGrid);
+    }
+
+    if (log && !log.dataset.custom) {
+      log.textContent = id
+        ? "Pilih pratinjau di atas untuk mencoba langsung fitur Codex Interface in-game."
+        : "Pick any preview above to try Codex Interface's in-game upgrades.";
+    }
   }
 
   function setupWorkbench() {
@@ -1577,6 +1945,15 @@
         );
       });
     }
+
+    document.querySelectorAll(".codex-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.wb.codex.mode = btn.getAttribute("data-cx-mode") || "stats";
+        const log = document.getElementById("sim-codex-log");
+        if (log) delete log.dataset.custom;
+        renderCodexUiSim(state.lang === "id");
+      });
+    });
 
     renderWorkbenchContent();
   }
