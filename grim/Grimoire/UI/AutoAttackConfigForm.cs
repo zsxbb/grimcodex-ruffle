@@ -46,6 +46,7 @@ namespace Grimoire.UI
         private DarkButton btnRemove;
         private DarkButton btnClear;
         private DarkCheckBox chkWaitCd;
+        private DarkCheckBox chkAntiCounter;
         private DarkTextBox txtPreview;
         private DarkLabel lblClass;
         private DarkLabel lblPreview;
@@ -247,6 +248,12 @@ namespace Grimoire.UI
                 AutoSize = false,
                 ForeColor = Color.FromArgb(165, 195, 235)
             };
+            chkAntiCounter = new DarkCheckBox
+            {
+                Text = "Anti Counter Attack",
+                AutoSize = true,
+                Checked = ClientConfig.AutoAttackAntiCounter
+            };
             btnImportRules = new DarkButton { Text = "Import Rules" };
             btnExportRules = new DarkButton { Text = "Export Rules" };
             btnExportLegacy = new DarkButton { Text = "Export Legacy" };
@@ -257,7 +264,7 @@ namespace Grimoire.UI
                 lblClass, txtClass, btnDetect, btnEditPreset,
                 cmbKey, cmbCondition, numSafePct, btnAdd,
                 lstRotation, btnUp, btnDown, btnRemove, btnClear,
-                chkWaitCd, lblPreview, txtPreview, lblRuleLive,
+                chkWaitCd, lblPreview, txtPreview, lblRuleLive, chkAntiCounter,
                 btnImportRules, btnExportRules, btnExportLegacy, lblStatus, btnSave
             });
 
@@ -286,6 +293,11 @@ namespace Grimoire.UI
             btnClear.Click += (s, e) => ClearRotation();
             lstRotation.DoubleClick += (s, e) => LoadSelectedToBuilder();
             chkWaitCd.CheckedChanged += (s, e) => UpdatePreview();
+            chkAntiCounter.CheckedChanged += (s, e) =>
+            {
+                ClientConfig.AutoAttackAntiCounter = chkAntiCounter.Checked;
+                Root.Instance?.NotifyAntiCounterSettingChanged(chkAntiCounter.Checked);
+            };
             btnImportRules.Click += (s, e) => ImportRulePreset();
             btnExportRules.Click += (s, e) => ExportRulePreset();
             btnExportLegacy.Click += (s, e) => ExportLegacyFromRules();
@@ -436,8 +448,11 @@ namespace Grimoire.UI
             btnExportRules.SetBounds(btnImportRules.Right + gap, rulesBtnY, rBtnW, ctrlH);
             btnExportLegacy.SetBounds(btnExportRules.Right + gap, rulesBtnY, Math.Max(ScalePx(90, dpi), w - pad - (btnExportRules.Right + gap)), ctrlH);
 
-            int liveLblY = rulesBtnY - ScalePx(20, dpi);
-            lblRuleLive.SetBounds(pad, liveLblY, contentW, ScalePx(18, dpi));
+            int liveLblY = rulesBtnY - ScalePx(22, dpi);
+            int acW = Math.Max(ScalePx(130, dpi), chkAntiCounter.PreferredSize.Width);
+            int acX = w - pad - acW;
+            chkAntiCounter.Location = new Point(acX, liveLblY - ScalePx(1, dpi));
+            lblRuleLive.SetBounds(pad, liveLblY, Math.Max(ScalePx(120, dpi), acX - pad - gap), ScalePx(18, dpi));
 
             int previewBoxY = liveLblY - rowGap - ctrlH;
             txtPreview.SetBounds(pad, previewBoxY, contentW, ctrlH);
@@ -632,6 +647,8 @@ namespace Grimoire.UI
         private void ReloadConfigFromDisk()
         {
             ClientConfig.ReloadFromDisk();
+            if (chkAntiCounter != null)
+                chkAntiCounter.Checked = ClientConfig.AutoAttackAntiCounter;
             RefreshClassAutoComplete();
             RefreshSavedClassesList();
             Root.Instance?.NotifySkillPresetChanged();

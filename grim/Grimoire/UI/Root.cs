@@ -2602,6 +2602,105 @@ namespace Grimoire.UI
         private int _skillPresetSeq;
         private int _lastAutoAttackModeIndex = 0;
         private bool _suppressAutoAttackModeChanged;
+        private volatile bool _aaCounterActive;
+        private long _aaCounterUntilMs;
+        private int _aaCounterGen;
+        private int _aaCounterHooked;
+
+        private void ResetAutoAttackCounterState()
+        {
+            Interlocked.Increment(ref _aaCounterGen);
+            _aaCounterActive = false;
+            Interlocked.Exchange(ref _aaCounterUntilMs, 0);
+        }
+
+        public void NotifyAntiCounterSettingChanged(bool enabled)
+        {
+            if (!enabled)
+                ResetAutoAttackCounterState();
+        }
+
+        private bool IsAutoAttackCounterActive()
+        {
+            if (!ClientConfig.AutoAttackAntiCounter)
+                return false;
+            if (!_aaCounterActive)
+                return false;
+            long untilMs = Interlocked.Read(ref _aaCounterUntilMs);
+            if (untilMs > 0 && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= untilMs)
+            {
+                _aaCounterActive = false;
+                Interlocked.Exchange(ref _aaCounterUntilMs, 0);
+                return false;
+            }
+            return true;
+        }
+
+        private void OnAutoAttackFlashPacket(string function, params object[] args)
+        {
+            if (function != "packetFromServer" || args == null || args.Length == 0)
+                return;
+            if (!ClientConfig.AutoAttackAntiCounter)
+                return;
+            string raw = args[0] as string;
+            if (string.IsNullOrEmpty(raw))
+                return;
+
+            try
+            {
+                if (raw.IndexOf("prepares a counter attack", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    var cts = _autoAttackCts;
+                    if (cts == null || cts.IsCancellationRequested)
+                        return;
+                    CancellationToken ct = cts.Token;
+                    int gen = Interlocked.Increment(ref _aaCounterGen);
+                    Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(1500, ct).ConfigureAwait(false);
+                            if (ct.IsCancellationRequested || gen != Volatile.Read(ref _aaCounterGen))
+                                return;
+                            _aaCounterActive = true;
+                            Interlocked.Exchange(ref _aaCounterUntilMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 6000);
+                            Player.CancelAutoAttack();
+                            Player.CancelTarget();
+                            LogForm.Instance.AppendDebug("[AutoAttack] Anti Counter active: pausing attacks.\r\n");
+
+                            await Task.Delay(6000, ct).ConfigureAwait(false);
+                            if (gen == Volatile.Read(ref _aaCounterGen) && _aaCounterActive)
+                            {
+                                _aaCounterActive = false;
+                                Interlocked.Exchange(ref _aaCounterUntilMs, 0);
+                                LogForm.Instance.AppendDebug("[AutoAttack] Anti Counter ended (timeout): resuming attacks.\r\n");
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                        }
+                        catch
+                        {
+                        }
+                    }, ct);
+                    return;
+                }
+
+                if (raw.IndexOf("Counter Attack", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    raw.IndexOf("aura--", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    bool wasActive = _aaCounterActive;
+                    Interlocked.Increment(ref _aaCounterGen);
+                    _aaCounterActive = false;
+                    Interlocked.Exchange(ref _aaCounterUntilMs, 0);
+                    if (wasActive)
+                        LogForm.Instance.AppendDebug("[AutoAttack] Anti Counter ended: resuming attacks.\r\n");
+                }
+            }
+            catch
+            {
+            }
+        }
 
         public void NotifySkillPresetChanged()
         {
@@ -2660,6 +2759,9 @@ namespace Grimoire.UI
             var cts = new CancellationTokenSource();
             _autoAttackCts = cts;
             CancellationToken ct = cts.Token;
+            ResetAutoAttackCounterState();
+            if (Interlocked.Exchange(ref _aaCounterHooked, 1) == 0)
+                Flash.FlashCall2 += OnAutoAttackFlashPacket;
 
             try
             {
@@ -2714,6 +2816,7 @@ namespace Grimoire.UI
                             respawnGraceActive = false;
                             respawnReturnRetries = 0;
                             lastCellCheckTick = 0;
+                            ResetAutoAttackCounterState();
                         }
 
                         int curManualJumpSeq = Volatile.Read(ref _manualCellJumpSeq);
@@ -2741,6 +2844,7 @@ namespace Grimoire.UI
 
                         if (!Player.IsAlive)
                         {
+                            ResetAutoAttackCounterState();
                             wasDead = true;
                             if (!string.IsNullOrEmpty(lastCell) && lastCell != "null")
                             {
@@ -2837,6 +2941,17 @@ namespace Grimoire.UI
 
                         if (BotData.BotState == BotData.State.Combat)
                         {
+                            // Default-on Anti Counter for standalone Auto Attack and Auto and Pot
+                            if (IsAutoAttackCounterActive())
+                            {
+                                Player.CancelAutoAttack();
+                                Player.CancelTarget();
+                                if (ruleEngine != null)
+                                    AutoAttackConfigForm.UpdateLiveRuleStatus("Anti Counter", "-", "Boss Counter Attack active; attacks paused.", string.Empty);
+                                await Task.Delay(150, ct).ConfigureAwait(false);
+                                continue;
+                            }
+
                             if (CodexSkillForm.IsCastingPrioritySkill || CodexEnrageForm.IsCastingPrioritySkill)
                             {
                                 await Task.Delay(50, ct).ConfigureAwait(false);
@@ -2896,6 +3011,7 @@ namespace Grimoire.UI
                                         while (!ct.IsCancellationRequested && unchecked(waitUntil - Environment.TickCount) > 0)
                                         {
                                             if (!Player.IsAlive ||
+                                                IsAutoAttackCounterActive() ||
                                                 Flash.RespawnSeq != lastRespawnSeq ||
                                                 Flash.AreaChangeSeq != lastAreaSeq ||
                                                 BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning == true)
@@ -2907,13 +3023,14 @@ namespace Grimoire.UI
                                             await Task.Delay(remaining > 250 ? 250 : remaining, ct).ConfigureAwait(false);
                                         }
                                         if (!Player.IsAlive ||
+                                            IsAutoAttackCounterActive() ||
                                             Flash.RespawnSeq != lastRespawnSeq ||
                                             Flash.AreaChangeSeq != lastAreaSeq ||
                                             BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning == true)
                                             continue;
                                     }
                                 }
-                                if (listSkill[i].Type != Skill.SkillType.Label && Player.HasTarget)
+                                if (listSkill[i].Type != Skill.SkillType.Label && Player.HasTarget && !IsAutoAttackCounterActive())
                                     listSkill[i].ExecuteSkill();
                                 i++;
                                 if (i >= listSkill.Count) i = 0;
@@ -2934,6 +3051,9 @@ namespace Grimoire.UI
             {
                 if (ReferenceEquals(_autoAttackCts, cts))
                 {
+                    ResetAutoAttackCounterState();
+                    if (Interlocked.Exchange(ref _aaCounterHooked, 0) == 1)
+                        Flash.FlashCall2 -= OnAutoAttackFlashPacket;
                     _autoAttackCts = null;
                     if (!IsDisposed)
                     {

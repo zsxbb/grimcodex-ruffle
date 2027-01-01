@@ -48,6 +48,19 @@ namespace Grimoire.Tools
 				SetValue("previewOnAvatar", value.ToString().ToLower());
 			}
 		}
+		public static bool AutoAttackAntiCounter
+		{
+			get
+			{
+				string val = GetValue("autoAttackAntiCounter");
+				if (val == null) return true;
+				return val.Equals("true", System.StringComparison.OrdinalIgnoreCase) || val == "1";
+			}
+			set
+			{
+				SetValue("autoAttackAntiCounter", value.ToString().ToLower());
+			}
+		}
 		//public const string C_REPLACESKILLONLOAD = "replaceSkillOnLoadCmd";
 
 		public static string GetValue(string key)

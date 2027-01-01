@@ -502,6 +502,8 @@ namespace Grimoire.UI.Maid
             private DarkTextBox _txtPassword;
             private DarkButton _btnTogglePassword;
             private ComboBox _cmbClass;
+        private readonly List<string> _detectedClasses = new List<string>();
+        private bool _suppressClassFilter;
             private DarkButton _btnDetectClass;
             private DarkCheckBox _chkAntiCounter;
             private DarkCheckBox _chkUseHeal;
@@ -670,7 +672,7 @@ namespace Grimoire.UI.Maid
                 _fieldsGrid.Controls.Add(_txtPassword, 1, 1);
                 _fieldsGrid.Controls.Add(_btnTogglePassword, 2, 1);
 
-                // Row 2: Class (editable dropdown populated by Detect button)
+                // Row 2: Class (editable single dark searchable dropdown populated by Detect button)
                 var lblClass = CreateFieldLabel("Class");
                 _cmbClass = new ComboBox
                 {
@@ -679,8 +681,8 @@ namespace Grimoire.UI.Maid
                     FlatStyle = FlatStyle.Flat,
                     BackColor = Color.FromArgb(46, 46, 56),
                     ForeColor = Color.FromArgb(220, 220, 220),
-                    AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-                    AutoCompleteSource = AutoCompleteSource.ListItems,
+                    AutoCompleteMode = AutoCompleteMode.None,
+                    AutoCompleteSource = AutoCompleteSource.None,
                     IntegralHeight = false,
                     MaxDropDownItems = 12,
                     Margin = new Padding(0, 3, 6, 4)
@@ -689,6 +691,81 @@ namespace Grimoire.UI.Maid
                 {
                     Config.ClassName = _cmbClass.Text.Trim();
                     _onConfigChanged?.Invoke();
+                    if (_suppressClassFilter || _detectedClasses.Count == 0)
+                        return;
+                    FilterDetectedClassDropdown(_cmbClass.Text);
+                };
+                _cmbClass.SelectionChangeCommitted += (s, e) =>
+                {
+                    string picked = _cmbClass.SelectedItem as string;
+                    if (string.IsNullOrEmpty(picked))
+                        return;
+                    _suppressClassFilter = true;
+                    try
+                    {
+                        _cmbClass.BeginUpdate();
+                        try
+                        {
+                            _cmbClass.Items.Clear();
+                            foreach (string cls in _detectedClasses)
+                                _cmbClass.Items.Add(cls);
+                        }
+                        finally
+                        {
+                            _cmbClass.EndUpdate();
+                        }
+                        _cmbClass.Text = picked;
+                        _cmbClass.SelectionStart = picked.Length;
+                        _cmbClass.SelectionLength = 0;
+                        Config.ClassName = picked.Trim();
+                        _onConfigChanged?.Invoke();
+                    }
+                    finally
+                    {
+                        _suppressClassFilter = false;
+                    }
+                };
+                _cmbClass.DropDown += (s, e) =>
+                {
+                    if (_suppressClassFilter || _detectedClasses.Count == 0)
+                        return;
+                    if (_cmbClass.Items.Count < _detectedClasses.Count && string.IsNullOrWhiteSpace(_cmbClass.Text))
+                        RestoreAllDetectedClasses();
+                };
+                _cmbClass.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Escape && _cmbClass.DroppedDown)
+                    {
+                        _cmbClass.DroppedDown = false;
+                        e.Handled = true;
+                        e.SuppressKeyPress = true;
+                    }
+                    else if (e.KeyCode == Keys.Enter && _cmbClass.DroppedDown)
+                    {
+                        if (_cmbClass.SelectedIndex < 0 && _cmbClass.Items.Count > 0)
+                        {
+                            string first = _cmbClass.Items[0] as string;
+                            if (!string.IsNullOrEmpty(first))
+                            {
+                                _suppressClassFilter = true;
+                                try
+                                {
+                                    _cmbClass.Text = first;
+                                    _cmbClass.SelectionStart = first.Length;
+                                    _cmbClass.SelectionLength = 0;
+                                    Config.ClassName = first.Trim();
+                                    _onConfigChanged?.Invoke();
+                                }
+                                finally
+                                {
+                                    _suppressClassFilter = false;
+                                }
+                            }
+                        }
+                        _cmbClass.DroppedDown = false;
+                        e.Handled = true;
+                        e.SuppressKeyPress = true;
+                    }
                 };
 
                 _btnDetectClass = CreateCompactButton("Detect", 52);
@@ -1330,7 +1407,117 @@ namespace Grimoire.UI.Maid
                     Config.AttackPriority);
             }
 
-            private async Task DetectClassesAsync()
+            private void RestoreAllDetectedClasses()
+        {
+            if (_cmbClass == null || _cmbClass.IsDisposed || _detectedClasses.Count == 0)
+                return;
+            string cur = _cmbClass.Text;
+            int selStart = _cmbClass.SelectionStart;
+            int selLen = _cmbClass.SelectionLength;
+            _suppressClassFilter = true;
+            try
+            {
+                _cmbClass.BeginUpdate();
+                try
+                {
+                    _cmbClass.Items.Clear();
+                    foreach (string cls in _detectedClasses)
+                        _cmbClass.Items.Add(cls);
+                }
+                finally
+                {
+                    _cmbClass.EndUpdate();
+                }
+                _cmbClass.Text = cur;
+                _cmbClass.SelectionStart = Math.Min(selStart, cur.Length);
+                _cmbClass.SelectionLength = Math.Min(selLen, Math.Max(0, cur.Length - _cmbClass.SelectionStart));
+            }
+            finally
+            {
+                _suppressClassFilter = false;
+            }
+        }
+
+        private void FilterDetectedClassDropdown(string query)
+        {
+            if (_cmbClass == null || _cmbClass.IsDisposed || _detectedClasses.Count == 0)
+                return;
+            string q = (query ?? string.Empty).Trim();
+            int selStart = _cmbClass.SelectionStart;
+            int selLen = _cmbClass.SelectionLength;
+
+            List<string> matches;
+            if (q.Length == 0)
+            {
+                matches = _detectedClasses;
+            }
+            else
+            {
+                var prefix = new List<string>();
+                var contains = new List<string>();
+                for (int i = 0; i < _detectedClasses.Count; i++)
+                {
+                    string c = _detectedClasses[i];
+                    if (c.StartsWith(q, StringComparison.OrdinalIgnoreCase))
+                        prefix.Add(c);
+                    else if (c.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                        contains.Add(c);
+                }
+                prefix.AddRange(contains);
+                matches = prefix;
+            }
+
+            // Skip unnecessary list rebuild if items already match exactly
+            bool same = matches.Count == _cmbClass.Items.Count;
+            if (same)
+            {
+                for (int i = 0; i < matches.Count; i++)
+                {
+                    if (!string.Equals(matches[i], _cmbClass.Items[i] as string, StringComparison.Ordinal))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+
+            _suppressClassFilter = true;
+            try
+            {
+                if (!same)
+                {
+                    _cmbClass.BeginUpdate();
+                    try
+                    {
+                        _cmbClass.Items.Clear();
+                        for (int i = 0; i < matches.Count; i++)
+                            _cmbClass.Items.Add(matches[i]);
+                    }
+                    finally
+                    {
+                        _cmbClass.EndUpdate();
+                    }
+                    string curText = query ?? string.Empty;
+                    _cmbClass.Text = curText;
+                    _cmbClass.SelectionStart = Math.Min(selStart, curText.Length);
+                    _cmbClass.SelectionLength = Math.Min(selLen, Math.Max(0, curText.Length - _cmbClass.SelectionStart));
+                }
+
+                bool wantDrop = _cmbClass.Focused && matches.Count > 0;
+                if (_cmbClass.DroppedDown != wantDrop)
+                {
+                    _cmbClass.DroppedDown = wantDrop;
+                    if (wantDrop)
+                        Cursor.Current = Cursors.Default;
+                }
+            }
+            finally
+            {
+                _suppressClassFilter = false;
+            }
+        }
+
+        private async Task DetectClassesAsync()
             {
                 if (_isDetectingClasses)
                     return;
@@ -1389,21 +1576,34 @@ namespace Grimoire.UI.Maid
                     RunOnUi(() =>
                     {
                         if (_cmbClass == null || _cmbClass.IsDisposed) return;
+                        _detectedClasses.Clear();
+                        _detectedClasses.AddRange(classes);
                         string currentText = _cmbClass.Text;
-                        _cmbClass.BeginUpdate();
+                        _suppressClassFilter = true;
                         try
                         {
-                            _cmbClass.Items.Clear();
-                            foreach (string cls in classes)
-                                _cmbClass.Items.Add(cls);
+                            _cmbClass.BeginUpdate();
+                            try
+                            {
+                                _cmbClass.Items.Clear();
+                                foreach (string cls in _detectedClasses)
+                                    _cmbClass.Items.Add(cls);
+                            }
+                            finally
+                            {
+                                _cmbClass.EndUpdate();
+                            }
+                            _cmbClass.Text = currentText;
+                            _cmbClass.SelectionStart = currentText.Length;
+                            _cmbClass.SelectionLength = 0;
                         }
                         finally
                         {
-                            _cmbClass.EndUpdate();
+                            _suppressClassFilter = false;
                         }
-                        _cmbClass.Text = currentText;
                         _cmbClass.Focus();
                         _cmbClass.DroppedDown = true;
+                        Cursor.Current = Cursors.Default;
                     });
                     AppendLog($"Detected {classes.Count} class(es).");
                 }
