@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "name": "MARTIAL ARTIST",
+  "description": "Expand slot 1 attacks literally between stance skills. Restore mana with 5 at low MP.",
+  "classes": [
+    "MARTIAL ARTIST"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": true
+  },
+  "globalRules": [
+    {
+      "name": "Recover mana",
+      "priority": 150,
+      "when": {
+        "all": [
+          {
+            "field": "self.mp_pct",
+            "op": "<=",
+            "value": 35
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    }
+  ],
+  "defaultPhase": "rotation",
+  "phases": [
+    {
+      "id": "rotation",
+      "rules": [
+        {
+          "name": "Damage stance sequence with active slot 1",
+          "priority": 100,
+          "action": {
+            "type": "sequence",
+            "steps": [
+              {
+                "type": "cast",
+                "slot": 2
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 2
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 4
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              }
+            ],
+            "advanceOnlyOnConfirm": true,
+            "resetOnFinish": true,
+            "maxRepeats": 1
+          }
+        }
+      ]
+    }
+  ]
+}

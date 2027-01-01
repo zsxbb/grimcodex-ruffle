@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "name": "KING'S ECHO",
+  "description": "Repeats 3 -> 2 cleanly, weaves 4 right before 5 when mana is sufficient at 8 Residual Energy stacks, and casts 5 only when mana is empty (<= 15) or Residual Energy reaches 8.",
+  "classes": [
+    "KING'S ECHO"
+  ],
+  "runtimeOptions": {
+    "tickMs": 120,
+    "castConfirmTimeoutMs": 600,
+    "maxRetries": 2,
+    "retryDelayMs": 150,
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "id": "ke_4_then_5_at_8_stacks",
+      "name": "Cast 4 lalu kunci 5 saat Residual Energy >= 8 & MP cukup",
+      "priority": 155,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 8,
+            "aura": "Residual Energy",
+            "subject": "self"
+          },
+          { "field": "self.mp", "op": ">=", "value": 20 },
+          { "field": "slot.ready", "op": "=", "value": true, "slot": 4 },
+          { "field": "slot.ready", "op": "=", "value": true, "slot": 5 }
+        ]
+      },
+      "actions": [
+        { "type": "cast", "slot": 4 },
+        { "type": "lock_next", "name": "ke_finisher_5", "slot": 5, "expireAfterSec": 4, "clearOnComplete": true }
+      ]
+    },
+    {
+      "id": "ke_corvak_empty_or_8",
+      "name": "Cast 5 saat MP habis (<= 15) atau Residual Energy >= 8",
+      "priority": 150,
+      "when": {
+        "all": [
+          {
+            "any": [
+              { "field": "self.mp", "op": "<=", "value": 15 },
+              {
+                "field": "aura.stacks",
+                "op": ">=",
+                "value": 8,
+                "aura": "Residual Energy",
+                "subject": "self"
+              }
+            ]
+          },
+          { "field": "slot.ready", "op": "=", "value": true, "slot": 5 }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "id": "ke_pair_3_then_2",
+      "name": "Pasangan utama 3 lalu 2",
+      "priority": 130,
+      "when": {
+        "all": [
+          { "field": "self.mp", "op": ">=", "value": 20 },
+          { "field": "slot.ready", "op": "=", "value": true, "slot": 3 }
+        ]
+      },
+      "actions": [
+        { "type": "cast", "slot": 3 },
+        { "type": "lock_next", "name": "ke_pair_mace", "slot": 2, "expireAfterSec": 4, "clearOnComplete": true }
+      ]
+    },
+    {
+      "id": "ke_4_when_mp_ok",
+      "name": "Cast 4 saat 3 cooldown dan MP cukup",
+      "priority": 110,
+      "when": {
+        "all": [
+          { "field": "self.mp", "op": ">=", "value": 20 },
+          { "field": "slot.ready", "op": "=", "value": true, "slot": 4 }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "id": "ke_mace_filler",
+      "name": "Filler slot 2 saat MP habis atau slot 3 cooldown",
+      "priority": 80,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    }
+  ]
+}

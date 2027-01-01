@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "name": "ARCHMAGE",
+  "description": "Strict ArchMage sequence 2 -> 4 -> 2 -> 4 -> 2 -> 3 -> 4 (legacy SS: 1;3;1;3;1;2;3wait) with clean Arcane Sigil / Arcane Flux + Corporeal Ascension handling on slot 5.",
+  "classes": [
+    "ARCHMAGE"
+  ],
+  "defaultPhase": "rotation",
+  "runtimeOptions": {
+    "tickMs": 120,
+    "castConfirmTimeoutMs": 600,
+    "maxRetries": 2,
+    "retryDelayMs": 150,
+    "allowSlot1AsSkill": false,
+    "waitCooldown": true
+  },
+  "globalRules": [
+    {
+      "id": "am_astral_sigil_reset",
+      "name": "Cast slot 5 saat Arcane Sigil tidak aktif atau Arcane Flux tanpa Corporeal Ascension",
+      "priority": 150,
+      "when": {
+        "all": [
+          {
+            "any": [
+              { "field": "aura.active", "subject": "self", "aura": "Arcane Sigil", "op": "=", "value": false },
+              {
+                "all": [
+                  { "field": "aura.active", "subject": "self", "aura": "Arcane Flux", "op": "=", "value": true },
+                  { "field": "aura.active", "subject": "self", "aura": "Corporeal Ascension", "op": "=", "value": false }
+                ]
+              }
+            ]
+          },
+          { "field": "slot.ready", "slot": 5, "op": "=", "value": true }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5,
+        "maxRetries": 2,
+        "retryDelayMs": 150,
+        "onFail": "skip"
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "rotation",
+      "name": "Main Rotation (2-4-2-4-2-3-4)",
+      "rules": [
+        {
+          "id": "am_main_sequence",
+          "name": "ArchMage 2-4-2-4-2-3-4",
+          "priority": 100,
+          "action": {
+            "type": "sequence",
+            "advanceOnlyOnConfirm": true,
+            "resetOnFinish": true,
+            "maxRetries": 2,
+            "retryDelayMs": 150,
+            "steps": [
+              { "slot": 2, "label": "Skill 2", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4", "onFail": "retry" },
+              { "slot": 2, "label": "Skill 2", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4", "onFail": "retry" },
+              { "slot": 2, "label": "Skill 2", "onFail": "retry" },
+              { "slot": 3, "label": "Skill 3", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4", "onFail": "retry" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

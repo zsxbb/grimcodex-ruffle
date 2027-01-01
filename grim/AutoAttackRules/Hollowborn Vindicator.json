@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "name": "HOLLOWBORN VINDICATOR",
+  "description": "Maintain Hollow when above 80% HP; Born Anew costs 50% of maximum HP. Use Focused Grace as an emergency heal.",
+  "classes": [
+    "HOLLOWBORN VINDICATOR"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Emergency Focused Grace",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 30
+          },
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 1,
+            "aura": "Grace Stolen",
+            "subject": "target"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Refresh Hollow with an HP buffer",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": ">",
+            "value": 80
+          },
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Decay",
+            "subject": "self"
+          },
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "inactive",
+                "aura": "Hollow",
+                "subject": "self"
+              },
+              {
+                "field": "aura.remaining_pct",
+                "op": "<=",
+                "value": 12,
+                "aura": "Hollow",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Decree at full Grace Stolen",
+      "priority": 115,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 10,
+            "aura": "Grace Stolen",
+            "subject": "target"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Build Grace Stolen",
+      "priority": 110,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Decree between builds",
+      "priority": 85,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 1,
+            "aura": "Grace Stolen",
+            "subject": "target"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    }
+  ]
+}

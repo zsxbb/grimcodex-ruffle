@@ -1008,8 +1008,18 @@ impl<'gc> MovieClip<'gc> {
         self.unsettle();
         self.wake();
         match goto_info.stop_or_play {
-            StopOrPlay::Stop => self.stop(context),
-            StopOrPlay::Play => self.play(),
+            StopOrPlay::Stop => {
+                self.0
+                    .set_flag(MovieClipFlags::PLAYED_BY_GOTO_IN_SCRIPT, false);
+                self.stop(context);
+            }
+            StopOrPlay::Play => {
+                if self.is_executing_avm2_frame_script() {
+                    self.0
+                        .set_flag(MovieClipFlags::PLAYED_BY_GOTO_IN_SCRIPT, true);
+                }
+                self.play();
+            }
         }
 
         // In AS3, no-op gotos have side effects that are visible to user
@@ -2633,6 +2643,8 @@ impl<'gc> MovieClip<'gc> {
                     self.set_has_pending_script(false);
                     self.0
                         .set_flag(MovieClipFlags::EXECUTING_AVM2_FRAME_SCRIPT, true);
+                    self.0
+                        .set_flag(MovieClipFlags::PLAYED_BY_GOTO_IN_SCRIPT, false);
 
                     let movie = self.movie();
                     let domain = context
@@ -2648,6 +2660,15 @@ impl<'gc> MovieClip<'gc> {
                         avm2_object.into(),
                         Avm2FunctionArgs::empty(),
                     ) {
+                        // Flash Player stops a MovieClip whose AVM2 frame script throws, before
+                        // reporting the error (so an `uncaughtError` listener can still call
+                        // `play()`). Skip stopping if a goto already played the clip during this
+                        // script (SWFv9 same-frame goto or early flush via another clip's goto),
+                        // or if AQW's `frame_script_retry` will re-run this script.
+                        let retry = frame_script_retry::applies_to(self.into());
+                        if !retry && !self.0.contains_flag(MovieClipFlags::PLAYED_BY_GOTO_IN_SCRIPT) {
+                            self.stop(activation.context);
+                        }
                         Avm2::uncaught_error(
                             &mut activation,
                             Some(self.into()),
@@ -2655,7 +2676,7 @@ impl<'gc> MovieClip<'gc> {
                             "Error running AVM2 frame script",
                         );
                         // AQW build: see `frame_script_retry`.
-                        if frame_script_retry::applies_to(self.into()) {
+                        if retry {
                             self.set_last_queued_script_frame(previous_script_frame);
                             self.set_has_pending_script(true);
                         }
@@ -2663,6 +2684,8 @@ impl<'gc> MovieClip<'gc> {
 
                     self.0
                         .set_flag(MovieClipFlags::EXECUTING_AVM2_FRAME_SCRIPT, false);
+                    self.0
+                        .set_flag(MovieClipFlags::PLAYED_BY_GOTO_IN_SCRIPT, false);
                 }
             }
         }
@@ -3798,6 +3821,7 @@ impl<'gc> MovieClipData<'gc> {
     }
 
     fn stop(&self, context: &mut UpdateContext<'gc>) {
+        self.set_flag(MovieClipFlags::PLAYED_BY_GOTO_IN_SCRIPT, false);
         self.set_playing(false);
         self.stop_audio_stream(context);
     }
@@ -5426,7 +5450,7 @@ pub enum QueuedTagAction {
 bitflags! {
     /// Boolean state flags used by `MovieClip`.
     #[derive(Clone, Copy)]
-    struct MovieClipFlags: u8 {
+    struct MovieClipFlags: u16 {
         /// Whether this `MovieClip` has run its initial frame.
         const INITIALIZED             = 1 << 0;
 
@@ -5457,6 +5481,11 @@ bitflags! {
 
         /// Whether the AVM2 constructor of this `MovieClip` threw an error.
         const AVM2_CONSTRUCTOR_FAILED = 1 << 7;
+
+        /// Whether a goto ran and played this `MovieClip` while its current
+        /// AVM2 frame script is executing (e.g. SWFv9 same-frame goto or a
+        /// queued goto flushed early by another clip's goto).
+        const PLAYED_BY_GOTO_IN_SCRIPT = 1 << 8;
     }
 }
 

@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "name": "CHRONO SHADOWHUNTER",
+  "description": "Strict combo sequence 3 -> 4 -> 4 -> 4 -> 4 -> 5 -> 2 (legacy SS: 2;3;3;3;3;4;1wait) with clean Rounds Empty reload recovery that resets cleanly back to step 1 instead of looping 5-2.",
+  "classes": [
+    "CHRONO SHADOWHUNTER",
+    "CHRONO SHADOWSLAYER"
+  ],
+  "defaultPhase": "cycle",
+  "runtimeOptions": {
+    "tickMs": 100,
+    "castConfirmTimeoutMs": 600,
+    "maxRetries": 3,
+    "retryDelayMs": 150,
+    "allowSlot1AsSkill": false,
+    "waitCooldown": true
+  },
+  "initialPhaseRules": [
+    {
+      "id": "start_in_reload_if_empty",
+      "phase": "reload",
+      "priority": 100,
+      "when": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Rounds Empty",
+        "op": "=",
+        "value": true
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "cycle",
+      "name": "Combo Cycle (3-4-4-4-4-5-2)",
+      "exitWhen": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Rounds Empty",
+        "op": "=",
+        "value": true
+      },
+      "nextPhase": "reload",
+      "rules": [
+        {
+          "id": "css_main_sequence",
+          "name": "CSS 3-4-4-4-4-5-2",
+          "priority": 100,
+          "action": {
+            "type": "sequence",
+            "advanceOnlyOnConfirm": true,
+            "resetOnFinish": true,
+            "maxRetries": 3,
+            "retryDelayMs": 150,
+            "steps": [
+              { "slot": 3, "label": "Skill 3 (Opener)", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4 (Shot 1)", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4 (Shot 2)", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4 (Shot 3)", "onFail": "retry" },
+              { "slot": 4, "label": "Skill 4 (Shot 4)", "onFail": "retry" },
+              { "slot": 5, "label": "Skill 5 (Nuke)", "onFail": "retry" },
+              { "slot": 2, "label": "Skill 2 (Reload)", "onFail": "retry" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reload",
+      "name": "Rounds Empty Recovery",
+      "exitWhen": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Rounds Empty",
+        "op": "=",
+        "value": false
+      },
+      "nextPhase": "cycle",
+      "rules": [
+        {
+          "id": "css_reload_nuke_then_2",
+          "name": "Nuke (5) lalu Reload (2)",
+          "priority": 150,
+          "when": {
+            "all": [
+              { "field": "aura.active", "subject": "self", "aura": "Rounds Empty", "op": "=", "value": true },
+              { "field": "slot.ready", "slot": 5, "op": "=", "value": true }
+            ]
+          },
+          "actions": [
+            { "type": "cast", "slot": 5, "maxRetries": 2, "retryDelayMs": 150 },
+            { "type": "lock_next", "name": "css_reload_pair", "slot": 2, "expireAfterSec": 4, "clearOnComplete": true }
+          ]
+        },
+        {
+          "id": "css_reload_direct_2",
+          "name": "Reload langsung (2) saat 5 cooldown",
+          "priority": 140,
+          "when": {
+            "all": [
+              { "field": "aura.active", "subject": "self", "aura": "Rounds Empty", "op": "=", "value": true },
+              { "field": "slot.ready", "slot": 2, "op": "=", "value": true }
+            ]
+          },
+          "action": {
+            "type": "cast",
+            "slot": 2,
+            "maxRetries": 2,
+            "retryDelayMs": 150
+          }
+        }
+      ]
+    }
+  ]
+}

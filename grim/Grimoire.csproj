@@ -545,6 +545,10 @@
     <Compile Include="Grimoire\Networking\XmlMessage.cs" />
     <Compile Include="Grimoire\Networking\XtMessage.cs" />
     <Compile Include="Grimoire\Properties\Settings.cs" />
+    <Compile Include="Grimoire\Tools\AutoAttackRules\LiveRuntimeSnapshotProvider.cs" />
+    <Compile Include="Grimoire\Tools\AutoAttackRules\RuleModels.cs" />
+    <Compile Include="Grimoire\Tools\AutoAttackRules\RuleParserValidator.cs" />
+    <Compile Include="Grimoire\Tools\AutoAttackRules\RuleRuntime.cs" />
     <Compile Include="Grimoire\Tools\AutoRelogin.cs" />
     <Compile Include="Grimoire\Tools\BoolConverter.cs" />
     <Compile Include="Grimoire\Tools\Buyback\AutoBuyBack.cs" />

@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "name": "Berserker",
+  "classes": [
+    "BETA BERSERKER",
+    "BRUTAL BERSERKER"
+  ],
+  "description": "Use 5 to start and end Berserk. Maintain a buffer for health-consuming attacks; cast 4 at low HP before closing the stance when possible.",
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Emergency stop Berserk",
+      "priority": 160,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "active",
+            "aura": "Berserk",
+            "subject": "self"
+          },
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 22
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Breaker at low HP",
+      "priority": 150,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "active",
+            "aura": "Berserk",
+            "subject": "self"
+          },
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 42
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "End Berserk and recover HP",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "active",
+            "aura": "Berserk",
+            "subject": "self"
+          },
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 40
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Start Berserk with health buffer",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Berserk",
+            "subject": "self"
+          },
+          {
+            "field": "self.hp_pct",
+            "op": ">=",
+            "value": 80
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Apply damage reduction",
+      "priority": 120,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Broadside when HP permits",
+      "priority": 110,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": ">",
+            "value": 65
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    }
+  ]
+}

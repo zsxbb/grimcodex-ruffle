@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "name": "VERUS DOOMKNIGHT",
+  "description": "Casts skill 5 whenever ready and immediately locks skill 2 (legacy config: 4 then 1), filling with 2, 3, and 4 in between.",
+  "classes": [
+    "VERUS DOOMKNIGHT"
+  ],
+  "runtimeOptions": {
+    "tickMs": 120,
+    "castConfirmTimeoutMs": 600,
+    "maxRetries": 2,
+    "retryDelayMs": 150,
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "id": "vdk_5_then_2",
+      "name": "Selalu cast 5 lalu kunci 2",
+      "priority": 150,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 5
+      },
+      "actions": [
+        { "type": "cast", "slot": 5 },
+        { "type": "lock_next", "name": "vdk_pair_2", "slot": 2, "expireAfterSec": 4, "clearOnComplete": true }
+      ]
+    },
+    {
+      "id": "vdk_fill_2",
+      "name": "Build & debuff slot 2",
+      "priority": 110,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "id": "vdk_fill_3",
+      "name": "Build slot 3",
+      "priority": 100,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 3
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "id": "vdk_fill_4",
+      "name": "Build slot 4",
+      "priority": 90,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 4
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    }
+  ]
+}

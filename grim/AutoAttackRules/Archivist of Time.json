@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "name": "ARCHIVIST OF TIME",
+  "description": "Full damage sequence from the supplied database, including different opening and repeated Index pairs.",
+  "classes": [
+    "ARCHIVIST OF TIME"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": true
+  },
+  "globalRules": [],
+  "defaultPhase": "rotation",
+  "phases": [
+    {
+      "id": "rotation",
+      "onEnter": [
+        {
+          "type": "sequence",
+          "steps": [
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 2
+            },
+            {
+              "type": "cast",
+              "slot": 4
+            },
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 4
+            },
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 3
+            },
+            {
+              "type": "cast",
+              "slot": 1
+            },
+            {
+              "type": "cast",
+              "slot": 5
+            }
+          ],
+          "advanceOnlyOnConfirm": true,
+          "maxRepeats": 1,
+          "resetOnFinish": true
+        }
+      ],
+      "rules": [
+        {
+          "name": "Full damage loop",
+          "priority": 100,
+          "action": {
+            "type": "sequence",
+            "steps": [
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 4
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 2
+              },
+              {
+                "type": "cast",
+                "slot": 4
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 4
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 3
+              },
+              {
+                "type": "cast",
+                "slot": 1
+              },
+              {
+                "type": "cast",
+                "slot": 5
+              }
+            ],
+            "advanceOnlyOnConfirm": true,
+            "maxRepeats": 1,
+            "resetOnFinish": true
+          }
+        }
+      ]
+    }
+  ]
+}

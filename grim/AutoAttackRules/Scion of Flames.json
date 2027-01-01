@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 1,
+  "name": "SCION OF FLAMES",
+  "description": "Empower Maleno and Albedo with separate Fuel the Flames casts. Slot 1 is an active skill.",
+  "classes": [
+    "SCION OF FLAMES"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": true
+  },
+  "globalRules": [
+    {
+      "name": "Fuel then Maleno",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Decomposing Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 1
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          },
+          {
+            "field": "aura.active",
+            "aura": "Fuel the Flames",
+            "subject": "self",
+            "op": "inactive"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "cast",
+          "slot": 1
+        },
+        {
+          "type": "lock_next",
+          "slot": 2,
+          "expireAfterSec": 4
+        }
+      ]
+    },
+    {
+      "name": "Fuel then Albedo",
+      "priority": 135,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Purifying Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 1
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          },
+          {
+            "field": "aura.active",
+            "aura": "Fuel the Flames",
+            "subject": "self",
+            "op": "inactive"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "cast",
+          "slot": 1
+        },
+        {
+          "type": "lock_next",
+          "slot": 3,
+          "expireAfterSec": 4
+        }
+      ]
+    },
+    {
+      "name": "Resume pending Fuel with Maleno",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "active",
+            "aura": "Fuel the Flames",
+            "subject": "self"
+          },
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Decomposing Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Resume pending Fuel with Albedo",
+      "priority": 125,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "active",
+            "aura": "Fuel the Flames",
+            "subject": "self"
+          },
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Purifying Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Damage 2",
+      "priority": 100,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Fuel the Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Damage 3",
+      "priority": 95,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Fuel the Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Damage 4",
+      "priority": 90,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Fuel the Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Damage 5",
+      "priority": 85,
+      "when": {
+        "all": [
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Fuel the Flames",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    }
+  ]
+}

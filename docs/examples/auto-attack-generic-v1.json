@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "name": "Generic Cycle Template",
+  "description": "Contoh generik: pembuka (dengan lock pasangan) -> ulang beberapa slot selama status 'Buff Utama' tersisa > 30% -> aksi penutup saat sisa <= 30% -> ulang siklus.",
+  "classes": ["GENERIC_EXAMPLE_CLASS"],
+  "defaultPhase": "opener",
+  "runtimeOptions": {
+    "tickMs": 150,
+    "castConfirmTimeoutMs": 600,
+    "maxRetries": 2,
+    "retryDelayMs": 200,
+    "allowSlot1AsSkill": true,
+    "waitCooldown": false
+  },
+  "initialPhaseRules": [
+    {
+      "id": "resume_loop_mid_phase",
+      "phase": "loop",
+      "priority": 100,
+      "when": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Buff Utama",
+        "op": "=",
+        "value": true
+      }
+    }
+  ],
+  "counters": [
+    {
+      "name": "target_casts",
+      "scope": "target",
+      "initial": 0,
+      "incrementOnEvent": "cast_succeeded",
+      "resetOnEvent": "target_changed"
+    },
+    {
+      "name": "self_cycles",
+      "scope": "self",
+      "initial": 0,
+      "incrementOnEvent": "phase_entered"
+    }
+  ],
+  "timers": [
+    {
+      "name": "phase_elapsed",
+      "scope": "phase",
+      "startOnEvent": "phase_entered",
+      "resetOnEvent": "phase_exited"
+    },
+    {
+      "name": "buff_watch",
+      "scope": "self",
+      "startOnEvent": "aura_started",
+      "eventAura": "Buff Utama",
+      "resetOnEvent": "aura_ended"
+    }
+  ],
+  "globalRules": [
+    {
+      "id": "emergency_heal",
+      "name": "Heal Darurat",
+      "priority": 200,
+      "when": {
+        "all": [
+          { "field": "self.hp_pct", "op": "<", "value": 45, "unit": "pct" },
+          { "field": "slot.ready", "slot": 4, "op": "=", "value": true }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4,
+        "onFail": "skip",
+        "maxRetries": 1
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "opener",
+      "name": "Pembuka",
+      "enterWhen": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Buff Utama",
+        "op": "=",
+        "value": false
+      },
+      "exitWhen": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Buff Utama",
+        "op": "=",
+        "value": true
+      },
+      "nextPhase": "loop",
+      "rules": [
+        {
+          "id": "opener_cast",
+          "name": "Aktifkan Pembuka + Kunci Pasangan",
+          "priority": 90,
+          "action": {
+            "type": "cast",
+            "slot": 2,
+            "maxRetries": 2,
+            "retryDelayMs": 200,
+            "onFail": "fallback_slot",
+            "fallbackSlot": 1,
+            "lockNext": {
+              "name": "opener_pair",
+              "slot": 3,
+              "expireAfterSec": 5,
+              "clearOnComplete": true,
+              "cancelWhen": {
+                "field": "aura.active",
+                "subject": "self",
+                "aura": "Buff Utama",
+                "op": "=",
+                "value": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "loop",
+      "name": "Pengulangan & Penutup",
+      "exitWhen": {
+        "field": "aura.active",
+        "subject": "self",
+        "aura": "Buff Utama",
+        "op": "=",
+        "value": false
+      },
+      "nextPhase": "opener",
+      "rules": [
+        {
+          "id": "loop_until_30pct",
+          "name": "Ulang sampai sisa Buff Utama <= 30%",
+          "priority": 80,
+          "action": {
+            "type": "sequence",
+            "advanceOnlyOnConfirm": true,
+            "resetOnFinish": true,
+            "repeatWhile": {
+              "field": "aura.remaining_pct",
+              "subject": "self",
+              "aura": "Buff Utama",
+              "op": ">",
+              "value": 30,
+              "unit": "pct"
+            },
+            "steps": [
+              { "slot": 3, "label": "Filler A", "onFail": "retry", "maxRetries": 2 },
+              { "slot": 1, "label": "Basic/Slot 1", "onFail": "skip" },
+              { "slot": 4, "label": "Filler B", "onFail": "retry", "maxRetries": 2 }
+            ],
+            "finishAction": {
+              "type": "cast",
+              "slot": 5,
+              "maxRetries": 2,
+              "onFail": "fallback_phase",
+              "fallbackPhase": "opener"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

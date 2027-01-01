@@ -1,6 +1,7 @@
 using Grimoire.Game;
 using Grimoire.Networking;
 using Grimoire.Tools;
+using Grimoire.Tools.AutoAttackRules;
 using Grimoire.Tools.FlashBridge;
 using System;
 using System.ComponentModel;
@@ -2555,7 +2556,7 @@ namespace Grimoire.UI
                 if (string.IsNullOrWhiteSpace(playerClass))
                     return listSkill;
 
-                string skillPreset = ClientConfig.GetValue($"{ClientConfig.C_SKILL_PRESET_PREFIX}{playerClass.ToUpper()}");
+                string skillPreset = ClientConfig.GetSkillPreset(playerClass);
                 if (!string.IsNullOrWhiteSpace(skillPreset))
                 {
                     AutoAttackConfigForm.ParsePreset(skillPreset, out List<AutoAttackConfigForm.PresetSkillItem> parsed, out bool wait);
@@ -2666,6 +2667,13 @@ namespace Grimoire.UI
                 {
                     int lastPresetSeq = Volatile.Read(ref _skillPresetSeq);
                     List<Skill> listSkill = BuildAutoAttackSkills(usePotion);
+                    RuleEngine ruleEngine = null;
+                    LiveRuntimeSnapshotProvider ruleProvider = null;
+                    AutoAttackRulePreset activeRulePreset = null;
+                    string lastRuleClass = string.Empty;
+                    string lastLoggedPhase = string.Empty;
+                    string lastLoggedHold = string.Empty;
+                    TryLoadRuleEngine(ref ruleEngine, ref ruleProvider, ref activeRulePreset, ref lastRuleClass);
                     int i = 0;
                     BotData.BotState = BotData.State.Combat;
 
@@ -2684,10 +2692,14 @@ namespace Grimoire.UI
                     while (!ct.IsCancellationRequested && Player.IsLoggedIn && BotManager.ExistingInstance?.ActiveBotEngine?.IsRunning != true)
                     {
                         int curPresetSeq = Volatile.Read(ref _skillPresetSeq);
-                        if (curPresetSeq != lastPresetSeq)
+                        string curEquippedClass = Player.EquippedClass ?? string.Empty;
+                        if (curPresetSeq != lastPresetSeq || !string.Equals(curEquippedClass, lastRuleClass, StringComparison.OrdinalIgnoreCase))
                         {
                             lastPresetSeq = curPresetSeq;
                             listSkill = BuildAutoAttackSkills(usePotion);
+                            TryLoadRuleEngine(ref ruleEngine, ref ruleProvider, ref activeRulePreset, ref lastRuleClass);
+                            lastLoggedPhase = string.Empty;
+                            lastLoggedHold = string.Empty;
                             i = 0;
                         }
 
@@ -2843,7 +2855,36 @@ namespace Grimoire.UI
                             }
                             if (!hasTarget)
                                 continue;
-                            bool comboUsed = await SpecialClassCombo(ct).ConfigureAwait(false);
+                            if (ruleEngine != null && ruleProvider != null)
+                            {
+                                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                                RuntimeSnapshot snap = ruleProvider.Capture(nowMs);
+                                StepDecision dec = ruleEngine.Step(snap, ruleProvider);
+
+                                AutoAttackConfigForm.UpdateLiveRuleStatus(dec.ActivePhase, dec.SelectedRule, dec.HoldReason, dec.ActiveLock);
+
+                                foreach (var line in dec.Logs)
+                                    LogForm.Instance.AppendDebug($"[AutoRules] {line}\r\n");
+
+                                if (!string.Equals(dec.ActivePhase, lastLoggedPhase, StringComparison.Ordinal))
+                                {
+                                    lastLoggedPhase = dec.ActivePhase;
+                                    LogForm.Instance.AppendDebug($"[AutoRules] Fase aktif: {dec.ActivePhase}\r\n");
+                                }
+                                if (!string.IsNullOrEmpty(dec.HoldReason) && !string.Equals(dec.HoldReason, lastLoggedHold, StringComparison.Ordinal))
+                                {
+                                    lastLoggedHold = dec.HoldReason;
+                                    LogForm.Instance.AppendDebug($"[AutoRules] Ditahan: {dec.HoldReason}\r\n");
+                                }
+
+                                int tickDelay = dec.SuggestedDelayMs ?? Math.Max(50, activeRulePreset?.RuntimeOptions?.TickMs ?? 150);
+                                await Task.Delay(tickDelay, ct).ConfigureAwait(false);
+                                continue;
+                            }
+
+                            // Respect explicit user presets (SS. / SSR.): only fall back to hardcoded
+                            // SpecialClassCombo when the equipped class has no custom SS. preset.
+                            bool comboUsed = listSkill.Count == 0 && await SpecialClassCombo(ct).ConfigureAwait(false);
                             if (!comboUsed && listSkill.Count > 0)
                             {
                                 if (listSkill[i].waitCd)
@@ -2906,6 +2947,48 @@ namespace Grimoire.UI
             }
         }
         static string playerClass;
+        private void TryLoadRuleEngine(
+            ref RuleEngine engine,
+            ref LiveRuntimeSnapshotProvider provider,
+            ref AutoAttackRulePreset preset,
+            ref string loadedClass)
+        {
+            engine = null;
+            provider = null;
+            preset = null;
+            loadedClass = Player.EquippedClass ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(loadedClass))
+                return;
+
+            try
+            {
+                if (!ClientConfig.TryGetSkillRulePresetPath(loadedClass, out _, out string path) || !System.IO.File.Exists(path))
+                    return;
+
+                string json = System.IO.File.ReadAllText(path);
+                ValidationResult vr = RuleParserValidator.ParseAndValidate(json);
+                if (!vr.IsValid || vr.Preset == null)
+                {
+                    LogForm.Instance.AppendDebug($"[AutoRules] Preset aturan untuk {loadedClass} tidak valid; kembali ke preset lama.\r\n");
+                    return;
+                }
+
+                preset = vr.Preset;
+                provider = new LiveRuntimeSnapshotProvider(preset.RuntimeOptions);
+                engine = new RuleEngine(preset);
+                var startDec = engine.Start(provider.Capture(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+                foreach (var line in startDec.Logs)
+                    LogForm.Instance.AppendDebug($"[AutoRules] {line}\r\n");
+                foreach (var w in vr.Issues.Where(x => x.Severity == ValidationSeverity.UnsupportedByRuntime))
+                    LogForm.Instance.AppendDebug($"[AutoRules] {w}\r\n");
+                AutoAttackConfigForm.UpdateLiveRuleStatus(startDec.ActivePhase, "(siap)", string.Empty, startDec.ActiveLock);
+            }
+            catch (Exception ex)
+            {
+                LogForm.Instance.AppendDebug($"[AutoRules] Gagal memuat aturan untuk {loadedClass}: {ex.Message}\r\n");
+            }
+        }
+
         private async Task<bool> SpecialClassCombo(CancellationToken ct = default)
         {
             playerClass = Player.EquippedClass?.ToLower() ?? "";

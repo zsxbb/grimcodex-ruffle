@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "name": "KATHOOL ADEPT",
+  "description": "Use Call of Kathool at five target Madness for physical and magical resistance reduction.",
+  "classes": [
+    "KATHOOL ADEPT"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Call of Kathool with debuff threshold",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 5,
+            "aura": "Madness",
+            "subject": "target"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Convert Feeding or start Bottom Feeder",
+      "priority": 120,
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "field": "aura.stacks",
+                "op": ">=",
+                "value": 5,
+                "aura": "Feeding",
+                "subject": "self"
+              },
+              {
+                "all": [
+                  {
+                    "field": "aura.active",
+                    "op": "inactive",
+                    "aura": "Bottom Feeder",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "inactive",
+                    "aura": "Frenzied Feast",
+                    "subject": "self"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Build Feeding",
+      "priority": 110,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Maintain Red Tide",
+      "priority": 100,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 3
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    }
+  ]
+}

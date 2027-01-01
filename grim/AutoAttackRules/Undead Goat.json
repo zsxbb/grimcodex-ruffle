@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "name": "UNDEAD GOAT",
+  "description": "Use Goat Stampede with eight Grass Gathered. Bones of Steel is an emergency heal that removes Free Range and consumes Grass.",
+  "classes": [
+    "UNDEAD GOAT",
+    "UNUNDEAD GOAT"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Emergency Bones of Steel",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 40
+          },
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 4,
+            "aura": "Grass Gathered",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Goat Stampede at eight Grass",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 8,
+            "aura": "Grass Gathered",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Headbutt",
+      "priority": 110,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Scream",
+      "priority": 100,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 3
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    }
+  ]
+}

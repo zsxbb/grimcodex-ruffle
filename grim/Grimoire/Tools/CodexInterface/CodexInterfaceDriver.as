@@ -186,6 +186,26 @@ package {
         private var _optBossNotifEnabled:Boolean = true;
         private var _optFocusIconEnabled:Boolean = true;
         private var _optShopOwnedEnabled:Boolean = true;
+        private var _optKeepWindowEnabled:Boolean = true;
+
+        // --- Keep Window UI State (Zero-Leak: primitive snapshots + max 1 shallow shopinfo ref, zero DisplayObject refs) ---
+        private var _kwLastMapKey:String = "";
+        private var _kwLastCellKey:String = "";
+        private var _kwSnapshot:Object = null;
+        private var _kwPendingRestore:Object = null;
+        private var _kwPendingApply:Object = null;
+        private var _kwManualCloseAt:int = -99999;
+        private var _kwLastOpenSeenAt:int = -99999;
+        private var _kwLastTransitionAt:int = -99999;
+        private var _kwLastMapChangeAt:int = -99999;
+        private var _kwRestoreAfterAt:int = 0;
+        private var _kwWasTransitioning:Boolean = false;
+        private var _kwLastCapFrame:int = -999;
+        private var _kwClickHookedDoc:DisplayObjectContainer = null;
+        private var _kwQuestClickHookedDoc:DisplayObjectContainer = null;
+        private var _kwKeyHookedStage:Stage = null;
+        private var _kwLastBankRoom:int = -1;
+        private var _kwInvRestoreTabApplied:Boolean = false;
 
         // --- Shop / Merge Shop Owned Indicator Cache (Zero-Leak, O(1) steady-state) ---
         private static const SHOP_OWNED_BADGE_NAME:String = "__grimShopOwnedBadge";
@@ -421,6 +441,7 @@ package {
                     if ("modBossNotif" in so.data) _optBossNotifEnabled = Boolean(so.data.modBossNotif);
                     if ("modFocusIcon" in so.data) _optFocusIconEnabled = Boolean(so.data.modFocusIcon);
                     if ("modShopOwned" in so.data) _optShopOwnedEnabled = Boolean(so.data.modShopOwned);
+                    if ("modKeepWindow" in so.data) _optKeepWindowEnabled = Boolean(so.data.modKeepWindow);
                 }
             } catch (e:*) {}
         }
@@ -434,6 +455,7 @@ package {
                     so.data.modBossNotif = _optBossNotifEnabled;
                     so.data.modFocusIcon = _optFocusIconEnabled;
                     so.data.modShopOwned = _optShopOwnedEnabled;
+                    so.data.modKeepWindow = _optKeepWindowEnabled;
                     so.flush();
                 }
             } catch (e:*) {}
@@ -565,6 +587,7 @@ package {
                             cleanupAllShopOwnedBadges();
                             cleanupWhoUserList();
                             cleanupAreaStatsOverlay();
+                            resetKeepWindowState(true);
                             disposeLoginScene();
                             _cachedMcORoot = null;
                             _cachedMcOUi = null;
@@ -623,6 +646,11 @@ package {
                     updateOverheadVoiceBadges();
                 }
             }
+
+            // Keep Window UI (O(1) lightweight state tracker; zero idle cost when disabled or nothing tracked)
+            if (_optKeepWindowEnabled) {
+                tickKeepWindowUI();
+            }
         }
 
         private function ensurePopupHook():void {
@@ -664,6 +692,7 @@ package {
         }
 
         private function cleanupPopupHook():void {
+            cleanupKeepWindowHooks();
             if (_hookedPopup != null) {
                 try {
                     _hookedPopup.removeEventListener(Event.ADDED, onPopupTreeMutated);
@@ -899,6 +928,11 @@ package {
 
                 // Attach/detach safe Arrow & Space keyboard nav hooks only while a list frame is open
                 syncKbNavHooks();
+
+                // Apply pending Keep Window UI snapshot immediately after reopen (0-frame scroll/filter restore)
+                if (_optKeepWindowEnabled && _kwPendingApply != null) {
+                    applyPendingKeepWindowRestore();
+                }
             } finally {
                 _inPopupUpdate = false;
             }
@@ -2548,10 +2582,15 @@ package {
 
         private function scanRowsInContainer(container:DisplayObjectContainer, depth:int):void {
             if (container == null || !container.visible || depth > 3) return;
+            var sr:Rectangle = container.scrollRect;
+            var hasSr:Boolean = (sr != null && sr.height > 40);
+            var minY:Number = hasSr ? (sr.y - 48) : 0;
+            var maxY:Number = hasSr ? (sr.y + sr.height + 48) : 0;
             var n:int = container.numChildren;
             for (var i:int = 0; i < n; i++) {
                 var c:DisplayObject = container.getChildAt(i);
                 if (c == null || !c.visible || !(c is DisplayObjectContainer)) continue;
+                if (hasSr && (c.y > maxY || (c.y + 44) < minY)) continue;
                 var doc:DisplayObjectContainer = c as DisplayObjectContainer;
                 if (_rowIconState[doc] != null || getQualifiedClassName(doc) == "LPFElementInvAQRow") {
                     syncConsumableIconOnRow(doc);
@@ -2674,7 +2713,26 @@ package {
         // =========================================================================
 
         private function refreshShopOwnedMapIfNeeded():void {
-            if (!_shopOwnedDirty && (_frameCounter - _lastShopOwnedFrame) < 20) return;
+            // O(1) fast check first; only scan full inv/bank arrays (~5000 items) every ~90 frames unless length/ref changed or dirty
+            if (!_shopOwnedDirty && (_frameCounter - _lastShopOwnedFrame) < 90) {
+                try {
+                    var qw:Object = (_gameRoot != null) ? _gameRoot.world : null;
+                    if (qw != null) {
+                        var qAv:Object = qw.myAvatar;
+                        var qInv:Array = (qAv != null && qAv.items is Array) ? (qAv.items as Array) : null;
+                        var qBank:Array = (qw.bankinfo != null && qw.bankinfo.BankArray is Array)
+                            ? (qw.bankinfo.BankArray as Array)
+                            : ((qAv != null && qAv.bank is Array) ? (qAv.bank as Array) : null);
+                        var qInvLen:int = (qInv != null) ? qInv.length : 0;
+                        var qBankLen:int = (qBank != null) ? qBank.length : 0;
+                        if (qInv === _ownedInvRef && qBank === _ownedBankRef && qInvLen == _ownedInvLen && qBankLen == _ownedBankLen) {
+                            return;
+                        }
+                    } else {
+                        return;
+                    }
+                } catch (eQ:*) { return; }
+            }
             _lastShopOwnedFrame = _frameCounter;
             try {
                 var world:Object = (_gameRoot != null) ? _gameRoot.world : null;
@@ -2903,23 +2961,39 @@ package {
                 scanShopRowsInContainer(frame, isSellFrame, isMergeFrame, seenGen, 0);
             }
 
-            // Hide badges on rows that were recycled out of view or moved outside shop frames
+            // Prune detached/hidden badges (keep culled off-screen rows' cached badges intact so scrolling back is instant)
             for (var j:int = _shopOwnedActiveRows.length - 1; j >= 0; j--) {
                 var aRow:DisplayObjectContainer = _shopOwnedActiveRows[j] as DisplayObjectContainer;
                 var aSt:Object = (aRow != null) ? _shopOwnedRowState[aRow] : null;
-                if (aRow == null || !aRow.visible || aRow.stage == null || aSt == null || int(aSt.seenGen) != seenGen) {
+                if (aRow == null || !aRow.visible || aRow.stage == null || aSt == null) {
                     if (aSt != null) hideShopOwnedBadgeState(aSt);
                     _shopOwnedActiveRows.splice(j, 1);
+                } else if (int(aSt.seenGen) != seenGen) {
+                    var aPar:DisplayObjectContainer = aRow.parent;
+                    var isCulled:Boolean = false;
+                    if (aPar != null && aPar.scrollRect != null && aPar.scrollRect.height > 40) {
+                        var asr:Rectangle = aPar.scrollRect;
+                        isCulled = (aRow.y > (asr.y + asr.height + 48)) || ((aRow.y + 44) < (asr.y - 48));
+                    }
+                    if (!isCulled) {
+                        hideShopOwnedBadgeState(aSt);
+                        _shopOwnedActiveRows.splice(j, 1);
+                    }
                 }
             }
         }
 
         private function scanShopRowsInContainer(container:DisplayObjectContainer, isSellFrame:Boolean, isMergeFrame:Boolean, seenGen:int, depth:int):void {
             if (container == null || !container.visible || depth > 3) return;
+            var sr:Rectangle = container.scrollRect;
+            var hasSr:Boolean = (sr != null && sr.height > 40);
+            var minY:Number = hasSr ? (sr.y - 48) : 0;
+            var maxY:Number = hasSr ? (sr.y + sr.height + 48) : 0;
             var n:int = container.numChildren;
             for (var i:int = 0; i < n; i++) {
                 var c:DisplayObject = container.getChildAt(i);
                 if (c == null || !c.visible || !(c is DisplayObjectContainer)) continue;
+                if (hasSr && (c.y > maxY || (c.y + 44) < minY)) continue;
                 var doc:DisplayObjectContainer = c as DisplayObjectContainer;
                 if (_shopOwnedRowState[doc] != null || getQualifiedClassName(doc) == "LPFElementInvAQRow") {
                     syncShopOwnedOnRow(doc, isSellFrame, isMergeFrame, seenGen);
@@ -2996,6 +3070,7 @@ package {
                     lastBadgeText: "",
                     lastActive: false,
                     lastTfW: tfName.width,
+                    lastChildCount: -1,
                     seenGen: seenGen
                 };
                 _shopOwnedRowState[row] = bSt;
@@ -3027,15 +3102,29 @@ package {
             var rawText:String = (tfName.text != null) ? tfName.text : "";
             var itemId:int = (rowItem != null && ("ItemID" in rowItem)) ? int(rowItem.ItemID) : 0;
             var badge:Sprite = bSt.badge as Sprite;
+            var curChildCount:int = row.numChildren;
+
+            // Fast path BEFORE computeShopRowRightLimit() (avoids expensive getBounds() on every scroll frame!)
+            if (bSt.lastGen == _shopOwnedGen
+                && bSt.lastItemId == itemId
+                && bSt.lastText == rawText
+                && !bSt.lastSell
+                && int(bSt.lastChildCount) == curChildCount
+                && Number(bSt.lastRightLimit) > 0
+                && (!bSt.lastActive || (badge != null && badge.parent == row && badge.visible))) {
+                return;
+            }
+
             var rightLimit:Number = computeShopRowRightLimit(row, tfName, iconHolder, badge);
 
-            // Fast path: nothing changed on this row since last frame
+            // Secondary fast path when only child count changed (re-verify rightLimit without redundant redraw)
             if (bSt.lastGen == _shopOwnedGen
                 && bSt.lastItemId == itemId
                 && bSt.lastText == rawText
                 && !bSt.lastSell
                 && Math.abs(Number(bSt.lastRightLimit) - rightLimit) < 1.5
                 && (!bSt.lastActive || (badge != null && badge.parent == row && badge.visible))) {
+                bSt.lastChildCount = curChildCount;
                 if (bSt.lastActive) {
                     if (Math.abs(tfName.width - Number(bSt.lastTfW)) > 1.0) {
                         try { tfName.width = Number(bSt.lastTfW); } catch (eFixW:*) {}
@@ -3052,6 +3141,7 @@ package {
             bSt.lastText = rawText;
             bSt.lastSell = false;
             bSt.lastRightLimit = rightLimit;
+            bSt.lastChildCount = curChildCount;
 
             var bagQty:int = 0;
             var bankQty:int = 0;
@@ -3114,6 +3204,7 @@ package {
             }
             if (badge.parent != row) {
                 row.addChild(badge);
+                bSt.lastChildCount = row.numChildren;
             } else if (row.getChildIndex(badge) < row.numChildren - 1) {
                 row.setChildIndex(badge, row.numChildren - 1);
             }
@@ -10083,6 +10174,7 @@ package {
             if (optKey == "bossNotif") return _optBossNotifEnabled;
             if (optKey == "focus") return _optFocusIconEnabled;
             if (optKey == "shopOwned") return _optShopOwnedEnabled;
+            if (optKey == "keepWindow") return _optKeepWindowEnabled;
             return false;
         }
 
@@ -10149,10 +10241,30 @@ package {
             try { if (_gameRoot != null && _gameRoot.mixer != null) _gameRoot.mixer.playSound("Click"); } catch (e0:*) {}
             var newIdx:int = int(info.subIdx);
             if (_codexSubTabIdx != newIdx) {
+                hideTooltip();
                 removeVoiceSliderDrag();
                 _codexSubTabIdx = newIdx;
                 refreshOptVoiceUi(info.oSt);
             }
+        }
+
+        private function getCodexOptTooltip(optKey:String):String {
+            if (optKey == "hp") {
+                return "Replaces the overhead player HP bar (shown when [V] is active) with a slimmer, clearer bar and displays a centered red X when defeated.";
+            }
+            if (optKey == "bossNotif") {
+                return "Shows bold warning ribbons and live alerts for boss mechanics and battle messages so important cues are easier to spot mid-fight.";
+            }
+            if (optKey == "focus") {
+                return "Replaces the default Focus/taunt aura icon with a clean single-ring timer (12/3/6/9 clock) so active duration is easier to read.";
+            }
+            if (optKey == "shopOwned") {
+                return "Displays compact Bag and Bank badges with owned stack counts directly on Shop, Merge Shop, and Quest reward rows.";
+            }
+            if (optKey == "keepWindow") {
+                return "Automatically re-opens Inventory, Bank, Shop, Merge Shop, and Quest windows with their scroll position and filters when moving between cells in the same map or house. Closes normally when changing maps or pressing Close/Esc.";
+            }
+            return "";
         }
 
         private function onCodexUiRowOver(ev:MouseEvent):void {
@@ -10160,6 +10272,14 @@ package {
             if (info == null || info.rowMeta == null) return;
             info.rowMeta.hover = true;
             drawCodexUiRow(info.rowMeta);
+            var tip:String = getCodexOptTooltip(String(info.rowMeta.key));
+            if (tip != "") {
+                try {
+                    if (_gameRoot != null && _gameRoot.ui != null && _gameRoot.ui.ToolTip != null) {
+                        _gameRoot.ui.ToolTip.openWith({"str": tip});
+                    }
+                } catch (eTip:*) {}
+            }
         }
 
         private function onCodexUiRowOut(ev:MouseEvent):void {
@@ -10167,6 +10287,7 @@ package {
             if (info == null || info.rowMeta == null) return;
             info.rowMeta.hover = false;
             drawCodexUiRow(info.rowMeta);
+            hideTooltip();
         }
 
         private function onCodexUiRowClick(ev:MouseEvent):void {
@@ -10205,6 +10326,11 @@ package {
                 } else {
                     _shopOwnedDirty = true;
                     _lastShopOwnedFrame = -999;
+                }
+            } else if (key == "keepWindow") {
+                _optKeepWindowEnabled = !_optKeepWindowEnabled;
+                if (!_optKeepWindowEnabled) {
+                    resetKeepWindowState(true);
                 }
             }
             saveLocalPref();
@@ -10435,7 +10561,8 @@ package {
                 { key: "hp", label: "Health Bar" },
                 { key: "bossNotif", label: "Battle-Text Notification" },
                 { key: "focus", label: "Focus Icon" },
-                { key: "shopOwned", label: "Quantity Items Indicator" }
+                { key: "shopOwned", label: "Quantity Items Indicator" },
+                { key: "keepWindow", label: "Keep Popups Window in Map" }
             ];
             var ifaceRows:Array = [];
             var rowH:Number = 34;
@@ -10788,38 +10915,6 @@ package {
             }
             var tabVis:Sprite = oSt.tabVisuals as Sprite;
             if (tabVis != null) {
-                try { if (tabVis.parent != null) tabVis.parent.removeChild(tabVis); } catch (eV:*) {}
-            }
-            var origMeta:Array = oSt.origTabsMeta as Array;
-            if (origMeta != null) {
-                for (var mi:int = 0; mi < origMeta.length; mi++) {
-                    var meta:Object = origMeta[mi];
-                    if (meta == null || meta.tab == null) continue;
-                    try {
-                        var mt:DisplayObject = meta.tab as DisplayObject;
-                        mt.scaleX = Number(meta.origSx);
-                        mt.x = Number(meta.origX);
-                        mt.alpha = Number(meta.origAlpha);
-                    } catch (eMeta:*) {}
-                }
-            }
-            var tabs:Array = oSt.nativeTabs as Array;
-            if (tabs != null) {
-                for (var i:int = 0; i < tabs.length; i++) {
-                    var nt:DisplayObject = tabs[i] as DisplayObject;
-                    if (nt != null) {
-                        try {
-                            nt.removeEventListener(MouseEvent.CLICK, onNativeOptTabClick);
-                            nt.removeEventListener(MouseEvent.MOUSE_OVER, onNativeOptTabOver);
-                            nt.removeEventListener(MouseEvent.MOUSE_OUT, onNativeOptTabOut);
-                        } catch (e2:*) {}
-                        delete _voiceUiMap[nt];
-                    }
-                }
-            }
-            var ui:Object = oSt.ui;
-            if (ui != null) {
-                if (ui.subBtnVoice != null && ui.subBtnVoice.btn != null) {
                     try { Sprite(ui.subBtnVoice.btn).removeEventListener(MouseEvent.CLICK, onCodexSubTabClick); } catch (eSV:*) {}
                     delete _voiceUiMap[ui.subBtnVoice.btn];
                 }
@@ -10866,6 +10961,7 @@ package {
         }
 
         private function cleanupAllVoiceOptions():void {
+            hideTooltip();
             for (var i:int = _optFrameList.length - 1; i >= 0; i--) {
                 var oSt:Object = _optFrameList[i];
                 disposeOptVoiceState(oSt);
@@ -15634,6 +15730,961 @@ package {
                 var mpLabel:String = (ent.mp >= 0) ? String(ent.mp) : "--";
                 TextField(c.mpTxt).text = mpLabel;
                 TextField(c.mpTxtShadow).text = mpLabel;
+            }
+        }
+
+        // =====================================================================
+        // KEEP WINDOW UI (Inventory / Bank / Quest NPC / Shop / Merge Shop)
+        // Auto re-opens last active window across room/map changes and restores
+        // exact scroll, search, filter, and tab state.
+        // Zero-leak guarantee: no DisplayObject refs retained, max 1 snapshot,
+        // max 1 shallow shopinfo ref (cleared immediately on close/off/dispose).
+        // =====================================================================
+
+        private function clearKeepWindowSnapshot():void {
+            if (_kwSnapshot != null) {
+                _kwSnapshot.shopInfo = null;
+                _kwSnapshot.questIds = null;
+                _kwSnapshot.bankSide = null;
+                _kwSnapshot.invSide = null;
+                _kwSnapshot = null;
+            }
+            if (_kwPendingRestore != null) {
+                _kwPendingRestore.shopInfo = null;
+                _kwPendingRestore.questIds = null;
+                _kwPendingRestore.bankSide = null;
+                _kwPendingRestore.invSide = null;
+                _kwPendingRestore = null;
+            }
+            if (_kwPendingApply != null) {
+                _kwPendingApply.shopInfo = null;
+                _kwPendingApply.questIds = null;
+                _kwPendingApply.bankSide = null;
+                _kwPendingApply.invSide = null;
+                _kwPendingApply = null;
+            }
+            _kwInvRestoreTabApplied = false;
+        }
+
+        private function cleanupKeepWindowHooks():void {
+            if (_kwClickHookedDoc != null) {
+                try {
+                    _kwClickHookedDoc.removeEventListener(MouseEvent.CLICK, onKwPopupClickCapture, true);
+                } catch (eC:*) {}
+                _kwClickHookedDoc = null;
+            }
+            if (_kwQuestClickHookedDoc != null) {
+                try {
+                    _kwQuestClickHookedDoc.removeEventListener(MouseEvent.CLICK, onKwQuestClickCapture, true);
+                } catch (eQ:*) {}
+                _kwQuestClickHookedDoc = null;
+            }
+            if (_kwKeyHookedStage != null) {
+                try {
+                    _kwKeyHookedStage.removeEventListener(KeyboardEvent.KEY_DOWN, onKwStageKeyDown, true);
+                } catch (eK:*) {}
+                _kwKeyHookedStage = null;
+            }
+        }
+
+        private function resetKeepWindowState(clearMapKey:Boolean):void {
+            clearKeepWindowSnapshot();
+            cleanupKeepWindowHooks();
+            _kwManualCloseAt = -99999;
+            _kwLastOpenSeenAt = -99999;
+            _kwLastTransitionAt = -99999;
+            _kwLastMapChangeAt = -99999;
+            _kwRestoreAfterAt = 0;
+            _kwWasTransitioning = false;
+            _kwLastCapFrame = -999;
+            _kwLastBankRoom = -1;
+            if (clearMapKey) {
+                _kwLastMapKey = "";
+                _kwLastCellKey = "";
+            }
+        }
+
+        private function syncKeepWindowHooks(hasOpenWindow:Boolean, questDoc:DisplayObjectContainer):void {
+            if (!_optKeepWindowEnabled || !hasOpenWindow) {
+                cleanupKeepWindowHooks();
+                return;
+            }
+            if (_hookedPopup != _kwClickHookedDoc) {
+                if (_kwClickHookedDoc != null) {
+                    try { _kwClickHookedDoc.removeEventListener(MouseEvent.CLICK, onKwPopupClickCapture, true); } catch (e0:*) {}
+                    _kwClickHookedDoc = null;
+                }
+                if (_hookedPopup != null) {
+                    try {
+                        _hookedPopup.addEventListener(MouseEvent.CLICK, onKwPopupClickCapture, true, 100, false);
+                        _kwClickHookedDoc = _hookedPopup;
+                    } catch (e1:*) {}
+                }
+            }
+            if (questDoc != _kwQuestClickHookedDoc) {
+                if (_kwQuestClickHookedDoc != null) {
+                    try { _kwQuestClickHookedDoc.removeEventListener(MouseEvent.CLICK, onKwQuestClickCapture, true); } catch (e2:*) {}
+                    _kwQuestClickHookedDoc = null;
+                }
+                if (questDoc != null) {
+                    try {
+                        questDoc.addEventListener(MouseEvent.CLICK, onKwQuestClickCapture, true, 100, false);
+                        _kwQuestClickHookedDoc = questDoc;
+                    } catch (e3:*) {}
+                }
+            }
+            var stg:Stage = getActiveStage();
+            if (stg != _kwKeyHookedStage) {
+                if (_kwKeyHookedStage != null) {
+                    try { _kwKeyHookedStage.removeEventListener(KeyboardEvent.KEY_DOWN, onKwStageKeyDown, true); } catch (e4:*) {}
+                    _kwKeyHookedStage = null;
+                }
+                if (stg != null) {
+                    try {
+                        stg.addEventListener(KeyboardEvent.KEY_DOWN, onKwStageKeyDown, true, 100, false);
+                        _kwKeyHookedStage = stg;
+                    } catch (e5:*) {}
+                }
+            }
+        }
+
+        private function isCloseButtonTarget(tgt:DisplayObject, stopAt:DisplayObject):Boolean {
+            var cur:DisplayObject = tgt;
+            var depth:int = 0;
+            while (cur != null && cur != stopAt && depth < 5) {
+                var nm:String = (cur.name != null) ? cur.name.toLowerCase() : "";
+                if (nm == "btnclose" || nm == "mcclose" || nm == "btnexit" || nm == "btnx" || nm == "x" || nm == "close" || nm.indexOf("btnclose") >= 0 || nm.indexOf("mcclose") >= 0) {
+                    return true;
+                }
+                cur = cur.parent;
+                depth++;
+            }
+            return false;
+        }
+
+        private function onKwPopupClickCapture(ev:MouseEvent):void {
+            if (!_optKeepWindowEnabled) return;
+            var tgt:DisplayObject = ev.target as DisplayObject;
+            if (tgt == null) return;
+            if (isCloseButtonTarget(tgt, _kwClickHookedDoc)) {
+                _kwManualCloseAt = getTimer();
+                clearKeepWindowSnapshot();
+            }
+        }
+
+        private function onKwQuestClickCapture(ev:MouseEvent):void {
+            if (!_optKeepWindowEnabled) return;
+            var tgt:DisplayObject = ev.target as DisplayObject;
+            if (tgt == null) return;
+            if (isCloseButtonTarget(tgt, _kwQuestClickHookedDoc)) {
+                _kwManualCloseAt = getTimer();
+                clearKeepWindowSnapshot();
+            }
+        }
+
+        private function onKwStageKeyDown(ev:KeyboardEvent):void {
+            if (!_optKeepWindowEnabled || _kwSnapshot == null) return;
+            var kc:uint = ev.keyCode;
+            if (kc != 27 && kc != 73 && kc != 66) return;
+            var stg:Stage = _kwKeyHookedStage;
+            if (stg != null) {
+                try {
+                    var foc:Object = stg.focus;
+                    if (foc is TextField && TextField(foc).type == TextFieldType.INPUT) return;
+                } catch (eF:*) {}
+            }
+            var kind:String = String(_kwSnapshot.kind);
+            if (kc == 27 || (kc == 73 && kind == "inv") || (kc == 66 && kind == "bank")) {
+                _kwManualCloseAt = getTimer();
+                clearKeepWindowSnapshot();
+            }
+        }
+
+        private function readCurrentMapKey():String {
+            try {
+                if (_gameRoot == null || _gameRoot.world == null) return "";
+                var w:Object = _gameRoot.world;
+                var mp:String = ("strMapName" in w && w.strMapName != null) ? String(w.strMapName).toLowerCase() : "";
+                var rm:int = ("curRoom" in w) ? int(w.curRoom) : -1;
+                if (mp == "" && rm < 0) return "";
+                if (mp == "house") {
+                    if ("objHouseData" in w && w.objHouseData != null && "unm" in w.objHouseData && w.objHouseData.unm != null) {
+                        var owner:String = String(w.objHouseData.unm).toLowerCase();
+                        if (owner != "") return "house:" + owner;
+                    }
+                    return "house|" + String(rm);
+                }
+                return mp + "|" + String(rm);
+            } catch (e:*) {}
+            return "";
+        }
+
+        private function isWorldTransitioning():Boolean {
+            try {
+                if (_gameRoot == null || _gameRoot.world == null) return true;
+                if ("mapLoadInProgress" in _gameRoot.world && Boolean(_gameRoot.world.mapLoadInProgress)) return true;
+                if (_gameRoot is DisplayObjectContainer && "mcConnDetail" in _gameRoot && _gameRoot.mcConnDetail != null) {
+                    var gr:DisplayObjectContainer = _gameRoot as DisplayObjectContainer;
+                    var n:int = gr.numChildren;
+                    if (n > 0 && gr.getChildAt(n - 1) === _gameRoot.mcConnDetail) return true;
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function readCurrentCellKey():String {
+            try {
+                if (_gameRoot == null || _gameRoot.world == null) return "";
+                var w:Object = _gameRoot.world;
+                return ("strFrame" in w && w.strFrame != null) ? String(w.strFrame).toLowerCase() : "";
+            } catch (e:*) {}
+            return "";
+        }
+
+        private function isAnotherBlockingPopupOpen():Boolean {
+            if (_hookedPopup == null || !_hookedPopup.visible) return false;
+            try {
+                if (isDeathPopupActive(_hookedPopup)) return true;
+                if (_hookedPopup is MovieClip) {
+                    var lbl:String = MovieClip(_hookedPopup).currentLabel;
+                    if (lbl != null) {
+                        var low:String = lbl.toLowerCase();
+                        if (low != "" && low != "none" && low != "close" && low != "closed" && low != "init" && low != "empty" && low != "off") {
+                            return true;
+                        }
+                    }
+                }
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function findPopupFrameLabel(popupMc:MovieClip, candidates:Array):String {
+            if (popupMc == null || candidates == null) return null;
+            try {
+                var labels:Array = popupMc.currentLabels;
+                if (labels != null && labels.length > 0) {
+                    for (var c:int = 0; c < candidates.length; c++) {
+                        var want:String = String(candidates[c]).toLowerCase();
+                        for (var i:int = 0; i < labels.length; i++) {
+                            var fl:Object = labels[i];
+                            if (fl != null && fl.name != null && String(fl.name).toLowerCase() == want) {
+                                return String(fl.name);
+                            }
+                        }
+                    }
+                }
+            } catch (e:*) {}
+            return (candidates.length > 0) ? String(candidates[0]) : null;
+        }
+
+        private function setKwDebug(msg:String):void {
+            if (_store != null) {
+                try { _store["__grimKwDebug"] = msg; } catch (e:*) {}
+            }
+        }
+
+        private function isPlayerAliveForKeepWindow():Boolean {
+            try {
+                if (_gameRoot == null || _gameRoot.world == null || _gameRoot.world.myAvatar == null) return false;
+                var dl:Object = _gameRoot.world.myAvatar.dataLeaf;
+                if (dl != null && "intState" in dl && int(dl.intState) == 0) return false;
+                if (_hookedPopup != null && isDeathPopupActive(_hookedPopup)) return false;
+                if (_gameRoot.ui != null && "visible" in _gameRoot.ui && !_gameRoot.ui.visible) return false;
+                return true;
+            } catch (e:*) {}
+            return false;
+        }
+
+        private function captureBankSideSnapshot(side:Object):Object {
+            if (side == null) return null;
+            return {
+                catIdx: int(side.catIdx),
+                rarityFilter: int(side.rarityFilter),
+                filterAC: Boolean(side.filterAC),
+                filterGold: Boolean(side.filterGold),
+                filterLegend: Boolean(side.filterLegend),
+                filterFav: Boolean(side.filterFav),
+                searchText: (side.searchText != null) ? String(side.searchText) : "",
+                scrollY: Math.max(0, int(side.scrollY))
+            };
+        }
+
+        private function captureNativeScrollY(root:DisplayObjectContainer):int {
+            if (root == null) return 0;
+            var stack:Array = [root];
+            var depths:Array = [0];
+            var visited:int = 0;
+            var bestY:int = 0;
+            while (stack.length > 0 && visited < 140) {
+                var doc:DisplayObjectContainer = stack.pop() as DisplayObjectContainer;
+                var d:int = int(depths.pop());
+                if (doc == null || !doc.visible) continue;
+                var nm:String = (doc.name != null) ? doc.name : "";
+                if (nm.indexOf("__grim") == 0) continue;
+                visited++;
+                var sr:Rectangle = doc.scrollRect;
+                if (sr != null && sr.height >= 100 && sr.y > bestY) {
+                    bestY = int(sr.y);
+                }
+                if (d < 5) {
+                    var n:int = doc.numChildren;
+                    for (var i:int = n - 1; i >= 0; i--) {
+                        var ch:DisplayObjectContainer = doc.getChildAt(i) as DisplayObjectContainer;
+                        if (ch != null && ch.visible) {
+                            stack.push(ch);
+                            depths.push(d + 1);
+                        }
+                    }
+                }
+            }
+            return bestY;
+        }
+
+        private function restoreNativeScrollY(root:DisplayObjectContainer, targetY:int):Boolean {
+            if (root == null || targetY <= 0) return true;
+            var stack:Array = [root];
+            var depths:Array = [0];
+            var visited:int = 0;
+            while (stack.length > 0 && visited < 140) {
+                var doc:DisplayObjectContainer = stack.pop() as DisplayObjectContainer;
+                var d:int = int(depths.pop());
+                if (doc == null || !doc.visible) continue;
+                var nm:String = (doc.name != null) ? doc.name : "";
+                if (nm.indexOf("__grim") == 0) continue;
+                visited++;
+                var sr:Rectangle = doc.scrollRect;
+                if (sr != null && sr.height >= 100) {
+                    var contentH:Number = 0;
+                    try {
+                        var cn:int = doc.numChildren;
+                        for (var c:int = 0; c < cn; c++) {
+                            var child:DisplayObject = doc.getChildAt(c);
+                            if (child != null && child.visible) {
+                                var bot:Number = child.y + child.height;
+                                if (bot > contentH) contentH = bot;
+                            }
+                        }
+                    } catch (eB:*) {}
+                    if (contentH > sr.height + 4) {
+                        var maxY:Number = contentH - sr.height;
+                        var clampedY:Number = Math.max(0, Math.min(maxY, Number(targetY)));
+                        doc.scrollRect = new Rectangle(sr.x, clampedY, sr.width, sr.height);
+                        // Sync nearby AQW scrollbar thumb if present
+                        syncSiblingNativeScrollBar(doc.parent, clampedY, maxY);
+                        return true;
+                    }
+                }
+                if (d < 5) {
+                    var n:int = doc.numChildren;
+                    for (var i:int = n - 1; i >= 0; i--) {
+                        var ch:DisplayObjectContainer = doc.getChildAt(i) as DisplayObjectContainer;
+                        if (ch != null && ch.visible) {
+                            stack.push(ch);
+                            depths.push(d + 1);
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        private function syncSiblingNativeScrollBar(par:DisplayObjectContainer, scrollY:Number, maxY:Number):void {
+            if (par == null || maxY <= 0) return;
+            var ratio:Number = Math.max(0, Math.min(1, scrollY / maxY));
+            var n:int = par.numChildren;
+            for (var i:int = 0; i < n; i++) {
+                var ch:DisplayObjectContainer = par.getChildAt(i) as DisplayObjectContainer;
+                if (ch == null || !ch.visible) continue;
+                var cls:String = getQualifiedClassName(ch);
+                if (cls.indexOf("ScrollBar") >= 0 || (ch.name != null && ch.name.toLowerCase().indexOf("scr") >= 0)) {
+                    try {
+                        if ("h" in ch && "b" in ch && ch["h"] is DisplayObject && ch["b"] is DisplayObject) {
+                            var hObj:DisplayObject = ch["h"] as DisplayObject;
+                            var bObj:DisplayObject = ch["b"] as DisplayObject;
+                            var trackSpan:Number = bObj.height - hObj.height;
+                            if (trackSpan > 0) {
+                                hObj.y = bObj.y + trackSpan * ratio;
+                            }
+                            return;
+                        }
+                    } catch (eSb:*) {}
+                }
+            }
+        }
+
+        private function captureInputSearchText(root:DisplayObjectContainer):String {
+            if (root == null) return "";
+            var stack:Array = [root];
+            var depths:Array = [0];
+            var visited:int = 0;
+            while (stack.length > 0 && visited < 100) {
+                var doc:DisplayObjectContainer = stack.pop() as DisplayObjectContainer;
+                var d:int = int(depths.pop());
+                if (doc == null || !doc.visible) continue;
+                var nm:String = (doc.name != null) ? doc.name : "";
+                if (nm.indexOf("__grim") == 0) continue;
+                visited++;
+                var n:int = doc.numChildren;
+                for (var i:int = n - 1; i >= 0; i--) {
+                    var ch:DisplayObject = doc.getChildAt(i);
+                    if (ch == null || !ch.visible) continue;
+                    if (ch is TextField && TextField(ch).type == TextFieldType.INPUT) {
+                        var t:String = TextField(ch).text;
+                        return (t != null) ? t : "";
+                    }
+                    if (d < 4 && ch is DisplayObjectContainer) {
+                        stack.push(ch);
+                        depths.push(d + 1);
+                    }
+                }
+            }
+            return "";
+        }
+
+        private function restoreInputSearchText(root:DisplayObjectContainer, txt:String):void {
+            if (root == null || txt == null || txt == "") return;
+            var stack:Array = [root];
+            var depths:Array = [0];
+            var visited:int = 0;
+            while (stack.length > 0 && visited < 100) {
+                var doc:DisplayObjectContainer = stack.pop() as DisplayObjectContainer;
+                var d:int = int(depths.pop());
+                if (doc == null || !doc.visible) continue;
+                var nm:String = (doc.name != null) ? doc.name : "";
+                if (nm.indexOf("__grim") == 0) continue;
+                visited++;
+                var n:int = doc.numChildren;
+                for (var i:int = n - 1; i >= 0; i--) {
+                    var ch:DisplayObject = doc.getChildAt(i);
+                    if (ch == null || !ch.visible) continue;
+                    if (ch is TextField && TextField(ch).type == TextFieldType.INPUT) {
+                        var tf:TextField = ch as TextField;
+                        if (tf.text != txt) {
+                            tf.text = txt;
+                            try { tf.dispatchEvent(new Event(Event.CHANGE, true, false)); } catch (eCh:*) {}
+                        }
+                        return;
+                    }
+                    if (d < 4 && ch is DisplayObjectContainer) {
+                        stack.push(ch);
+                        depths.push(d + 1);
+                    }
+                }
+            }
+        }
+
+        private function shallowCloneShopInfo(si:Object):Object {
+            if (si == null) return null;
+            return {
+                ShopID: ("ShopID" in si) ? si.ShopID : 0,
+                sName: ("sName" in si) ? si.sName : "",
+                bStaff: ("bStaff" in si) ? si.bStaff : 0,
+                bHouse: ("bHouse" in si) ? si.bHouse : 0,
+                bLimited: ("bLimited" in si) ? si.bLimited : 0,
+                bUpg: ("bUpg" in si) ? si.bUpg : 0,
+                sField: ("sField" in si) ? si.sField : "",
+                iIndex: ("iIndex" in si) ? si.iIndex : -1,
+                Location: ("Location" in si) ? si.Location : "",
+                items: ("items" in si) ? si.items : null
+            };
+        }
+
+        private function extractQuestIds(qDoc:DisplayObjectContainer):Array {
+            if (qDoc == null) return null;
+            var out:Array = [];
+            try {
+                var o:Object = qDoc as Object;
+                if ("qIDs" in o && o["qIDs"] is Array) {
+                    var arr:Array = o["qIDs"] as Array;
+                    var lim:int = Math.min(30, arr.length);
+                    for (var i:int = 0; i < lim; i++) {
+                        var qid:int = int(arr[i]);
+                        if (qid > 0) out.push(qid);
+                    }
+                    if (out.length > 0) return out;
+                }
+                if ("qData" in o && o["qData"] != null && "QuestID" in o["qData"]) {
+                    var dq:int = int(o["qData"].QuestID);
+                    if (dq > 0) {
+                        out.push(dq);
+                        return out;
+                    }
+                }
+                if ("oQuest" in o && o["oQuest"] != null && "QuestID" in o["oQuest"]) {
+                    var oq:int = int(o["oQuest"].QuestID);
+                    if (oq > 0) {
+                        out.push(oq);
+                        return out;
+                    }
+                }
+            } catch (e:*) {}
+            return null;
+        }
+
+        private function captureOpenWindowSnapshot(now:int):Object {
+            var snap:Object = null;
+            // Priority order: Bank > Inv > Shop/Merge > Quest
+            if (_bankFrameList.length > 0) {
+                var bSt:Object = _bankFrameList[_bankFrameList.length - 1];
+                var bFrm:DisplayObject = bSt.frame as DisplayObject;
+                if (bFrm != null && bFrm.visible && bFrm.stage != null) {
+                    var bothTxt:String = "";
+                    try {
+                        if (bSt.bothSearchTf != null) bothTxt = String(TextField(bSt.bothSearchTf).text);
+                    } catch (eBt:*) {}
+                    snap = {
+                        kind: "bank",
+                        multiMode: Boolean(bSt.multiMode),
+                        bothSearchText: bothTxt,
+                        bankSide: captureBankSideSnapshot(bSt.bankSide),
+                        invSide: captureBankSideSnapshot(bSt.invSide),
+                        capturedAt: now
+                    };
+                    return snap;
+                }
+            }
+            if (_invFrameList.length > 0) {
+                var invSt:Object = _invFrameList[_invFrameList.length - 1];
+                var invFrm:MovieClip = invSt.frame as MovieClip;
+                if (invFrm != null && invFrm.visible && invFrm.stage != null) {
+                    var sTxt:String = "";
+                    try {
+                        if (invSt.tfSearch != null) sTxt = String(TextField(invSt.tfSearch).text);
+                    } catch (eSt:*) {}
+                    snap = {
+                        kind: "inv",
+                        topTab: int(invSt.lastVisibleTab),
+                        activeSubIdx: int(invSt.activeSubIdx),
+                        classFilterActive: Boolean(invSt.classFilterActive),
+                        armorFromAll: Boolean(invSt.armorFromAll),
+                        potionSubActive: Boolean(invSt.potionSubActive),
+                        multiMode: Boolean(invSt.multiMode),
+                        searchText: sTxt,
+                        potionScrollY: Math.max(0, int(invSt.potionScrollY)),
+                        nativeScrollY: captureNativeScrollY(invFrm),
+                        capturedAt: now
+                    };
+                    return snap;
+                }
+            }
+            if (_scanShopFrames.length > 0) {
+                var sFrm:DisplayObjectContainer = _scanShopFrames[_scanShopFrames.length - 1] as DisplayObjectContainer;
+                if (sFrm != null && sFrm.visible && sFrm.stage != null) {
+                    var isMerge:Boolean = (getQualifiedClassName(sFrm) == "LPFFrameMergeListAQ");
+                    var si:Object = (_gameRoot != null && _gameRoot.world != null) ? _gameRoot.world.shopinfo : null;
+                    var shopId:int = (si != null && "ShopID" in si) ? int(si.ShopID) : 0;
+                    if (shopId > 0) {
+                        var prevInfo:Object = (_kwSnapshot != null && _kwSnapshot.kind == (isMerge ? "merge" : "shop") && int(_kwSnapshot.shopId) == shopId)
+                            ? _kwSnapshot.shopInfo : null;
+                        snap = {
+                            kind: isMerge ? "merge" : "shop",
+                            shopId: shopId,
+                            shopInfo: (prevInfo != null) ? prevInfo : shallowCloneShopInfo(si),
+                            sMode: (!isMerge && isShopFrameSellMode(sFrm)) ? "sell" : "buy",
+                            searchText: captureInputSearchText(sFrm),
+                            nativeScrollY: captureNativeScrollY(sFrm),
+                            capturedAt: now
+                        };
+                        return snap;
+                    }
+                }
+            }
+            if (_questScanRoots.length > 0) {
+                var qDoc:DisplayObjectContainer = _questScanRoots[_questScanRoots.length - 1] as DisplayObjectContainer;
+                if (qDoc != null && qDoc.visible && qDoc.stage != null) {
+                    var qIds:Array = extractQuestIds(qDoc);
+                    if (qIds != null && qIds.length > 0) {
+                        snap = {
+                            kind: "quest",
+                            questIds: qIds,
+                            nativeScrollY: captureNativeScrollY(qDoc),
+                            capturedAt: now
+                        };
+                        return snap;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private function tickKeepWindowUI():void {
+            if (_gameRoot == null) return;
+            var questDoc:DisplayObjectContainer = (_questScanRoots.length > 0) ? (_questScanRoots[_questScanRoots.length - 1] as DisplayObjectContainer) : null;
+            var hasOpen:Boolean = (_bankFrameList.length > 0 || _invFrameList.length > 0 || _scanShopFrames.length > 0 || questDoc != null);
+            var hasState:Boolean = (_kwSnapshot != null || _kwPendingRestore != null || _kwPendingApply != null);
+
+            // Zero-overhead idle fast path when nothing is open and nothing is tracked
+            if (!hasOpen && !hasState) {
+                if (_kwClickHookedDoc != null || _kwQuestClickHookedDoc != null || _kwKeyHookedStage != null) {
+                    cleanupKeepWindowHooks();
+                }
+                var idleMap:String = readCurrentMapKey();
+                if (idleMap != "") _kwLastMapKey = idleMap;
+                var idleCell:String = readCurrentCellKey();
+                if (idleCell != "") _kwLastCellKey = idleCell;
+                return;
+            }
+
+            var now:int = getTimer();
+            var transitioning:Boolean = isWorldTransitioning();
+            var mapKey:String = readCurrentMapKey();
+            var cellKey:String = readCurrentCellKey();
+
+            if (_kwLastMapKey == "" && mapKey != "") _kwLastMapKey = mapKey;
+            if (_kwLastCellKey == "" && cellKey != "") _kwLastCellKey = cellKey;
+
+            var mapChanged:Boolean = (mapKey != "" && _kwLastMapKey != "" && mapKey != _kwLastMapKey);
+            var isHouseMap:Boolean = (mapKey.indexOf("house:") == 0 || mapKey.indexOf("house|") == 0);
+            var cellChanged:Boolean = (!mapChanged && !transitioning && cellKey != "" && _kwLastCellKey != "" && cellKey != _kwLastCellKey);
+
+            // Rule: Map/Room change -> let AQW close windows normally as default (clear all Keep Window state!)
+            // Exception: transient transitioning inside the SAME house map keeps snapshot (cleared immediately if mapKey changes!)
+            if (mapChanged || (transitioning && !isHouseMap)) {
+                if (mapChanged) _kwLastMapKey = mapKey;
+                if (cellKey != "") _kwLastCellKey = cellKey;
+                _kwWasTransitioning = transitioning;
+                clearKeepWindowSnapshot();
+                cleanupKeepWindowHooks();
+                setKwDebug("mapClose");
+                return;
+            }
+            if (transitioning && isHouseMap) {
+                _kwLastTransitionAt = now;
+                if (!_kwWasTransitioning && _kwSnapshot != null && (now - _kwManualCloseAt > 900)) {
+                    _kwPendingRestore = _kwSnapshot;
+                    _kwPendingRestore.confirmedTransition = true;
+                    _kwPendingRestore.closedAt = now;
+                    _kwPendingRestore.transitionAt = now;
+                    _kwPendingRestore.seenNewLoc = false;
+                    _kwSnapshot = null;
+                }
+                _kwWasTransitioning = true;
+                return;
+            } else if (_kwWasTransitioning && isHouseMap) {
+                _kwRestoreAfterAt = now + 260;
+            }
+            _kwWasTransitioning = false;
+
+            // Rule: Cell change inside the SAME map/room -> keep & auto re-open window!
+            if (cellChanged) {
+                _kwLastCellKey = cellKey;
+                _kwLastMapChangeAt = now;
+                _kwRestoreAfterAt = now + 200;
+                if (_kwPendingRestore != null) {
+                    _kwPendingRestore.confirmedTransition = true;
+                    _kwPendingRestore.transitionAt = now;
+                    _kwPendingRestore.seenNewLoc = true;
+                } else if (_kwSnapshot != null && (now - _kwManualCloseAt > 900)) {
+                    _kwPendingRestore = _kwSnapshot;
+                    _kwPendingRestore.confirmedTransition = true;
+                    _kwPendingRestore.closedAt = now;
+                    _kwPendingRestore.transitionAt = now;
+                    _kwPendingRestore.seenNewLoc = true;
+                    _kwSnapshot = null;
+                }
+            }
+
+            syncKeepWindowHooks(hasOpen, questDoc);
+
+            // While pending apply is waiting on a reopened window, keep applying until settled or timed out
+            if (_kwPendingApply != null) {
+                if (now - int(_kwPendingApply.startedAt) > 3000 || int(_kwPendingApply.tries) > 30) {
+                    _kwPendingApply.shopInfo = null;
+                    _kwPendingApply = null;
+                    _kwInvRestoreTabApplied = false;
+                } else {
+                    applyPendingKeepWindowRestore();
+                }
+            }
+
+            // Throttle snapshot capture (walking scrollRect/search nodes) to every 15 frames (~0.5s) unless cell changed!
+            if (hasOpen) {
+                if (_kwPendingRestore != null) {
+                    var prOpenAge:int = now - int(_kwPendingRestore.transitionAt);
+                    var prSettledNewLoc:Boolean = Boolean(_kwPendingRestore.seenNewLoc) && (prOpenAge > 600);
+                    if (prSettledNewLoc) {
+                        _kwPendingRestore.shopInfo = null;
+                        _kwPendingRestore = null;
+                    } else {
+                        return;
+                    }
+                }
+                if (_kwPendingApply == null && (cellChanged || (_frameCounter - _kwLastCapFrame) >= 15)) {
+                    _kwLastCapFrame = _frameCounter;
+                    var liveSnap:Object = captureOpenWindowSnapshot(now);
+                    if (liveSnap != null) {
+                        if (_kwSnapshot != null && _kwSnapshot != liveSnap && _kwSnapshot.shopInfo != liveSnap.shopInfo) {
+                            _kwSnapshot.shopInfo = null;
+                        }
+                        _kwSnapshot = liveSnap;
+                        _kwLastOpenSeenAt = now;
+                    }
+                }
+                return;
+            }
+
+            // No tracked window currently open
+            if (_kwSnapshot != null && _kwPendingRestore == null) {
+                if ((now - _kwManualCloseAt) <= 900) {
+                    clearKeepWindowSnapshot();
+                    return;
+                }
+                var likelyCellMove:Boolean = ((now - _kwLastMapChangeAt) <= 1200);
+                _kwPendingRestore = _kwSnapshot;
+                _kwPendingRestore.confirmedTransition = likelyCellMove;
+                _kwPendingRestore.closedAt = now;
+                _kwPendingRestore.transitionAt = likelyCellMove ? now : 0;
+                _kwPendingRestore.seenNewLoc = false;
+                _kwSnapshot = null;
+            }
+
+            if (_kwPendingRestore == null) return;
+
+            var pr:Object = _kwPendingRestore;
+            // If cell move was NOT confirmed within 1000ms of closing, user closed manually -> drop cache immediately!
+            if (!Boolean(pr.confirmedTransition)) {
+                if ((now - int(pr.closedAt)) > 1000) {
+                    clearKeepWindowSnapshot();
+                }
+                return;
+            }
+            if ((now - int(pr.closedAt)) > 5000) {
+                clearKeepWindowSnapshot();
+                return;
+            }
+            if (now < _kwRestoreAfterAt || !isPlayerAliveForKeepWindow()) {
+                return;
+            }
+            if (isAnotherBlockingPopupOpen()) {
+                clearKeepWindowSnapshot();
+                setKwDebug("blocked:" + String(MovieClip(_hookedPopup).currentLabel));
+                return;
+            }
+
+            // Perform safe 1-shot reopen
+            var opened:Boolean = reopenWindowFromSnapshot(pr);
+            if (!opened) {
+                setKwDebug("openFail:" + String(pr.kind));
+                clearKeepWindowSnapshot();
+                return;
+            }
+            setKwDebug("opened:" + String(pr.kind));
+            _kwPendingApply = pr;
+            _kwPendingApply.startedAt = now;
+            _kwPendingApply.tries = 0;
+            _kwInvRestoreTabApplied = false;
+            _kwPendingRestore = null;
+            _popupDirty = true;
+            _uiDirty = true;
+        }
+
+        private function reopenWindowFromSnapshot(snap:Object):Boolean {
+            if (snap == null || _gameRoot == null || _gameRoot.world == null) return false;
+            var world:Object = _gameRoot.world;
+            var ui:Object = _gameRoot.ui;
+            var popupMc:MovieClip = (ui != null) ? (ui.mcPopup as MovieClip) : null;
+            var kind:String = String(snap.kind);
+            try {
+                if (kind == "bank") {
+                    if (_bankFrameList.length > 0) return false;
+                    if ("toggleBank" in world && world.toggleBank is Function) {
+                        world.toggleBank();
+                        return true;
+                    }
+                    if (popupMc != null && "fOpen" in popupMc && popupMc.fOpen is Function) {
+                        var bLbl:String = findPopupFrameLabel(popupMc, ["Bank"]);
+                        if (bLbl != null) {
+                            popupMc.fOpen(bLbl);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (kind == "inv") {
+                    if (_invFrameList.length > 0) return false;
+                    if ("toggleInventory" in world && world.toggleInventory is Function) {
+                        world.toggleInventory();
+                        return true;
+                    }
+                    if ("toggleInventory" in _gameRoot && _gameRoot.toggleInventory is Function) {
+                        _gameRoot.toggleInventory();
+                        return true;
+                    }
+                    if (popupMc != null && "fOpen" in popupMc && popupMc.fOpen is Function) {
+                        var iLbl:String = findPopupFrameLabel(popupMc, ["Inventory"]);
+                        if (iLbl != null) {
+                            popupMc.fOpen(iLbl);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (kind == "shop" || kind == "merge") {
+                    var shopId:int = int(snap.shopId);
+                    if (shopId <= 0) return false;
+                    if (world.shopinfo == null || int(world.shopinfo.ShopID) != shopId) {
+                        if (snap.shopInfo != null) {
+                            world.shopinfo = snap.shopInfo;
+                        } else {
+                            return false;
+                        }
+                    }
+                    if (popupMc != null && "fOpen" in popupMc && popupMc.fOpen is Function) {
+                        var sCandidates:Array = (kind == "merge") ? ["MergeShop", "Merge", "Shop"] : ["Shop"];
+                        var sLbl:String = findPopupFrameLabel(popupMc, sCandidates);
+                        if (sLbl != null) {
+                            popupMc.fOpen(sLbl);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (kind == "quest") {
+                    var qIds:Array = snap.questIds as Array;
+                    if (qIds == null || qIds.length == 0) return false;
+                    var qt:Object = world.questTree;
+                    if (qt == null) return false;
+                    var cachedIds:Array = [];
+                    for (var i:int = 0; i < qIds.length; i++) {
+                        var id:int = int(qIds[i]);
+                        if (id > 0 && qt[id] != null) cachedIds.push(id);
+                    }
+                    if (cachedIds.length == 0) return false;
+                    if ("showQuests" in world && world.showQuests is Function) {
+                        world.showQuests(cachedIds, "q");
+                        return true;
+                    }
+                    return false;
+                }
+            } catch (e:*) {
+                setKwDebug("err:" + kind + ":" + String(e));
+            }
+            return false;
+        }
+
+        private function applyBankSideSnapshot(side:Object, snapSide:Object):void {
+            if (side == null || snapSide == null) return;
+            side.catIdx = int(snapSide.catIdx);
+            side.rarityFilter = int(snapSide.rarityFilter);
+            side.filterAC = Boolean(snapSide.filterAC);
+            side.filterGold = Boolean(snapSide.filterGold);
+            side.filterLegend = Boolean(snapSide.filterLegend);
+            side.filterFav = Boolean(snapSide.filterFav);
+            var st:String = (snapSide.searchText != null) ? String(snapSide.searchText) : "";
+            side.searchText = st;
+            side.pendingSearchText = st;
+            side.searchDebounceAt = 0;
+            if (side.searchTf != null) TextField(side.searchTf).text = st;
+            if (side.searchPh != null) (side.searchPh as TextField).visible = (st == "");
+            if (side.searchClearBtn != null) (side.searchClearBtn as Sprite).visible = (st != "");
+            side.scrollY = Math.max(0, int(snapSide.scrollY));
+            side.dirty = true;
+        }
+
+        private function applyPendingKeepWindowRestore():void {
+            var pa:Object = _kwPendingApply;
+            if (pa == null) return;
+            pa.tries = int(pa.tries) + 1;
+            var kind:String = String(pa.kind);
+
+            if (kind == "bank") {
+                if (_bankFrameList.length == 0) return;
+                var bSt:Object = _bankFrameList[_bankFrameList.length - 1];
+                if (!bSt.built) return;
+                bSt.multiMode = Boolean(pa.multiMode);
+                var bt:String = (pa.bothSearchText != null) ? String(pa.bothSearchText) : "";
+                if (bSt.bothSearchTf != null) TextField(bSt.bothSearchTf).text = bt;
+                if (bSt.bothSearchPh != null) (bSt.bothSearchPh as TextField).visible = (bt == "");
+                if (bSt.bothSearchClearBtn != null) (bSt.bothSearchClearBtn as Sprite).visible = (bt != "");
+                applyBankSideSnapshot(bSt.bankSide, pa.bankSide);
+                applyBankSideSnapshot(bSt.invSide, pa.invSide);
+                bSt.centerDirty = true;
+                var nowB:int = getTimer();
+                updateBankSide(bSt, bSt.bankSide, nowB, true);
+                updateBankSide(bSt, bSt.invSide, nowB, true);
+                syncBankCenterControls(bSt);
+                var bReady:Boolean = (bSt.bankSide.sourceItems.length > 0 || bSt.invSide.sourceItems.length > 0);
+                if (bReady || int(pa.tries) >= 12) {
+                    _kwPendingApply = null;
+                }
+                return;
+            }
+
+            if (kind == "inv") {
+                if (_invFrameList.length == 0) return;
+                var invSt:Object = _invFrameList[_invFrameList.length - 1];
+                var invFrm:MovieClip = invSt.frame as MovieClip;
+                if (invFrm == null) return;
+                if (!_kwInvRestoreTabApplied) {
+                    _kwInvRestoreTabApplied = true;
+                    invSt.suppressHooks = true;
+                    try {
+                        var wantTab:int = int(pa.topTab);
+                        if (wantTab == 2) wantTab = 0;
+                        if (Boolean(pa.classFilterActive)) {
+                            clickNativeTab(invSt, 2);
+                            invSt.classFilterActive = true;
+                            invSt.activeSubIdx = 0;
+                        } else if (Boolean(pa.potionSubActive)) {
+                            clickNativeTab(invSt, 0);
+                            enterPotionTab(invSt);
+                            invSt.multiMode = Boolean(pa.multiMode);
+                            invSt.potionScrollY = Math.max(0, int(pa.potionScrollY));
+                        } else if (wantTab > 0) {
+                            clickNativeTab(invSt, wantTab);
+                            invSt.lastVisibleTab = wantTab;
+                        }
+                        var invQ:String = (pa.searchText != null) ? String(pa.searchText) : "";
+                        if (invQ != "" && invSt.tfSearch != null) {
+                            TextField(invSt.tfSearch).text = invQ;
+                            try { TextField(invSt.tfSearch).dispatchEvent(new Event(Event.CHANGE, true, false)); } catch (eIq:*) {}
+                        }
+                        collapseInvTopTabs(invSt);
+                        updatePotionTabUi(invSt);
+                    } finally {
+                        invSt.suppressHooks = false;
+                    }
+                }
+                if (Boolean(pa.potionSubActive)) {
+                    invSt.potionScrollY = Math.max(0, int(pa.potionScrollY));
+                    if (invSt.potionView != null && invSt.potionView.length > 0) {
+                        _kwPendingApply = null;
+                        _kwInvRestoreTabApplied = false;
+                    }
+                } else {
+                    var iDone:Boolean = restoreNativeScrollY(invFrm, int(pa.nativeScrollY));
+                    if (iDone || int(pa.nativeScrollY) <= 0 || int(pa.tries) >= 12) {
+                        _kwPendingApply = null;
+                        _kwInvRestoreTabApplied = false;
+                    }
+                }
+                return;
+            }
+
+            if (kind == "shop" || kind == "merge") {
+                if (_scanShopFrames.length == 0) return;
+                var sFrm:DisplayObjectContainer = _scanShopFrames[_scanShopFrames.length - 1] as DisplayObjectContainer;
+                if (sFrm == null) return;
+                if (int(pa.tries) == 1 && pa.searchText != null && String(pa.searchText) != "") {
+                    restoreInputSearchText(sFrm, String(pa.searchText));
+                }
+                var sDone:Boolean = restoreNativeScrollY(sFrm, int(pa.nativeScrollY));
+                if (sDone || int(pa.nativeScrollY) <= 0 || int(pa.tries) >= 12) {
+                    pa.shopInfo = null;
+                    _kwPendingApply = null;
+                }
+                return;
+            }
+
+            if (kind == "quest") {
+                if (_questScanRoots.length == 0) return;
+                var qDoc:DisplayObjectContainer = _questScanRoots[_questScanRoots.length - 1] as DisplayObjectContainer;
+                if (qDoc == null) return;
+                var qDone:Boolean = restoreNativeScrollY(qDoc, int(pa.nativeScrollY));
+                if (qDone || int(pa.nativeScrollY) <= 0 || int(pa.tries) >= 12) {
+                    pa.questIds = null;
+                    _kwPendingApply = null;
+                }
             }
         }
 

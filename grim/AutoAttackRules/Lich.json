@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "name": "LICH",
+  "description": "Use Ex Mortis for Vital Sacrifice in the mana window, or Wither as the main offensive and sustain pair.",
+  "classes": [
+    "LICH"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Empower Vital Sacrifice",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "field": "self.mp_pct",
+            "op": "<=",
+            "value": 60
+          },
+          {
+            "field": "self.mp",
+            "op": ">=",
+            "value": 40
+          },
+          {
+            "field": "self.hp_pct",
+            "op": ">",
+            "value": 65
+          },
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Ex Mortis",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "cast",
+          "slot": 5
+        },
+        {
+          "type": "lock_next",
+          "slot": 4,
+          "expireAfterSec": 4
+        }
+      ]
+    },
+    {
+      "name": "Emergency mana from Vital Sacrifice",
+      "priority": 125,
+      "when": {
+        "all": [
+          {
+            "field": "self.mp",
+            "op": "<",
+            "value": 40
+          },
+          {
+            "field": "self.hp_pct",
+            "op": ">",
+            "value": 65
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Empower Wither",
+      "priority": 120,
+      "when": {
+        "all": [
+          {
+            "field": "self.mp",
+            "op": ">=",
+            "value": 60
+          },
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Ex Mortis",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "cast",
+          "slot": 5
+        },
+        {
+          "type": "lock_next",
+          "slot": 3,
+          "expireAfterSec": 4
+        }
+      ]
+    },
+    {
+      "name": "Wither filler",
+      "priority": 100,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 3
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Undead Assault filler",
+      "priority": 90,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    }
+  ]
+}

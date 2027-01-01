@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "name": "CHAOS SHAPER",
+  "description": "Open with Realignment, build eight Entropy with 2, use 3/4 between and reset with 5.",
+  "classes": [
+    "CHAOS SHAPER"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Realign at eight stacks",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 8,
+            "aura": "Entropy",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Realign opener or mana recovery",
+      "priority": 135,
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "field": "counter.value",
+                "op": "=",
+                "value": 0,
+                "name": "realign"
+              },
+              {
+                "all": [
+                  {
+                    "field": "self.mp",
+                    "op": "<",
+                    "value": 15
+                  },
+                  {
+                    "field": "slot.usable",
+                    "op": "=",
+                    "value": false,
+                    "slot": 2
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Build Entropy",
+      "priority": 110,
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "inactive",
+                "aura": "Entropy",
+                "subject": "self"
+              },
+              {
+                "field": "aura.stacks",
+                "op": "<",
+                "value": 8,
+                "aura": "Entropy",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Consume Unity or Chaos with Extrication",
+      "priority": 95,
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "Chaos",
+                "subject": "self"
+              },
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "Unity",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Consume Unity or Chaos with Synthesis",
+      "priority": 90,
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "Chaos",
+                "subject": "self"
+              },
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "Unity",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    }
+  ],
+  "counters": [
+    {
+      "name": "realign",
+      "scope": "self",
+      "initial": 0,
+      "max": 1,
+      "incrementOnEvent": "cast_succeeded",
+      "eventSlot": 5,
+      "resetOnEvent": "auto_started"
+    }
+  ]
+}

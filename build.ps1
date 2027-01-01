@@ -184,6 +184,15 @@ foreach ($f in $appFiles) {
 Copy-Item -Force (Join-Path $grimRelease 'Loader\*') (Join-Path $distDir 'Loader') -Recurse -ErrorAction SilentlyContinue
 Copy-Item -Force (Join-Path $grimRelease 'Resources\*') (Join-Path $distDir 'Resources') -Recurse -ErrorAction SilentlyContinue
 
+# Bundle AutoAttackRules JSON presets into dist\AutoAttackRules\
+$autoRulesSrc = Join-Path $repoRoot 'grim\AutoAttackRules'
+$autoRulesDest = Join-Path $distDir 'AutoAttackRules'
+if (Test-Path $autoRulesSrc) {
+    if (Test-Path $autoRulesDest) { Remove-Item -Recurse -Force $autoRulesDest }
+    New-Item -ItemType Directory -Force $autoRulesDest | Out-Null
+    Copy-Item -Path (Join-Path $autoRulesSrc '*') -Destination $autoRulesDest -Recurse -Force
+}
+
 # Bundle CodexBank bot scripts into dist\Bots\CodexBank\ (excluding manifest.json)
 $codexBankSrc = Join-Path $repoRoot 'grim\CodexBank'
 $codexBankDest = Join-Path $distDir 'Bots\CodexBank'
@@ -238,7 +247,7 @@ if ($PackageRelease) {
         $src = Join-Path $distDir $f
         if (Test-Path $src) { Copy-Item -Force $src (Join-Path $stageAppDir $f) }
     }
-    foreach ($dirName in @('Loader', 'Resources')) {
+    foreach ($dirName in @('Loader', 'Resources', 'AutoAttackRules')) {
         $srcDir = Join-Path $distDir $dirName
         if (Test-Path $srcDir) { Copy-Item -Path $srcDir -Destination (Join-Path $stageAppDir $dirName) -Recurse -Force }
     }

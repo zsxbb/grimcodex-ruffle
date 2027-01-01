@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "name": "Sovereign of Storms",
+  "classes": [
+    "SOVEREIGN OF STORMS"
+  ],
+  "description": "In-game 4 applies Thunderstricken. In-game 2 builds up to twenty Superconductive against that target; 5 is the finisher.",
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "Switch to Shocked to sustain low HP",
+      "priority": 150,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 45
+          },
+          {
+            "field": "aura.active",
+            "op": "inactive",
+            "aura": "Shocked",
+            "subject": "target"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 3
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Heal from Shocked with Storm Surge",
+      "priority": 145,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": "<=",
+            "value": 55
+          },
+          {
+            "field": "aura.active",
+            "op": "active",
+            "aura": "Shocked",
+            "subject": "target"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Sky Splitter at twenty Superconductive",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "field": "aura.stacks",
+            "op": ">=",
+            "value": 20,
+            "aura": "Superconductive",
+            "subject": "self"
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 5
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    },
+    {
+      "name": "Apply or refresh Thunderstricken",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "field": "self.hp_pct",
+            "op": ">",
+            "value": 55
+          },
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "inactive",
+                "aura": "Thunderstricken",
+                "subject": "target"
+              },
+              {
+                "field": "aura.remaining_sec",
+                "op": "<=",
+                "value": 2,
+                "aura": "Thunderstricken",
+                "subject": "target"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 4
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Build Superconductive and refill mana",
+      "priority": 120,
+      "when": {
+        "field": "slot.ready",
+        "op": "=",
+        "value": true,
+        "slot": 2
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    }
+  ]
+}

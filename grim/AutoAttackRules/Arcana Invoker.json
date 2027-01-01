@@ -1,0 +1,550 @@
+{
+  "schemaVersion": 1,
+  "name": "ARCANA INVOKER",
+  "description": "The Fool > Judgement > The World. Cast 2 again when 30% of The World remains.",
+  "classes": [
+    "ARCANA INVOKER"
+  ],
+  "runtimeOptions": {
+    "allowSlot1AsSkill": false
+  },
+  "globalRules": [
+    {
+      "name": "World nuke at 30 percent remaining",
+      "priority": 140,
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "XXI - The World",
+                "subject": "self"
+              },
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "XXI: The World",
+                "subject": "self"
+              },
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "The World",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "field": "aura.remaining_pct",
+                "op": "<=",
+                "value": 30,
+                "aura": "XXI - The World",
+                "subject": "self"
+              },
+              {
+                "field": "aura.remaining_pct",
+                "op": "<=",
+                "value": 30,
+                "aura": "XXI: The World",
+                "subject": "self"
+              },
+              {
+                "field": "aura.remaining_pct",
+                "op": "<=",
+                "value": 30,
+                "aura": "The World",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Enter The World",
+      "priority": 130,
+      "when": {
+        "all": [
+          {
+            "not": {
+              "any": [
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "XXI - The World",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "XXI: The World",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "The World",
+                  "subject": "self"
+                }
+              ]
+            }
+          },
+          {
+            "any": [
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "XX - Judgement",
+                "subject": "self"
+              },
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "XX: Judgement",
+                "subject": "self"
+              },
+              {
+                "field": "aura.active",
+                "op": "active",
+                "aura": "Judgement",
+                "subject": "self"
+              }
+            ]
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Open The Fool",
+      "priority": 120,
+      "when": {
+        "all": [
+          {
+            "not": {
+              "any": [
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "0 - The Fool",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "The Fool",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "XX - Judgement",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "XX: Judgement",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "Judgement",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "XXI - The World",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "XXI: The World",
+                  "subject": "self"
+                },
+                {
+                  "field": "aura.active",
+                  "op": "active",
+                  "aura": "The World",
+                  "subject": "self"
+                }
+              ]
+            }
+          },
+          {
+            "field": "slot.ready",
+            "op": "=",
+            "value": true,
+            "slot": 2
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 2
+      }
+    },
+    {
+      "name": "Maintain Arcana Invocation",
+      "priority": 100,
+      "when": {
+        "any": [
+          {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI - The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI: The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The World",
+                    "subject": "self"
+                  }
+                ]
+              },
+              {
+                "field": "slot.ready",
+                "op": "=",
+                "value": true,
+                "slot": 3
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "0 - The Fool",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The Fool",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI - The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI: The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The World",
+                    "subject": "self"
+                  }
+                ]
+              },
+              {
+                "not": {
+                  "any": [
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "XX - Judgement",
+                      "subject": "self"
+                    },
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "XX: Judgement",
+                      "subject": "self"
+                    },
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "Judgement",
+                      "subject": "self"
+                    }
+                  ]
+                }
+              },
+              {
+                "field": "slot.ready",
+                "op": "=",
+                "value": true,
+                "slot": 3
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 3
+      }
+    },
+    {
+      "name": "Revocation filler",
+      "priority": 90,
+      "when": {
+        "any": [
+          {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI - The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI: The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The World",
+                    "subject": "self"
+                  }
+                ]
+              },
+              {
+                "field": "slot.ready",
+                "op": "=",
+                "value": true,
+                "slot": 4
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "0 - The Fool",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The Fool",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI - The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI: The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The World",
+                    "subject": "self"
+                  }
+                ]
+              },
+              {
+                "not": {
+                  "any": [
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "XX - Judgement",
+                      "subject": "self"
+                    },
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "XX: Judgement",
+                      "subject": "self"
+                    },
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "Judgement",
+                      "subject": "self"
+                    }
+                  ]
+                }
+              },
+              {
+                "field": "slot.ready",
+                "op": "=",
+                "value": true,
+                "slot": 4
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 4
+      }
+    },
+    {
+      "name": "Ritual filler",
+      "priority": 80,
+      "when": {
+        "any": [
+          {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI - The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI: The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The World",
+                    "subject": "self"
+                  }
+                ]
+              },
+              {
+                "field": "slot.ready",
+                "op": "=",
+                "value": true,
+                "slot": 5
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "0 - The Fool",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The Fool",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI - The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "XXI: The World",
+                    "subject": "self"
+                  },
+                  {
+                    "field": "aura.active",
+                    "op": "active",
+                    "aura": "The World",
+                    "subject": "self"
+                  }
+                ]
+              },
+              {
+                "not": {
+                  "any": [
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "XX - Judgement",
+                      "subject": "self"
+                    },
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "XX: Judgement",
+                      "subject": "self"
+                    },
+                    {
+                      "field": "aura.active",
+                      "op": "active",
+                      "aura": "Judgement",
+                      "subject": "self"
+                    }
+                  ]
+                }
+              },
+              {
+                "field": "slot.ready",
+                "op": "=",
+                "value": true,
+                "slot": 5
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "cast",
+        "slot": 5
+      }
+    }
+  ]
+}
