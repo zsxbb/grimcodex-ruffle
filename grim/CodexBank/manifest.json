@@ -1,6 +1,6 @@
 {
-  "app_version": "1.5.9",
-  "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.5.9/Updater-Only-App.exe",
+  "app_version": "1.6.0",
+  "app_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.6.0/Updater-Only-App.exe",
   "app_release_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/latest",
   "engine_download_url": "",
   "engine_sha256": "",
@@ -499,6 +499,6 @@
       "sha256": "05869FE656D6ABAD16381A06310F38F136110C915B90E4D7EF2F0F9A616D4992"
     }
   ],
-  "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.5.9/Updater-Only-Engine.zip",
-  "engine_dll_sha256": "CC6ED924A54D9C46B78C9363489878EFB47534E5E8C39A5FA972E0FF260D9E46"
+  "engine_dll_download_url": "https://github.com/zsxbb/grimcodex-ruffle/releases/download/v1.6.0/Updater-Only-Engine.zip",
+  "engine_dll_sha256": "37A768C897099D87F3E79BBB2E9A9BDCBC57863C86C86ACA3D8914F3660CADAE"
 }
