@@ -22,7 +22,10 @@ namespace Grimoire.UI
             this.TopMost = true;
         }
 
-        private async void CodexBankForm_Load(object sender, EventArgs e)
+        private void CodexBankForm_Load(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(CodexBankForm_LoadAsync(sender, e), nameof(CodexBankForm_Load));
+
+        private async System.Threading.Tasks.Task CodexBankForm_LoadAsync(object sender, EventArgs e)
         {
             lblVersionInfo.Text = $"App Version: {CodexBankManager.CURRENT_APP_VERSION}";
             await RefreshManifestAsync();
@@ -122,7 +125,10 @@ namespace Grimoire.UI
             lvScripts.EndUpdate();
         }
 
-        private async void btnSyncAll_Click(object sender, EventArgs e)
+        private void btnSyncAll_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSyncAll_ClickAsync(sender, e), nameof(btnSyncAll_Click));
+
+        private async System.Threading.Tasks.Task btnSyncAll_ClickAsync(object sender, EventArgs e)
         {
             if (_isBusy) return;
 
@@ -167,7 +173,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnSyncSelected_Click(object sender, EventArgs e)
+        private void btnSyncSelected_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSyncSelected_ClickAsync(sender, e), nameof(btnSyncSelected_Click));
+
+        private async System.Threading.Tasks.Task btnSyncSelected_ClickAsync(object sender, EventArgs e)
         {
             if (_isBusy) return;
             if (lvScripts.SelectedItems.Count == 0)
@@ -214,7 +223,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnRefresh_Click(object sender, EventArgs e)
+        private void btnRefresh_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnRefresh_ClickAsync(sender, e), nameof(btnRefresh_Click));
+
+        private async System.Threading.Tasks.Task btnRefresh_ClickAsync(object sender, EventArgs e)
         {
             await RefreshManifestAsync();
         }
@@ -234,7 +246,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnCheckAppUpdate_Click(object sender, EventArgs e)
+        private void btnCheckAppUpdate_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnCheckAppUpdate_ClickAsync(sender, e), nameof(btnCheckAppUpdate_Click));
+
+        private async System.Threading.Tasks.Task btnCheckAppUpdate_ClickAsync(object sender, EventArgs e)
         {
             await CodexBankManager.Instance.CheckAppUpdatePromptAsync();
         }

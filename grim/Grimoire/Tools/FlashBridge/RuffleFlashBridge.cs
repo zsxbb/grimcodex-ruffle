@@ -33,15 +33,57 @@ namespace Grimoire.Tools.FlashBridge
         private IntPtr _childHwnd = IntPtr.Zero;
 
         private readonly object _handleLock = new object();
-        private readonly BlockingCollection<ExtCallItem> _extCallQueue = new BlockingCollection<ExtCallItem>();
-        private readonly BlockingCollection<Action> _ffiQueue = new BlockingCollection<Action>();
+        private const int ExternalCapacity = 4096;
+        private const int ExternalCharBudget = 16 * 1024 * 1024;
+        // A second window absorbs bursts of short packets under the same byte budget.
+        private const int PacketBurstLimit = ExternalCapacity * 2;
+        private readonly LinkedList<ExtCallItem> _extCallQueue = new LinkedList<ExtCallItem>();
+        private readonly Queue<LinkedListNode<ExtCallItem>> _optionalCalls =
+            new Queue<LinkedListNode<ExtCallItem>>();
+        private bool _externalClosed;
+        private long _packetsRejected;
+        public long PacketsRejected => Interlocked.Read(ref _packetsRejected);
+        private long _externalChars;
+        private long _externalRejected;
+        private int _disposeStarted;
+        private Task _externalWorker;
+        private readonly TaskCompletionSource<bool> _ffiExited =
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        [ThreadStatic] private static bool _inNativeCallback;
+        [ThreadStatic] private static bool _waitingForEngine;
+        internal long ExternalRejected => Interlocked.Read(ref _externalRejected);
+        private readonly BlockingCollection<Action> _ffiQueue = new BlockingCollection<Action>(4096);
         private Thread _ffiThread;
         private int _ffiThreadId;
 
-        // Keep callback delegates rooted for the entire lifetime of the engine handle.
-        private ReadyCallbackDelegate _readyDelegate;
-        private ExtCallCallbackDelegate _extCallDelegate;
-        private TextMissCallbackDelegate _textMissDelegate;
+        // Native shutdown can outlive the form. Permanent trampolines ignore retired IDs.
+        private static readonly ConcurrentDictionary<UIntPtr, RuffleFlashBridge> Hosts =
+            new ConcurrentDictionary<UIntPtr, RuffleFlashBridge>();
+        private static long _nextHost;
+        private readonly UIntPtr _hostId = new UIntPtr((ulong)Interlocked.Increment(ref _nextHost));
+        private static readonly ReadyCallbackDelegate _readyDelegate = (id, hwnd) =>
+        {
+            bool prior = _inNativeCallback;
+            _inNativeCallback = true;
+            try { if (Hosts.TryGetValue(id, out var host)) host.OnEngineReady(id, hwnd); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            finally { _inNativeCallback = prior; }
+        };
+        private static readonly ExtCallCallbackDelegate _extCallDelegate = (id, name, args, reply) =>
+        {
+            bool prior = _inNativeCallback;
+            _inNativeCallback = true;
+            try { if (Hosts.TryGetValue(id, out var host)) return host.OnEngineExternalCall(id, name, args, reply); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            finally { _inNativeCallback = prior; }
+            return IntPtr.Zero;
+        };
+        private static readonly TextMissCallbackDelegate _textMissDelegate = (id, text, ctx) =>
+        {
+            try { if (Hosts.TryGetValue(id, out var host)) host.OnEngineTextMiss(id, text, ctx); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        };
+
 
         private CancellationTokenSource _cts;
         private volatile bool _ready;
@@ -265,6 +307,8 @@ namespace Grimoire.Tools.FlashBridge
 
             _hostContainer = hostContainer;
             _uiThreadId = Thread.CurrentThread.ManagedThreadId;
+            if (_disposed) throw new ObjectDisposedException(nameof(RuffleFlashBridge));
+            if (_cts != null) throw new InvalidOperationException("Engine already started.");
             _cts = new CancellationTokenSource();
 
             _embedHost = new Panel
@@ -312,20 +356,33 @@ namespace Grimoire.Tools.FlashBridge
             string workingDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? Environment.CurrentDirectory;
             string baseUri = new Uri(workingDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar).AbsoluteUri;
 
-            _readyDelegate = OnEngineReady;
-            _extCallDelegate = OnEngineExternalCall;
-            _textMissDelegate = OnEngineTextMiss;
-
-            Task.Run(() => ExternalCallWorkerLoop(_cts.Token));
+            Hosts[_hostId] = this;
+            var token = _cts.Token;
+            _externalWorker = Task.Run(() => ExternalCallWorkerLoop(token));
 
             // Launch dedicated FFI thread immediately; it reuses the early-preloaded DLL handle
             // if PreloadEngineLibraryAsync() was triggered at process startup.
-            _ffiThread = new Thread(() => FfiWorkerLoop(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height))
+            _ffiThread = new Thread(() =>
+            {
+                try { FfiWorkerLoop(dllPath, parentHwnd, fullSwfPath, baseUri, spoofUrl, width, height); }
+                finally
+                {
+                    Hosts.TryRemove(_hostId, out var removedHost);
+                    CloseExternal();
+                    _ffiExited.TrySetResult(true);
+                }
+            })
             {
                 Name = "GrimCodex-FFI",
                 IsBackground = true
             };
-            _ffiThread.Start();
+            try { _ffiThread.Start(); }
+            catch
+            {
+                _ffiExited.TrySetResult(true);
+                Dispose();
+                throw;
+            }
         }
 
         private IntPtr AcquireEngineModule(string dllPath)
@@ -395,7 +452,7 @@ namespace Grimoire.Tools.FlashBridge
                     (uint)height,
                     _readyDelegate,
                     _extCallDelegate,
-                    UIntPtr.Zero);
+                    _hostId);
 
                 if (handle == IntPtr.Zero)
                 {
@@ -434,8 +491,7 @@ namespace Grimoire.Tools.FlashBridge
             {
                 foreach (Action work in _ffiQueue.GetConsumingEnumerable())
                 {
-                    if (_disposed)
-                        break;
+                    // Queued requests release their wait handles even during shutdown.
                     try { work(); }
                     catch { }
                 }
@@ -592,45 +648,103 @@ namespace Grimoire.Tools.FlashBridge
                 return IntPtr.Zero;
             }
 
-            if (!_extCallQueue.IsAddingCompleted)
-            {
-                try
-                {
-                    _extCallQueue.Add(new ExtCallItem { Name = name, ArgsJson = argsJson });
-                }
-                catch { }
-            }
-
+            QueueExternal(new ExtCallItem { Name = name, ArgsJson = argsJson });
             return IntPtr.Zero;
         }
 
         private void OnEngineTextMiss(UIntPtr userData, IntPtr textPtr, byte ctx)
         {
-            if (_disposed || _extCallQueue.IsAddingCompleted)
-                return;
-
+            if (_disposed) return;
             string text = ReadUtf8(textPtr);
-            if (string.IsNullOrEmpty(text))
-                return;
+            if (!string.IsNullOrEmpty(text))
+                QueueExternal(new ExtCallItem { Name = text, IsTextMiss = true, TextCtx = ctx });
+        }
 
-            try
+        private static bool Optional(ExtCallItem call) => call.IsTextMiss || call.Name == "debug";
+        private static long Cost(ExtCallItem call) => (long)call.Name.Length + (call.ArgsJson?.Length ?? 0);
+
+        // Only queue accounting is serialized. No dispatch, FFI or wait for space under this lock.
+        private void QueueExternal(ExtCallItem item)
+        {
+            bool packet = item.Name == "serverPacketV2" || item.Name == "packetFromServer" ||
+                item.Name == "packetFromClient" || item.Name == "pext";
+            bool control = item.Name == "connection" || item.Name == "getServers" ||
+                item.Name == "getServers2" || item.Name == "progress";
+            bool optional = Optional(item);
+            int limit = optional ? 512 : control ? PacketBurstLimit :
+                (packet ? PacketBurstLimit : ExternalCapacity) - 64;
+            long budget = optional ? ExternalCharBudget / 8 : control ? ExternalCharBudget : ExternalCharBudget - 524288;
+            long cost = Cost(item);
+            lock (_extCallQueue)
             {
-                _extCallQueue.Add(new ExtCallItem
+                if (_disposed || _externalClosed) return;
+                var last = _extCallQueue.Last;
+                if (item.Name == "progress" && last?.Value.Name == "progress" &&
+                    _externalChars - Cost(last.Value) + cost <= budget)
                 {
-                    Name = text,
-                    IsTextMiss = true,
-                    TextCtx = ctx
-                });
+                    _externalChars += cost - Cost(last.Value);
+                    last.Value = item;
+                    return;
+                }
+                while (!optional && cost <= budget && _optionalCalls.Count > 0 &&
+                    (_extCallQueue.Count >= limit || _externalChars + cost > budget))
+                {
+                    var victim = _optionalCalls.Dequeue();
+                    _externalChars -= Cost(victim.Value);
+                    _extCallQueue.Remove(victim);
+                    Interlocked.Increment(ref _externalRejected);
+                }
+                if (_extCallQueue.Count >= limit || _externalChars + cost > budget)
+                {
+                    if (packet) Interlocked.Increment(ref _packetsRejected);
+                    Interlocked.Increment(ref _externalRejected);
+                    return;
+                }
+                var node = _extCallQueue.AddLast(item);
+                if (optional) _optionalCalls.Enqueue(node);
+                _externalChars += cost;
+                Monitor.Pulse(_extCallQueue);
             }
-            catch { }
+        }
+
+        private void CloseExternal()
+        {
+            lock (_extCallQueue)
+            {
+                _externalClosed = true;
+                Monitor.PulseAll(_extCallQueue);
+            }
+        }
+
+        private bool TakeExternal(out ExtCallItem item)
+        {
+            lock (_extCallQueue)
+            {
+                while (_extCallQueue.Count == 0 && !_externalClosed)
+                    Monitor.Wait(_extCallQueue);
+                item = null;
+                if (_disposed || _extCallQueue.Count == 0) return false;
+                item = _extCallQueue.First.Value;
+                _extCallQueue.RemoveFirst();
+                if (Optional(item)) _optionalCalls.Dequeue();
+                _externalChars -= Cost(item);
+                return true;
+            }
         }
 
         private void ExternalCallWorkerLoop(CancellationToken ct)
         {
             try
             {
-                foreach (ExtCallItem item in _extCallQueue.GetConsumingEnumerable(ct))
+                long reported = 0;
+                while (!ct.IsCancellationRequested && TakeExternal(out var item))
                 {
+                    long rejected = ExternalRejected;
+                    if (rejected > reported)
+                    {
+                        System.Diagnostics.Trace.WriteLine($"[Ruffle] External callbacks rejected: {rejected}, packets: {PacketsRejected}");
+                        reported = rejected;
+                    }
                     try
                     {
                         if (item.IsTextMiss)
@@ -738,7 +852,7 @@ namespace Grimoire.Tools.FlashBridge
 
                 try
                 {
-                    grim_engine_text_override_set_miss_callback(handle, _textMissDelegate, UIntPtr.Zero);
+                    grim_engine_text_override_set_miss_callback(handle, _textMissDelegate, _hostId);
                 }
                 catch { }
 
@@ -880,14 +994,17 @@ namespace Grimoire.Tools.FlashBridge
             return CallFunction(name, args);
         }
 
+        private int _overloadCount;
         private bool EnqueueFfiWork(Action work)
         {
-            if (_disposed || _ffiQueue.IsAddingCompleted)
+            if (_disposed)
                 return false;
             try
             {
-                _ffiQueue.Add(work);
-                return true;
+                if (_ffiQueue.TryAdd(work)) return true;
+                if (Interlocked.Increment(ref _overloadCount) % 1024 == 1)
+                    LogDebug("[Ruffle] FFI queue full. Request rejected.");
+                return false;
             }
             catch
             {
@@ -896,6 +1013,15 @@ namespace Grimoire.Tools.FlashBridge
         }
 
         public string CallFunctionJson(string functionName, params object[] args)
+        {
+            // Synchronous callbacks and pumped UI messages cannot safely enter Player again.
+            if (_inNativeCallback || _waitingForEngine) return null;
+            _waitingForEngine = true;
+            try { return CallEngineJson(functionName, args); }
+            finally { _waitingForEngine = false; }
+        }
+
+        private string CallEngineJson(string functionName, object[] args)
         {
             IntPtr handle = GetLiveHandle();
             if (!IsReady || handle == IntPtr.Zero || string.IsNullOrEmpty(functionName))
@@ -971,11 +1097,13 @@ namespace Grimoire.Tools.FlashBridge
         /// </summary>
         private string InvokeEngineCallOnFfiThread(IntPtr handle, string functionName, string argsJson, bool pumpSendMessage)
         {
+            int submitted = Environment.TickCount;
             var pending = new PendingUiCall();
             bool queued = EnqueueFfiWork(() =>
             {
                 try
                 {
+                    if (unchecked(Environment.TickCount - submitted) >= (pumpSendMessage ? 2000 : CallTimeoutMs)) return;
                     IntPtr live = GetLiveHandle();
                     if (live != IntPtr.Zero && IsReady)
                     {
@@ -1233,7 +1361,7 @@ namespace Grimoire.Tools.FlashBridge
                 return IntPtr.Zero;
             lock (_handleLock)
             {
-                return _engineHandle;
+                return _disposed ? IntPtr.Zero : _engineHandle;
             }
         }
 
@@ -1266,18 +1394,14 @@ namespace Grimoire.Tools.FlashBridge
                 Marshal.FreeHGlobal(ptr);
         }
 
-        private static string ReadUtf8(IntPtr ptr)
+        [DllImport("kernel32.dll", EntryPoint = "lstrlenA", ExactSpelling = true)]
+        private static extern int Utf8ByteCount(IntPtr value);
+
+        private static unsafe string ReadUtf8(IntPtr ptr)
         {
-            if (ptr == IntPtr.Zero)
-                return null;
-            int len = 0;
-            while (Marshal.ReadByte(ptr, len) != 0)
-                len++;
-            if (len == 0)
-                return string.Empty;
-            byte[] bytes = new byte[len];
-            Marshal.Copy(ptr, bytes, 0, len);
-            return Encoding.UTF8.GetString(bytes);
+            if (ptr == IntPtr.Zero) return null;
+            int length = Utf8ByteCount(ptr);
+            return length == 0 ? string.Empty : Encoding.UTF8.GetString((byte*)ptr, length);
         }
 
         private static object[] BuildExternalCallArgs(JArray rawArgs)
@@ -1439,37 +1563,48 @@ namespace Grimoire.Tools.FlashBridge
 
         public void Dispose()
         {
-            if (_disposed)
-                return;
+            if (Interlocked.Exchange(ref _disposeStarted, 1) != 0) return;
             _disposed = true;
+            Hosts.TryRemove(_hostId, out _);
             _ready = false;
 
-            try { _extCallQueue.CompleteAdding(); } catch { }
+            try { CloseExternal(); } catch { }
             try { _ffiQueue.CompleteAdding(); } catch { }
             try { _cts?.Cancel(); } catch { }
 
-            // Let _ffiThread run grim_engine_shutdown on the same thread that created the handle.
-            try
+            // Never join the native worker from a UI or engine callback. Dispose the
+            // collections only after both enumerators have exited.
+            if (_ffiThread == null) _ffiExited.TrySetResult(true);
+            _ = Task.WhenAll(_externalWorker ?? Task.CompletedTask, _ffiExited.Task).ContinueWith(done =>
             {
-                if (_ffiThread != null && _ffiThread.IsAlive && Thread.CurrentThread.ManagedThreadId != _ffiThreadId)
+                if (done.IsFaulted) System.Diagnostics.Trace.WriteLine(done.Exception);
+                lock (_extCallQueue)
                 {
-                    _ffiThread.Join(1500);
+                    _extCallQueue.Clear();
+                    _optionalCalls.Clear();
+                    _externalChars = 0;
                 }
-            }
-            catch { }
-
-            try { _cts?.Dispose(); } catch { }
-            try { _extCallQueue.Dispose(); } catch { }
-            try { _ffiQueue.Dispose(); } catch { }
+                while (_ffiQueue.TryTake(out var work))
+                {
+                    try { work(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                }
+                _cts?.Dispose();
+                _ffiQueue.Dispose();
+            }, TaskScheduler.Default);
 
             try { Flash.SwfLoadProgress -= OnSwfLoadProgress; } catch { }
             DismissSplashOverlay();
 
-            if (_embedHost != null)
+            var host = _embedHost;
+            _embedHost = null;
+            if (host != null && !host.IsDisposed)
             {
-                try { _embedHost.SizeChanged -= EmbedHost_SizeChanged; } catch { }
-                try { _embedHost.Dispose(); } catch { }
-                _embedHost = null;
+                Action close = () => { host.SizeChanged -= EmbedHost_SizeChanged; host.Dispose(); };
+                if (_uiThreadId == Thread.CurrentThread.ManagedThreadId) close();
+                else if (host.IsHandleCreated)
+                {
+                    try { host.BeginInvoke(close); } catch (InvalidOperationException) { }
+                }
             }
         }
         private sealed class StartupSplashPanel : Panel

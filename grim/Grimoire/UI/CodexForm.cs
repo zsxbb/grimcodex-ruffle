@@ -132,6 +132,8 @@ namespace Grimoire.UI
             lblOutputVol.Text = $"Voice Volume (Output): {tbOutputVol.Value}%";
         }
 
+        private readonly HashSet<string> _speaking = new HashSet<string>();
+
         private void timerUpdate_Tick(object sender, EventArgs e)
         {
             // Update Voice Chat UI
@@ -157,8 +159,14 @@ namespace Grimoire.UI
                     }
                 }
 
-                // Invalidate list to redraw green active speaker indicator in real-time
-                lstPeers.Invalidate();
+                _speaking.RemoveWhere(name => !peers.Contains(name));
+                for (int i = 0; i < peers.Count; i++)
+                {
+                    string peer = peers[i];
+                    bool changed = VoiceChatManager.Instance.IsPeerSpeaking(peer)
+                        ? _speaking.Add(peer) : _speaking.Remove(peer);
+                    if (changed) lstPeers.Invalidate(lstPeers.GetItemRectangle(i));
+                }
             }
             else
             {
@@ -201,8 +209,8 @@ namespace Grimoire.UI
 
             // Draw username
             using (SolidBrush textBrush = new SolidBrush(textColor))
-            using (Font textFont = new Font(e.Font.FontFamily, 9f, isSpeaking ? FontStyle.Bold : FontStyle.Regular))
             {
+                var textFont = CodexThemeEngine.GetCachedFontByFamily(e.Font.FontFamily.Name, 9f, isSpeaking ? FontStyle.Bold : FontStyle.Regular);
                 int textX = dotX + dotSize + 6;
                 int textY = e.Bounds.Y + (e.Bounds.Height - textFont.Height) / 2;
                 e.Graphics.DrawString(username, textFont, textBrush, textX, textY);

@@ -526,7 +526,7 @@ impl EmojiOverlay {
                 let clipped = base_painter.with_clip_rect(screen);
 
                 // Pass 1: draw unified rounded square white speech-bubble + comic pointer tail.
-                for p in &placements {
+                for p in placements.iter() {
                     if let Some(b) = p.bubble_box {
                         let (bx0, by0) = movie_to_window(b.0, b.1);
                         let (bx1, by1) = movie_to_window(b.2, b.3);
@@ -570,7 +570,7 @@ impl EmojiOverlay {
                 }
 
                 // Pass 2: draw animated emoji frames dead-center inside their slots.
-                for p in &placements {
+                for p in placements.iter() {
                     if let Some((tex_id, delay_ms)) = self.current_frame(egui_ctx, &p.code) {
                         if let Some(d) = delay_ms {
                             min_anim_delay_ms = Some(min_anim_delay_ms.map_or(d, |cur| cur.min(d)));

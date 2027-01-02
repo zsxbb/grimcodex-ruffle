@@ -166,6 +166,9 @@ pub struct LayerCache {
     /// its key was seen in the previous picture: see the module).
     seen_last: HashSet<u64>,
     seen_now: HashSet<u64>,
+    page_counts: HashMap<usize, (usize, u64, u64)>,
+    sparse_pages: HashSet<usize>,
+    picture_time: Option<Instant>,
     /// When each page (by address) was made and the slot area packed into it, for compaction.
     page_made: HashMap<usize, (Instant, u64)>,
     /// Pictures so far (for check sampling), checks sampled in this picture, and the hits of
@@ -196,7 +199,7 @@ impl LayerCache {
             return None;
         }
         self.hits_this_picture += 1;
-        entry.last_used = Instant::now();
+        entry.last_used = *self.picture_time.get_or_insert_with(Instant::now);
         Some(Cached {
             page: entry.page.clone(),
             x: entry.x,
@@ -335,18 +338,21 @@ impl LayerCache {
     /// Once per picture, after it was recorded: forgets stale entries, compacts sparse pages
     /// and keeps within the byte budget. `integrated`: the GPU shares the system's memory.
     pub fn end_picture(&mut self, integrated: bool) {
+        self.picture_time = None;
         self.picture += 1;
         self.checks_this_picture = 0;
         self.hits_last_picture = std::mem::take(&mut self.hits_this_picture);
         if check_enabled() {
             self.run_checks();
         }
-        self.seen_last = std::mem::take(&mut self.seen_now);
+        std::mem::swap(&mut self.seen_last, &mut self.seen_now);
+        self.seen_now.clear();
         let now = Instant::now();
         self.entries.retain(|_, entry| now.duration_since(entry.last_used) <= KEEP);
 
         // Per page: entries, their live slot area, and the page's bytes.
-        let mut pages: HashMap<usize, (usize, u64, u64)> = HashMap::new();
+        let pages = &mut self.page_counts;
+        pages.clear();
         for entry in self.entries.values() {
             let page = pages
                 .entry(Arc::as_ptr(&entry.page) as usize)
@@ -357,15 +363,16 @@ impl LayerCache {
         // Compaction: an old page most of whose slots are dead (against what was packed into
         // it, not its whole area: packing leaves gaps) loses its live ones too; they render
         // again into a fresh page together, and this one goes back to the pool.
-        let sparse: HashSet<usize> = pages
+        let sparse = &mut self.sparse_pages;
+        sparse.clear();
+        sparse.extend(pages
             .iter()
             .filter(|(page, (_, live, _))| {
                 let (made, packed) = self.page_made.get(page).copied().unwrap_or((now, 0));
                 now.duration_since(made) >= COMPACT_AFTER
                     && (*live as f64) < packed as f64 * COMPACT_BELOW
             })
-            .map(|(page, _)| *page)
-            .collect();
+            .map(|(page, _)| *page));
         if !sparse.is_empty() {
             crate::perf_counters::add(
                 crate::perf_counters::LAYER_CACHE_COMPACTED,
@@ -373,7 +380,7 @@ impl LayerCache {
             );
             self.entries
                 .retain(|_, entry| !sparse.contains(&(Arc::as_ptr(&entry.page) as usize)));
-            for page in &sparse {
+            for page in sparse.iter() {
                 pages.remove(page);
             }
         }
@@ -413,6 +420,9 @@ impl LayerCache {
     }
 
     pub fn clear(&mut self) {
+        self.page_counts.clear();
+        self.sparse_pages.clear();
+        self.picture_time = None;
         self.entries.clear();
         self.page_made.clear();
         self.seen_last.clear();

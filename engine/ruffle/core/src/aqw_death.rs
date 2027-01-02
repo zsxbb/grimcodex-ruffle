@@ -6,11 +6,29 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+static ENABLED: AtomicBool = AtomicBool::new(true);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SECONDS: AtomicU8 = AtomicU8::new(10);
 
 #[inline]
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, Ordering::Release);
+    if !on {
+        ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+#[inline]
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Acquire)
+}
+
+#[inline]
 pub fn set_state(state: Option<u8>) {
+    if !enabled() {
+        ACTIVE.store(false, Ordering::Release);
+        return;
+    }
     match state {
         Some(secs) => {
             SECONDS.store(secs, Ordering::Relaxed);
@@ -24,7 +42,7 @@ pub fn set_state(state: Option<u8>) {
 
 #[inline]
 pub fn is_active() -> bool {
-    ACTIVE.load(Ordering::Acquire)
+    enabled() && ACTIVE.load(Ordering::Acquire)
 }
 
 #[inline]
@@ -34,7 +52,7 @@ pub fn last_seconds() -> u8 {
 
 #[inline]
 pub fn snapshot() -> Option<u8> {
-    if ACTIVE.load(Ordering::Acquire) {
+    if is_active() {
         Some(SECONDS.load(Ordering::Relaxed))
     } else {
         None

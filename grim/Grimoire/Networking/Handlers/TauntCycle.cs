@@ -10,33 +10,30 @@ public class TauntCycle : IDisposable
     private CancellationTokenSource _cts;
     private Task _runningTask;
 
+    private static readonly object InstanceLock = new object();
     private static TauntCycle _instance;
+    private bool _disposed;
     public static TauntCycle Instance
     {
-        get
-        {
-            if (_instance == null)
-                _instance = new TauntCycle();
-            return _instance;
-        }
+        get { lock (InstanceLock) return _instance ?? (_instance = new TauntCycle()); }
     }
 
-    private TauntCycle()
-    {
-        _cts = new CancellationTokenSource();
-    }
+    private TauntCycle() { }
 
     public void StartTaunt(int cycle, string mon, int second, int count)
     {
         CancellationToken token;
         lock (_lock)
         {
-            // Avoid double-run
+            if (_disposed) return;
             if (_runningTask != null && !_runningTask.IsCompleted)
                 return;
 
             if (_cts == null || _cts.IsCancellationRequested)
+            {
+                _cts?.Dispose();
                 _cts = new CancellationTokenSource();
+            }
 
             token = _cts.Token;
             _runningTask = Task.Run(() => Taunt(cycle, mon, second, count, token));
@@ -84,7 +81,7 @@ public class TauntCycle : IDisposable
                 }
 
                 count--;
-                await Task.Delay(Math.Max(100, second / cycle * 1000), token).ConfigureAwait(false);
+                await Task.Delay(Math.Max(100, (int)Math.Min(int.MaxValue, (long)second * 1000 / cycle)), token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
@@ -108,22 +105,22 @@ public class TauntCycle : IDisposable
     {
         lock (_lock)
         {
-            try
-            {
-                if (_cts != null && !_cts.IsCancellationRequested)
-                    _cts.Cancel();
-            }
-            catch { }
-            _cts = new CancellationTokenSource();
+            if (_disposed) return;
+            _disposed = true;
+            Stop();
+            var source = _cts;
+            if (source != null)
+                _ = (_runningTask ?? Task.CompletedTask).ContinueWith(t => source.Dispose(), TaskScheduler.Default);
+            _cts = null;
             _runningTask = null;
         }
     }
 
     public static void Reset()
     {
-        if (_instance != null)
+        lock (InstanceLock)
         {
-            _instance.Dispose();
+            _instance?.Dispose();
             _instance = null;
         }
     }

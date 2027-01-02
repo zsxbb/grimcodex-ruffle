@@ -12,13 +12,12 @@ namespace Grimoire.Game.Data
     public class Bank
     {
         public List<InventoryItem> Items => Flash.Call<List<InventoryItem>>("GetBankItems", new string[0]);
-        Dictionary<int, InventoryItem> _cache = new Dictionary<int, InventoryItem>();
         public Dictionary<int, InventoryItem> Cache
         {
             get
             {
-                var _items = Items;
-                //_cache = new Dictionary<int, InventoryItem>(_items.Count);
+                var _items = Items ?? new List<InventoryItem>();
+                var _cache = new Dictionary<int, InventoryItem>(_items.Count);
                 foreach (var item in _items)
                 {
                     _cache[item.Id] = item;

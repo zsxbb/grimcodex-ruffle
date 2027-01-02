@@ -69,7 +69,8 @@ namespace Grimoire.UI
             SerializationBinder = GrimoireSerializationBinder.Instance
         };
 
-        private static BotManager _instance;
+        [ThreadStatic] private static BotManager _constructing;
+        private static volatile BotManager _instance;
         public static BotManager Instance
         {
             get
@@ -77,16 +78,18 @@ namespace Grimoire.UI
                 if (_instance != null && !_instance.IsDisposed)
                     return _instance;
 
+                if (_constructing != null) return _constructing;
                 Root root = Root.Instance;
                 if (root != null && !root.IsDisposed && root.IsHandleCreated && root.InvokeRequired)
                 {
-                    return (BotManager)root.Invoke(new Func<BotManager>(() =>
-                        (_instance == null || _instance.IsDisposed) ? (_instance = new BotManager()) : _instance));
+                    throw new InvalidOperationException("Create BotManager on the UI thread before starting workers.");
                 }
 
-                return _instance = new BotManager();
+                try { return _instance = new BotManager(); }
+                finally { _constructing = null; }
             }
         }
+        internal static volatile int QuestDelayMs = 1500;
         public static BotManager ExistingInstance => (_instance != null && !_instance.IsDisposed) ? _instance : null;
 
         public IBotEngine ActiveBotEngine
@@ -180,10 +183,22 @@ namespace Grimoire.UI
         private DarkTextBox txtSavedDesc;
         // public PacketSpammer botPacketSpammer;
 
+        private readonly ToolTip _hoverTip = new ToolTip();
+
         private BotManager()
         {
-            _instance = this;
+            _constructing = this;
             InitializeComponent();
+            QuestDelayMs = Math.Max(1500, (int)numQuestDelay.Value);
+            numQuestDelay.ValueChanged += (s, e) => QuestDelayMs = Math.Max(1500, (int)numQuestDelay.Value);
+            ReloadCommandStyle();
+            Disposed += (s, e) =>
+            {
+                _hoverTip.Dispose();
+                _centeredText.Dispose();
+                _blankFont?.Dispose();
+                foreach (var brush in _commandBrushes.Values) brush.Dispose();
+            };
             InitializeEditTab();
             RepairHighDpiTabAnchors();
             AttachVisualGroupBoxes();
@@ -898,94 +913,85 @@ namespace Grimoire.UI
             }
         }
 
-        public void OnConfigurationChanged(Configuration config)
+        internal void PostUi(Action action) => TryPostUi(action);
+
+        private bool TryPostUi(Action action)
         {
-            if (InvokeRequired)
+            if (IsDisposed || Disposing) return false;
+            void Apply()
             {
-                Invoke((Action)delegate
-                {
-                    ApplyConfiguration(config);
-                });
+                if (IsDisposed || Disposing) return;
+                try { action(); }
+                catch (Exception ex) { UiTasks.Report(ex, action.Method.Name); }
             }
-            else
-            {
-                ApplyConfiguration(config);
-            }
+            if (Environment.CurrentManagedThreadId == _ownerThread) { Apply(); return true; }
+            Control target = IsHandleCreated ? (Control)this : Root.Instance;
+            if (target == null || !target.IsHandleCreated || target.IsDisposed) return false;
+            try { target.BeginInvoke((Action)Apply); return true; }
+            catch (InvalidOperationException ex) { System.Diagnostics.Debug.WriteLine(ex); return false; }
         }
 
-        public void OnIndexChanged(int index)
+        private readonly int _ownerThread = Environment.CurrentManagedThreadId;
+
+        public void OnConfigurationChanged(Configuration config) => PostUi(() =>
         {
-            if (index > -1)
+            if (ActiveBotEngine.Configuration == config) ApplyConfiguration(config);
+        });
+
+        private readonly LatestIndex _commandIndex = new LatestIndex();
+        private readonly LatestIndex _skillIndex = new LatestIndex();
+
+        // At most one outstanding UI post per list. Publishers only replace the pending value.
+        internal sealed class LatestIndex
+        {
+            private int _latest;
+            private bool _queued;
+            internal void Publish(int index, Func<Action, bool> post, Action<int> apply)
             {
-                if (InvokeRequired)
+                lock (this)
                 {
-                    Invoke((Action)delegate
-                    {
-                        lstCommands.SelectedIndex = index;
-                    });
+                    _latest = index;
+                    if (_queued) return;
+                    _queued = true;
                 }
-                else
+                if (!post(() =>
                 {
-                    lstCommands.SelectedIndex = index;
+                    int value;
+                    lock (this) { value = _latest; _queued = false; }
+                    apply(value);
+                }))
+                {
+                    lock (this) _queued = false;
                 }
             }
         }
 
-        public void OnSkillIndexChanged(int index)
+        public void OnIndexChanged(int index) => _commandIndex.Publish(index, TryPostUi, value =>
         {
-            if (index > -1 && index < lstSkills.Items.Count)
-            {
-                Invoke((Action)delegate
-                {
-                    lstSkills.SelectedIndex = index;
-                });
-            }
-        }
+            if (value >= 0 && value < lstCommands.Items.Count && ActiveBotEngine.Index == value)
+                lstCommands.SelectedIndex = value;
+        });
 
-        public void OnIsRunningChanged(bool isRunning)
+        public void OnSkillIndexChanged(int index) => _skillIndex.Publish(index, TryPostUi, value =>
         {
+            if (value >= 0 && value < lstSkills.Items.Count) lstSkills.SelectedIndex = value;
+        });
+
+        public void OnIsRunningChanged(bool isRunning) => PostUi(() =>
+        {
+            if (ActiveBotEngine.IsRunning != isRunning) return;
             if (!isRunning)
             {
                 ActiveBotEngine.IsRunningChanged -= OnIsRunningChanged;
                 ActiveBotEngine.IndexChanged -= OnIndexChanged;
                 ActiveBotEngine.ConfigurationChanged -= OnConfigurationChanged;
-
-                void Action()
-                {
-                    btnUp.Enabled = true;
-                    btnDown.Enabled = true;
-                    btnClear.Enabled = true;
-                    btnRemove.Enabled = true;
-                }
-
-                if (InvokeRequired)
-                    Invoke((Action)Action);
-                else
-                    Action();
+                btnUp.Enabled = btnDown.Enabled = btnClear.Enabled = btnRemove.Enabled = true;
             }
-
-            if (InvokeRequired)
-                Invoke(new Action(() => { chkEnable.Checked = isRunning; }));
-            else
-                chkEnable.Checked = isRunning;
-
+            chkEnable.Checked = isRunning;
             Root.Instance.chkStartBot.Checked = isRunning;
-
             selectionMode(isRunning ? SelectionMode.One : SelectionMode.MultiExtended);
-
             BotStateChanged(isRunning);
-
-            /*Invoke((Action)delegate
-			{
-				if (!IsRunning)
-				{
-					ActiveBotEngine.IsRunningChanged -= OnIsRunningChanged;
-					ActiveBotEngine.IndexChanged -= OnIndexChanged;
-					ActiveBotEngine.ConfigurationChanged -= OnConfigurationChanged;
-				}
-				BotStateChanged(IsRunning);
-			});*/
-        }
+        });
 
         private void lstSkills_DoubleClick(object sender, EventArgs e)
         {
@@ -2327,19 +2333,23 @@ namespace Grimoire.UI
         private void numWalkSpeed_ValueChanged(object sender, EventArgs e)
         {
             OptionsManager.WalkSpeed = (int)numWalkSpeed.Value;
+            ApplyWalkSpeedIfEnabled();
         }
 
-        public async void chkWalkSpeed_CheckedChanged(object sender, EventArgs e)
+        internal void ApplyWalkSpeedIfEnabled()
+        {
+            if (chkWalkSpeed?.Checked == true)
+            {
+                OptionsManager.WalkSpeed = (int)numWalkSpeed.Value;
+                OptionsManager.SetWalkSpeed();
+            }
+        }
+
+        public void chkWalkSpeed_CheckedChanged(object sender, EventArgs e)
         {
             numWalkSpeed.Enabled = !chkWalkSpeed.Checked;
-            OptionsManager.WalkSpeed = (int)numWalkSpeed.Value;
-            while (chkWalkSpeed.Checked)
-            {
-                OptionsManager.SetWalkSpeed();
-                await Task.Delay(250);
-            }
-            if (!chkWalkSpeed.Checked)
-                Flash.Call("SetWalkSpeed", new string[] { "8" });
+            if (chkWalkSpeed.Checked) ApplyWalkSpeedIfEnabled();
+            else Flash.Call("SetWalkSpeed", "8");
         }
 
         private void chkDisableAnims_CheckedChanged(object sender, EventArgs e)
@@ -2348,20 +2358,8 @@ namespace Grimoire.UI
             Root.Instance.disableAnimationsToolStripMenuItem.Checked = chkDisableAnims.Checked;
         }
 
-        private void OnOptionsStateChanged(bool state)
-        {
-            if (InvokeRequired)
-            {
-                Invoke((Action)delegate
-                {
-                    chkEnableSettings.Checked = state;
-                });
-            }
-            else
-            {
-                chkEnableSettings.Checked = state;
-            }
-        }
+        private void OnOptionsStateChanged(bool state) =>
+            PostUi(() => chkEnableSettings.Checked = state);
 
         private void chkEnableSettings_Click(object sender, EventArgs e)
         {
@@ -2516,7 +2514,7 @@ namespace Grimoire.UI
                     object[] array = config.Drops.ToArray();
                     foreach (String drop in array)
                     {
-                        if (!items.Contains(drop)) items.AddRange(array);
+                        if (!items.Contains(drop)) items.Add(drop);
                     }
                 }
                 List<string> item = config.Items;
@@ -2526,7 +2524,7 @@ namespace Grimoire.UI
                     object[] array = config.Items.ToArray();
                     foreach (String drop in array)
                     {
-                        if (!items.Contains(drop)) items.AddRange(array);
+                        if (!items.Contains(drop)) items.Add(drop);
                     }
                 }
                 e.Handled = true;
@@ -2604,7 +2602,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void SendInfoMessages(string message)
+        private void SendInfoMessages(string message) =>
+            _ = Grimoire.UI.UiTasks.Observe(SendInfoMessagesAsync(message), nameof(SendInfoMessages));
+
+        private async System.Threading.Tasks.Task SendInfoMessagesAsync(string message)
         {
             await Proxy.Instance.SendToClient($"%xt%server%-1%BOT : {message}%");
         }
@@ -2641,7 +2642,10 @@ namespace Grimoire.UI
 
         }
 
-        private async void chkEnableBot_CheckedChanged(object sender, EventArgs e)
+        private void chkEnableBot_CheckedChanged(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(chkEnableBot_CheckedChangedAsync(sender, e), nameof(chkEnableBot_CheckedChanged));
+
+        private async System.Threading.Tasks.Task chkEnableBot_CheckedChangedAsync(object sender, EventArgs e)
         {
             if (chkEnable.Checked && (lstCommands.Items.Count <= 0 || !Player.IsLoggedIn))
             {
@@ -3185,6 +3189,36 @@ namespace Grimoire.UI
             }
         }
 
+        private Config _commandStyle = new Config();
+        private readonly Dictionary<Color, SolidBrush> _commandBrushes = new Dictionary<Color, SolidBrush>();
+        private readonly StringFormat _centeredText = new StringFormat
+        {
+            Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center
+        };
+        private Font _blankFont;
+        private static readonly HashSet<string> LabelLess = new HashSet<string>
+        {
+            "Label", "GotoLabel", "Blank", "Blank2", "StatementCommand", "Index", "SkillSet"
+        };
+
+        internal void ReloadCommandStyle(Config config = null)
+        {
+            _commandStyle = config ?? Config.Load(System.IO.Path.Combine(Application.StartupPath, "config.cfg"));
+            CurrentColors.Clear();
+            CurrentCentered.Clear();
+            foreach (var brush in _commandBrushes.Values) brush.Dispose();
+            _commandBrushes.Clear();
+            lstCommands.Invalidate();
+        }
+
+        private SolidBrush CommandBrush(string key)
+        {
+            Color color = GetCurrentColor(key);
+            if (!_commandBrushes.TryGetValue(color, out var brush))
+                _commandBrushes[color] = brush = new SolidBrush(color);
+            return brush;
+        }
+
         public Dictionary<string, Color> CurrentColors = new Dictionary<string, Color>();
 
         public Color GetCurrentColor(string cmd)
@@ -3196,7 +3230,7 @@ namespace Grimoire.UI
 
         public Color GetColor(string name)
         {
-            Config c = Config.Load(Application.StartupPath + "\\config.cfg");
+            Config c = _commandStyle;
             return Color.FromArgb(int.Parse(c.Get(name + "Color") ?? "FFDCDCDC", System.Globalization.NumberStyles.HexNumber));
         }
 
@@ -3211,7 +3245,7 @@ namespace Grimoire.UI
 
         private bool GetBoolCentered(string name)
         {
-            Config c = Config.Load(Application.StartupPath + "\\config.cfg");
+            Config c = _commandStyle;
             return bool.Parse(c.Get(name + "Centered") ?? "false");
         }
 
@@ -3236,43 +3270,32 @@ namespace Grimoire.UI
 
             #region Settings
             IBotCommand cmd = (IBotCommand)lstCommands.Items[e.Index];
-            string[] count = cmd.GetType().ToString().Split('.');
-            string scmd = count[count.Count() - 1].Replace("Cmd", "");
+            string scmd = cmd.GetType().Name.Replace("Cmd", "");
             RectangleF region = new RectangleF(e.Bounds.X, e.Bounds.Y + 2, e.Bounds.Width, e.Bounds.Height);
             Font font = e.Font;
             #endregion
 
-            string[] LabelLess = new string[]
-            {
-                "Label",
-                "GotoLabel",
-                "Blank",
-                "Blank2",
-                "StatementCommand",
-                "Index",
-                "SkillSet"
-            };
-
-            using (SolidBrush color = new SolidBrush(GetCurrentColor(scmd)))
-            using (SolidBrush varColor = new SolidBrush(GetCurrentColor("Variable")))
-            using (SolidBrush eVarColor = new SolidBrush(GetCurrentColor("ExtendedVariable")))
-            using (SolidBrush indexcolor = new SolidBrush(GetCurrentColor("Index")))
-            using (StringFormat centered = new StringFormat()
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center
-            })
+            var color = CommandBrush(scmd);
+            var varColor = CommandBrush("Variable");
+            var eVarColor = CommandBrush("ExtendedVariable");
+            var indexcolor = CommandBrush("Index");
+            var centered = _centeredText;
             {
                 if (cmd is CmdBlank || cmd is CmdBlank2 || cmd is CmdBlank3)
                 {
                     string txt = lstCommands.Items[e.Index].ToString();
-                    using (Font cmdFont = new Font("Arial", e.Font.Size + (float)6.5, FontStyle.Bold, GraphicsUnit.Pixel))
+                    float size = e.Font.Size + 6.5f;
+                    if (_blankFont == null || _blankFont.Size != size)
+                    {
+                        _blankFont?.Dispose();
+                        _blankFont = new Font("Arial", size, FontStyle.Bold, GraphicsUnit.Pixel);
+                    }
+                    Font cmdFont = _blankFont;
                     {
                         if (cmd is CmdBlank2 && txt.Contains("[RGB]"))
                         {
                             bool rgbLeft = txt.Contains("(LEFT)");
                             string cleanTxt = txt.Replace("[RGB]", "").Replace("(LEFT)", "");
-                            using (Font the_font = new Font("Arial", e.Font.Size + (float)6.5, FontStyle.Bold, GraphicsUnit.Pixel))
                             using (LinearGradientBrush rainbowbrush = CreateRainbowBrush(e.Bounds))
                             using (StringFormat rgbFmt = new StringFormat
                             {
@@ -3280,7 +3303,7 @@ namespace Grimoire.UI
                                 LineAlignment = StringAlignment.Center
                             })
                             {
-                                e.Graphics.DrawString(cleanTxt, the_font, rainbowbrush, e.Bounds, rgbFmt);
+                                e.Graphics.DrawString(cleanTxt, cmdFont, rainbowbrush, e.Bounds, rgbFmt);
                             }
                         }
                         else if (cmd is CmdBlank2 && txt.StartsWith("["))
@@ -3574,7 +3597,10 @@ namespace Grimoire.UI
             Process.Start(e.LinkText);
         }
 
-        private async void btnSetLevel_Click(object sender, EventArgs e)
+        private void btnSetLevel_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSetLevel_ClickAsync(sender, e), nameof(btnSetLevel_Click));
+
+        private async System.Threading.Tasks.Task btnSetLevel_ClickAsync(object sender, EventArgs e)
         {
             if (!int.TryParse(tbLevel.Text, out _)) return;
 
@@ -3683,7 +3709,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnQAddToWhitelist_Click(object sender, EventArgs e)
+        private void btnQAddToWhitelist_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnQAddToWhitelist_ClickAsync(sender, e), nameof(btnQAddToWhitelist_Click));
+
+        private async System.Threading.Tasks.Task btnQAddToWhitelist_ClickAsync(object sender, EventArgs e)
         {
             if (!Player.IsLoggedIn) return;
             int idQuest = Decimal.ToInt32(numQQuestId.Value);
@@ -3804,8 +3833,7 @@ namespace Grimoire.UI
 
         private void chkSaveProgress_MouseHover(object sender, EventArgs e)
         {
-            ToolTip tooltip = new ToolTip();
-            tooltip.SetToolTip(this.chkSaveProgress, "Just logout every...");
+            _hoverTip.SetToolTip(this.chkSaveProgress, "Just logout every...");
         }
 
         private static void OnTimedEvent(Object source, System.Timers.ElapsedEventArgs e)
@@ -3817,7 +3845,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnSetSpawn2_Click(object sender, EventArgs e)
+        private void btnSetSpawn2_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSetSpawn2_ClickAsync(sender, e), nameof(btnSetSpawn2_Click));
+
+        private async System.Threading.Tasks.Task btnSetSpawn2_ClickAsync(object sender, EventArgs e)
         {
             btnSetSpawn2.Enabled = false;
             Player.SetSpawnPoint();
@@ -3852,8 +3883,7 @@ namespace Grimoire.UI
 
         private void chkAntiMod_MouseHover(object sender, EventArgs e)
         {
-            ToolTip tooltip = new ToolTip();
-            tooltip.SetToolTip(this.chkAntiMod, "Auto stop and logout when you see any staff/mod.");
+            _hoverTip.SetToolTip(this.chkAntiMod, "Auto stop and logout when you see any staff/mod.");
         }
 
         private void btnAMTest_Click(object sender, EventArgs e)
@@ -3935,8 +3965,7 @@ namespace Grimoire.UI
 
         private void chkAntiCounter_MouseHover(object sender, EventArgs e)
         {
-            ToolTip tooltip = new ToolTip();
-            tooltip.SetToolTip(this.chkAntiCounter, "Auto cancel target when monster countering attack.");
+            _hoverTip.SetToolTip(this.chkAntiCounter, "Auto cancel target when monster countering attack.");
         }
 
         private void chkAntiCounter_CheckedChanged(object sender, EventArgs e)
@@ -4112,10 +4141,7 @@ namespace Grimoire.UI
                 bm.UpdateSpecialHandler();
             }
 
-            if (bm.InvokeRequired)
-                bm.Invoke((Action)Apply);
-            else
-                Apply();
+            bm.PostUi(Apply);
         }
 
         private async Task setFollowHandler()
@@ -4149,7 +4175,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void chkEnableSettings_CheckedChanged(object sender, EventArgs e)
+        private void chkEnableSettings_CheckedChanged(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(chkEnableSettings_CheckedChangedAsync(sender, e), nameof(chkEnableSettings_CheckedChanged));
+
+        private async System.Threading.Tasks.Task chkEnableSettings_CheckedChangedAsync(object sender, EventArgs e)
         {
             if (Root.Instance != null && Root.Instance.enableOptionsToolStripMenuItem != null)
                 Root.Instance.enableOptionsToolStripMenuItem.Checked = chkEnableSettings.Checked;
@@ -4160,8 +4189,7 @@ namespace Grimoire.UI
 
         private void chkUseSkillTargeted_MouseHover(object sender, EventArgs e)
         {
-            ToolTip tooltip = new ToolTip();
-            tooltip.SetToolTip(this.chkAntiMod, "Use skill when player has target only.");
+            _hoverTip.SetToolTip((Control)sender, "Use skill when player has target only.");
         }
 
         private void cmbSpecials_SelectedIndexChanged(object sender, EventArgs e)
@@ -4233,8 +4261,7 @@ namespace Grimoire.UI
 
         private void chkReloginCompleteQuest_MouseHover(object sender, EventArgs e)
         {
-            ToolTip tooltip = new ToolTip();
-            tooltip.SetToolTip(this.chkReloginCompleteQuest, "Automatic logout when a quest take 5 times to complete.");
+            _hoverTip.SetToolTip(this.chkReloginCompleteQuest, "Automatic logout when a quest take 5 times to complete.");
         }
 
         private void btnReloadMap_Click(object sender, EventArgs e)
@@ -4253,7 +4280,10 @@ namespace Grimoire.UI
             UpdateSpecialHandler();
         }
 
-        private async void chkGender_CheckedChanged(object sender, EventArgs e)
+        private void chkGender_CheckedChanged(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(chkGender_CheckedChangedAsync(sender, e), nameof(chkGender_CheckedChanged));
+
+        private async System.Threading.Tasks.Task chkGender_CheckedChangedAsync(object sender, EventArgs e)
         {
             int userId = Flash.Call<int>("UserID", new string[0]);
             string gender = Flash.Call<string>("Gender", new string[0]);
@@ -4330,7 +4360,10 @@ namespace Grimoire.UI
             }, (ModifierKeys & Keys.Control) == Keys.Control);
         }
 
-        private async void btnLoadMap_Click(object sender, EventArgs e)
+        private void btnLoadMap_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnLoadMap_ClickAsync(sender, e), nameof(btnLoadMap_Click));
+
+        private async System.Threading.Tasks.Task btnLoadMap_ClickAsync(object sender, EventArgs e)
         {
             if (!tbLoadMap.Text.Contains(".swf") || tbLoadMap.Text.Contains("(.swf)")) return;
             btnLoadMap.Enabled = false;
@@ -4357,8 +4390,7 @@ namespace Grimoire.UI
 
         private void chkCorrection_MouseHover(object sender, EventArgs e)
         {
-            ToolTip tooltip = new ToolTip();
-            tooltip.SetToolTip(this.chkCorrection, 
+            _hoverTip.SetToolTip(this.chkCorrection,
                 "Correcting item quantity if the input from\r\n" +
                 "cmd isInInventory exceeds the item's max quantity");
         }

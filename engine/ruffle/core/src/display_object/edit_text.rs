@@ -1644,8 +1644,7 @@ impl<'gc> EditText<'gc> {
             } else {
                 (Vec::new(), false)
             };
-            let mut emoji_x_bounds: Vec<(Option<Twips>, Option<Twips>)> =
-                vec![(None, None); emoji_spans.len()];
+            let mut emoji_x_bounds = [(None::<Twips>, None::<Twips>); crate::aqw_emoji::MAX_EMOJIS_PER_BOX];
 
             font.evaluate(
                 text,

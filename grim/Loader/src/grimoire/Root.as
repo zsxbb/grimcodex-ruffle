@@ -532,6 +532,7 @@ package grimoire
       {
          Game.mcCharSelect.skipServers = true;
          this.Login();
+         this.myTimer.reset();
          this.myTimer.addEventListener(TimerEvent.TIMER,this.WaitServersLoad);
          this.myTimer.start();
          this.RemoveCharSelectUI();
@@ -560,6 +561,12 @@ package grimoire
 
       private function WaitServersLoad(param1:TimerEvent) : void
       {
+         if(this.myTimer.currentCount >= 150)
+         {
+            this.myTimer.stop();
+            this.myTimer.removeEventListener(TimerEvent.TIMER,this.WaitServersLoad);
+            return;
+         }
          if(AutoRelogin.AreServersLoaded() == Root.TrueString)
          {
             this.myTimer.removeEventListener(TimerEvent.TIMER,this.WaitServersLoad);
@@ -586,19 +593,30 @@ package grimoire
 
       private function OnExtensionResponse(param1:*) : void
       {
-         this.external.call("pext",JSON.stringify(param1));
+         // SmartFox debug already delivers the complete wire packet in normal mode.
+         if(Game.sfc.debug || param1 == null || param1.params == null) return;
+         var data:* = param1.params.dataObj;
+         if(param1.params.type == "json" && data != null)
+         {
+            this.external.call("serverPacketV2",JSON.stringify({b:{o:data}}));
+         }
+         else if(param1.params.type == "str" && data is Array)
+         {
+            this.external.call("serverPacketV2","%xt%" + data.join("%") + "%");
+         }
       }
 
       private function PacketReceived(param1:*) : void
       {
          var msg:String = param1.params.message;
-         if(msg.indexOf("%xt%zm%") > -1)
+         if(!msg) return;
+         if(msg.indexOf("[Sending") == 0 || msg.indexOf("%xt%zm%") == 0)
          {
-            this.external.call("packetFromClient",msg.replace(/^\s+|\s+$/g,""));
+            this.external.call("packetFromClient",this.ProcessPacket(msg).replace(/^\s+|\s+$/g,""));
          }
          else
          {
-            this.external.call("packetFromServer",this.ProcessPacket(msg));
+            this.external.call("serverPacketV2",this.ProcessPacket(msg));
          }
       }
 

@@ -20,8 +20,9 @@ namespace Grimoire.Tools
 {
     public class VoiceChatManager
     {
-        private static VoiceChatManager _instance;
-        public static VoiceChatManager Instance => _instance ?? (_instance = new VoiceChatManager());
+        private static readonly Lazy<VoiceChatManager> Shared =
+            new Lazy<VoiceChatManager>(() => new VoiceChatManager(), true);
+        public static VoiceChatManager Instance => Shared.Value;
 
         public static readonly string DefaultEncryptedServer = "MAEaV2xAEgoRNQoOEQxfHkFXLBsLQy4WSgwc";
         public string serverUrl = DecryptString(DefaultEncryptedServer);
@@ -45,15 +46,25 @@ namespace Grimoire.Tools
             }
         }
 
-        private ClientWebSocket wsClient;
+        private readonly object voiceGate = new object();
+        private volatile ClientWebSocket wsClient;
+        private Task updateLoop;
+        private bool SocketOpen => wsClient?.State == WebSocketState.Open;
         private readonly SemaphoreSlim wsSendLock = new SemaphoreSlim(1, 1);
         private int _pendingWsControlSends = 0;
         private int _statusDesiredSeq = 0;
         private int _statusSentSeq = 0;
         private long _lastStatusAttemptTicks = 0;
+        private readonly object wsGate = new object();
+        private readonly object micGate = new object();
         private CancellationTokenSource wsCts;
-        private bool isWsRunning = false;
-        public bool isWsConnected = false;
+        private Task wsLoop;
+        private CancellationToken VoiceToken
+        {
+            get { lock (wsGate) return wsCts?.Token ?? new CancellationToken(true); }
+        }
+        private volatile bool isWsRunning = false;
+        public volatile bool isWsConnected = false;
         private volatile bool wsServerSupportsStatus = false;
         public string lastWsError = "None";
 
@@ -74,7 +85,7 @@ namespace Grimoire.Tools
         }
         
         public bool useExternalSignaling = true;
-        public bool voiceEnabled = false;
+        public volatile bool voiceEnabled = false;
         public bool isMuted = false;
         public bool isDeafened = false;
         public bool isLoopback = false;
@@ -96,7 +107,7 @@ namespace Grimoire.Tools
         private string cachedUsername = "";
 
         // Status variables
-        public string connectionStatus = "Disconnected";
+        public volatile string connectionStatus = "Disconnected";
         public int udpPacketsSent = 0;
         public int udpPacketsReceived = 0;
         public string lastUdpError = "None";
@@ -105,19 +116,19 @@ namespace Grimoire.Tools
         public float micLevel = 0f;
 
         // UDP socket and endpoints
-        private UdpClient udpClient;
+        private volatile UdpClient udpClient;
         private IPEndPoint publicEP;
         private IPEndPoint signalingServerEP;
 
         // Thread control
-        public bool isRunning = false;
+        public volatile bool isRunning = false;
 
         // TCP signaling state
         private TcpClient tcpClient;
         private NetworkStream tcpStream;
         private readonly object tcpLock = new object();
-        private bool isTcpRunning = false;
-        private bool isTcpConnected = false;
+        private volatile bool isTcpRunning = false;
+        private volatile bool isTcpConnected = false;
 
         // Audio codecs
         private OpusEncoder encoder;
@@ -278,9 +289,23 @@ namespace Grimoire.Tools
             catch {}
         }
 
+        internal void ApplyRequestedState()
+        {
+            lock (voiceGate)
+            {
+                if (voiceEnabled && !isRunning) StartVoiceCore();
+                else if (!voiceEnabled && isRunning) StopVoiceCore();
+            }
+        }
+
         public void StartVoice()
         {
-            if (isRunning) StopVoice();
+            lock (voiceGate) StartVoiceCore();
+        }
+
+        private void StartVoiceCore()
+        {
+            if (isRunning) StopVoiceCore();
 
             try
             {
@@ -298,9 +323,14 @@ namespace Grimoire.Tools
 
             if (useWebSocket)
             {
-                isWsRunning = true;
-                wsCts = new CancellationTokenSource();
-                Task.Run(() => WebSocketRunLoopAsync(wsCts.Token));
+                lock (wsGate)
+                {
+                    if (!isRunning || wsCts != null) return;
+                    isWsRunning = true;
+                    wsCts = new CancellationTokenSource();
+                    var token = wsCts.Token;
+                    wsLoop = Task.Run(() => WebSocketRunLoopAsync(token));
+                }
 
                 StartMicrophone();
                 if (isLoopback)
@@ -321,6 +351,8 @@ namespace Grimoire.Tools
             }
             catch (Exception ex)
             {
+                udpClient?.Dispose();
+                udpClient = null;
                 connectionStatus = "UDP Init Failed: " + ex.Message;
                 isRunning = false;
                 return;
@@ -329,104 +361,74 @@ namespace Grimoire.Tools
             // Register proxy packet interceptor
             Proxy.Instance.ReceivedFromServer += OnReceivedFromServer;
 
-            // Start STUN query in background thread
+            // DNS and STUN can finish after a restart. Publish only to the owning socket.
+            var owner = udpClient;
+            var boundPort = localPort;
             Task.Run(() =>
             {
+                IPEndPoint endpoint = null;
+                IPEndPoint signaling = null;
                 try
                 {
                     if (useExternalSignaling)
                     {
-                        try
-                        {
-                            IPAddress[] ips = Dns.GetHostAddresses(signalingServerIP);
-                            IPAddress targetIP = IPAddress.Loopback;
-                            foreach (var ip in ips)
-                            {
-                                if (ip.AddressFamily == AddressFamily.InterNetwork)
-                                {
-                                    targetIP = ip;
-                                    break;
-                                }
-                            }
-                            signalingServerEP = new IPEndPoint(targetIP, signalingServerPort);
-                        }
-                        catch (Exception dnsEx)
-                        {
-                            Console.WriteLine("[CodexVoice] Failed to resolve signaling server DNS: " + dnsEx.Message);
-                            throw;
-                        }
+                        var ip = Array.Find(Dns.GetHostAddresses(signalingServerIP),
+                            address => address.AddressFamily == AddressFamily.InterNetwork);
+                        signaling = new IPEndPoint(ip ?? IPAddress.Loopback, signalingServerPort);
                     }
-
-                    publicEP = GetPublicIPWithSocket(udpClient);
-                    if (publicEP != null)
-                    {
-                        myPublicIP = publicEP.Address.ToString();
-                        connectionStatus = "Ready";
-                    }
-                    else
-                    {
-                        myPublicIP = "127.0.0.1";
-                        publicEP = new IPEndPoint(IPAddress.Loopback, localPort);
-                        connectionStatus = "Ready";
-                    }
+                    if (udpClient != owner) return;
+                    endpoint = GetPublicIPWithSocket(owner);
                 }
-                catch
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                lock (voiceGate)
                 {
-                    myPublicIP = "127.0.0.1";
-                    publicEP = new IPEndPoint(IPAddress.Loopback, localPort);
+                    if (!isRunning || udpClient != owner) return;
+                    publicEP = endpoint ?? new IPEndPoint(IPAddress.Loopback, boundPort);
+                    myPublicIP = publicEP.Address.ToString();
+                    signalingServerEP = signaling;
                     connectionStatus = "Ready";
+                    _ = Task.Run(() => ReceiveLoop(owner));
+                    if (useExternalSignaling) StartTcpSignaling(owner);
+                    else BroadcastPresence(true);
+                    StartMicrophone();
+                    if (isLoopback) StartLoopbackAudio();
+                    StartUpdateLoop();
                 }
-
-                // Start UDP Receive Thread
-                Task.Run(() => ReceiveLoop());
-
-                // Start TCP VPS Signaling Thread if enabled
-                if (useExternalSignaling)
-                {
-                    StartTcpSignaling();
-                }
-                else
-                {
-                    // P2P Chat-based: Broadcast our presence to the map room
-                    BroadcastPresence(true);
-                }
-                
-                // Start Microphone
-                StartMicrophone();
-
-                // Start Loopback audio if enabled
-                if (isLoopback)
-                {
-                    StartLoopbackAudio();
-                }
-
-                // Start the UI Timer
-                StartUpdateLoop();
             });
         }
 
         public void StopVoice()
         {
+            lock (voiceGate) StopVoiceCore();
+        }
+
+        private void StopVoiceCore()
+        {
             if (!isRunning) return;
 
             isRunning = false;
-            connectionStatus = "Disconnected";
 
-            if (useWebSocket)
+            CancellationTokenSource source;
+            Task loop;
+            ClientWebSocket socket;
+            lock (wsGate)
             {
                 isWsRunning = false;
                 isWsConnected = false;
-                if (wsCts != null)
-                {
-                    try { wsCts.Cancel(); } catch {}
-                    wsCts = null;
-                }
-                if (wsClient != null)
-                {
-                    try { wsClient.Abort(); wsClient.Dispose(); } catch {}
-                    wsClient = null;
-                }
+                source = wsCts;
+                wsCts = null;
+                loop = wsLoop;
+                wsLoop = null;
+                socket = wsClient;
+                wsClient = null;
+                connectionStatus = "Disconnected";
             }
+            if (source != null)
+            {
+                try { source.Cancel(); } catch (AggregateException ex) { Console.WriteLine(ex.Message); }
+                _ = (loop ?? Task.CompletedTask).ContinueWith(t => source.Dispose(), TaskScheduler.Default);
+            }
+            try { socket?.Abort(); } catch (ObjectDisposedException) { }
 
             // Stop updates
             StopUpdateLoop();
@@ -479,13 +481,13 @@ namespace Grimoire.Tools
             locationPollCounter = 0;
             updateLoopCts = new CancellationTokenSource();
             var ct = updateLoopCts.Token;
-            Task.Run(async () =>
+            updateLoop = Task.Run(async () =>
             {
                 while (!ct.IsCancellationRequested && isRunning)
                 {
                     try
                     {
-                        OnUpdateTick();
+                        OnUpdateTick(ct);
                     }
                     catch { }
 
@@ -503,17 +505,18 @@ namespace Grimoire.Tools
 
         private void StopUpdateLoop()
         {
-            if (updateLoopCts != null)
-            {
-                try { updateLoopCts.Cancel(); } catch { }
-                try { updateLoopCts.Dispose(); } catch { }
-                updateLoopCts = null;
-            }
+            var source = updateLoopCts;
+            var loop = updateLoop;
+            updateLoopCts = null;
+            updateLoop = null;
+            if (source == null) return;
+            source.Cancel();
+            _ = (loop ?? Task.CompletedTask).ContinueWith(t => source.Dispose(), TaskScheduler.Default);
         }
 
-        private void OnUpdateTick()
+        private void OnUpdateTick(CancellationToken ct)
         {
-            if (!isRunning) return;
+            if (!isRunning || ct.IsCancellationRequested) return;
 
             // Decay VU meter
             if (micLevel > 0f)
@@ -536,7 +539,9 @@ namespace Grimoire.Tools
             {
                 try
                 {
-                    cachedIsLoggedIn = Player.IsLoggedIn;
+                    var loggedIn = Player.IsLoggedIn;
+                    if (ct.IsCancellationRequested) return;
+                    cachedIsLoggedIn = loggedIn;
                     if (cachedIsLoggedIn && string.IsNullOrEmpty(cachedUsername))
                     {
                         cachedUsername = Player.Username ?? "";
@@ -548,6 +553,7 @@ namespace Grimoire.Tools
                 string currentServer = GetCurrentGameServer();
                 string currentMap = GetCurrentMapRoom();
                 string currentCell = CleanFlashString(Player.Cell);
+                if (ct.IsCancellationRequested) return;
 
                 bool serverChanged = !string.IsNullOrEmpty(currentServer) && !currentServer.Equals(lastServerName, StringComparison.OrdinalIgnoreCase);
                 bool mapChanged = !string.IsNullOrEmpty(currentMap) && !currentMap.Equals(lastMapName, StringComparison.OrdinalIgnoreCase);
@@ -604,6 +610,15 @@ namespace Grimoire.Tools
 
         private void StartMicrophone()
         {
+            lock (micGate)
+            {
+                if (!isRunning || waveIn != null) return;
+                StartMicrophoneCore();
+            }
+        }
+
+        private void StartMicrophoneCore()
+        {
             try
             {
                 if (WaveInEvent.DeviceCount == 0)
@@ -624,6 +639,7 @@ namespace Grimoire.Tools
                 }
                 catch
                 {
+                    StopMicrophone();
                     // Fallback to mono recording if hardware does not support stereo capture
                     waveIn = new WaveInEvent();
                     waveIn.DeviceNumber = selectedMicIndex;
@@ -638,23 +654,22 @@ namespace Grimoire.Tools
             }
             catch (Exception ex)
             {
+                StopMicrophone();
                 Console.WriteLine("[CodexVoice] Failed to start microphone: " + ex.Message);
             }
         }
 
         private void StopMicrophone()
         {
-            try
+            lock (micGate)
             {
-                if (waveIn != null)
-                {
-                    waveIn.DataAvailable -= OnMicrophoneDataAvailable;
-                    waveIn.StopRecording();
-                    waveIn.Dispose();
-                    waveIn = null;
-                }
+                var input = waveIn;
+                waveIn = null;
+                if (input == null) return;
+                input.DataAvailable -= OnMicrophoneDataAvailable;
+                try { input.StopRecording(); } catch (Exception ex) { Console.WriteLine(ex.Message); }
+                try { input.Dispose(); } catch (Exception ex) { Console.WriteLine(ex.Message); }
             }
-            catch {}
         }
 
         private void OnMicrophoneDataAvailable(object sender, WaveInEventArgs e)
@@ -930,7 +945,7 @@ namespace Grimoire.Tools
             if (isMuted || isDeafened) return;
             if (useWebSocket)
             {
-                if (!cachedIsLoggedIn || wsClient == null || wsClient.State != WebSocketState.Open) return;
+                if (!cachedIsLoggedIn || !SocketOpen) return;
                 try
                 {
                     byte[] nameBytes = GetCachedUsernameBytes();
@@ -1042,14 +1057,15 @@ namespace Grimoire.Tools
             }
         }
 
-        private void ReceiveLoop()
+        private void ReceiveLoop(UdpClient owner)
         {
             IPEndPoint remoteEP = new IPEndPoint(IPAddress.Any, 0);
-            while (isRunning)
+            while (isRunning && udpClient == owner)
             {
                 try
                 {
-                    byte[] packet = udpClient.Receive(ref remoteEP);
+                    byte[] packet = owner.Receive(ref remoteEP);
+                    if (udpClient != owner) return;
                     udpPacketsReceived++;
                     if (packet == null || packet.Length == 0) continue;
                     if (isDeafened) continue;
@@ -1428,29 +1444,39 @@ namespace Grimoire.Tools
         {
             while (isWsRunning && !ct.IsCancellationRequested)
             {
+                ClientWebSocket socket = null;
                 try
                 {
-                    connectionStatus = "Connecting...";
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 
-                    wsClient = new ClientWebSocket();
-                    wsClient.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+                    socket = new ClientWebSocket();
+                    lock (wsGate)
+                    {
+                        if (wsCts == null || wsCts.Token != ct) break;
+                        wsClient = socket;
+                        connectionStatus = "Connecting...";
+                    }
+                    socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
 
                     Uri uri = new Uri(serverUrl);
-                    await wsClient.ConnectAsync(uri, ct);
-
-                    isWsConnected = true;
-                    wsServerSupportsStatus = false;
-                    connectionStatus = "Connected";
-                    lastWsError = "None";
+                    await socket.ConnectAsync(uri, ct);
+                    lock (wsGate)
+                    {
+                        if (wsClient != socket) break;
+                        isWsConnected = true;
+                        wsServerSupportsStatus = false;
+                        connectionStatus = "Connected";
+                        lastWsError = "None";
+                    }
                     Console.WriteLine("[CodexVoice] Connected to WebSocket voice relay: " + serverUrl);
 
                     SendWsPresenceUpdate();
 
                     byte[] buffer = new byte[8192];
-                    while (isWsRunning && wsClient != null && wsClient.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                    while (isWsRunning && socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
                     {
-                        var result = await wsClient.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                        var result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                        ct.ThrowIfCancellationRequested();
                         if (result.MessageType == WebSocketMessageType.Close)
                         {
                             break;
@@ -1522,20 +1548,26 @@ namespace Grimoire.Tools
                 }
                 catch (Exception ex)
                 {
-                    if (!isWsRunning || ct.IsCancellationRequested) break;
-                    isWsConnected = false;
-                    lastWsError = ex.Message;
-                    connectionStatus = "Reconnecting...";
+                    lock (wsGate)
+                    {
+                        if (wsCts == null || wsCts.Token != ct || wsClient != socket) break;
+                        isWsConnected = false;
+                        lastWsError = ex.Message;
+                        connectionStatus = "Reconnecting...";
+                    }
                     Console.WriteLine($"[CodexVoice] WebSocket error: {ex.Message}. Reconnecting in 3s...");
                 }
                 finally
                 {
-                    isWsConnected = false;
-                    if (wsClient != null)
+                    lock (wsGate)
                     {
-                        try { wsClient.Abort(); wsClient.Dispose(); } catch {}
-                        wsClient = null;
+                        if (socket != null && wsClient == socket)
+                        {
+                            isWsConnected = false;
+                            wsClient = null;
+                        }
                     }
+                    socket?.Dispose();
                 }
 
                 if (!isWsRunning || ct.IsCancellationRequested) break;
@@ -1561,7 +1593,7 @@ namespace Grimoire.Tools
             {
                 if (wsClient == client && client.State == WebSocketState.Open)
                 {
-                    var baseToken = wsCts != null ? wsCts.Token : CancellationToken.None;
+                    var baseToken = VoiceToken;
                     using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(baseToken))
                     {
                         timeoutCts.CancelAfter(2500);
@@ -1571,7 +1603,7 @@ namespace Grimoire.Tools
             }
             catch (Exception ex)
             {
-                lastWsError = ex.Message;
+                lock (wsGate) if (wsClient == client) lastWsError = ex.Message;
             }
             finally
             {
@@ -1579,9 +1611,9 @@ namespace Grimoire.Tools
             }
         }
 
-        private async Task<bool> SendWebSocketTextMessageAsync(string json)
+        private async Task<bool> SendWebSocketTextMessageAsync(string json, ClientWebSocket owner = null)
         {
-            var client = wsClient;
+            var client = owner ?? wsClient;
             if (client == null || client.State != WebSocketState.Open) return false;
             Interlocked.Increment(ref _pendingWsControlSends);
             bool acquired = false;
@@ -1592,7 +1624,7 @@ namespace Grimoire.Tools
                 if (wsClient == client && client.State == WebSocketState.Open)
                 {
                     byte[] bytes = Encoding.UTF8.GetBytes(json);
-                    var baseToken = wsCts != null ? wsCts.Token : CancellationToken.None;
+                    var baseToken = VoiceToken;
                     using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(baseToken))
                     {
                         timeoutCts.CancelAfter(4000);
@@ -1604,7 +1636,7 @@ namespace Grimoire.Tools
             }
             catch (Exception ex)
             {
-                lastWsError = ex.Message;
+                lock (wsGate) if (wsClient == client) lastWsError = ex.Message;
                 Console.WriteLine("[CodexVoice] WS text send error: " + ex.Message);
                 return false;
             }
@@ -1715,7 +1747,7 @@ namespace Grimoire.Tools
 
         public void SendWsPresenceUpdate()
         {
-            if (!isWsConnected || wsClient == null || wsClient.State != WebSocketState.Open || !cachedIsLoggedIn) return;
+            if (!isWsConnected || !SocketOpen || !cachedIsLoggedIn) return;
             try
             {
                 string server = !string.IsNullOrEmpty(lastServerName) ? lastServerName : GetCurrentGameServer();
@@ -1740,18 +1772,18 @@ namespace Grimoire.Tools
         }
         #endregion
 
-        private void StartTcpSignaling()
+        private void StartTcpSignaling(UdpClient owner)
         {
             isTcpRunning = true;
             connectionStatus = "Connecting...";
-            Task.Run(() => TcpReceiveLoop());
+            Task.Run(() => TcpReceiveLoop(owner));
         }
 
         private void StopTcpSignaling()
         {
             isTcpRunning = false;
             isTcpConnected = false;
-            connectionStatus = "Ready";
+            connectionStatus = "Disconnected";
             lock (tcpLock)
             {
                 if (tcpStream != null) { try { tcpStream.Close(); } catch {} tcpStream = null; }
@@ -1759,46 +1791,45 @@ namespace Grimoire.Tools
             }
         }
 
-        private void TcpReceiveLoop()
+        private void TcpReceiveLoop(UdpClient owner)
         {
-            while (isTcpRunning)
+            while (isTcpRunning && udpClient == owner)
             {
+                using (var client = new TcpClient())
                 try
                 {
-                    connectionStatus = "Connecting...";
                     lock (tcpLock)
                     {
-                        tcpClient = new TcpClient();
+                        if (!isTcpRunning || udpClient != owner) return;
+                        connectionStatus = "Connecting...";
+                        tcpClient = client;
                     }
-
-                    Console.WriteLine($"[CodexVoice] Connecting to signaling server at {signalingServerIP}:{signalingServerPort}...");
-                    
-                    var result = tcpClient.BeginConnect(signalingServerIP, signalingServerPort, null, null);
-                    var success = result.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5));
-                    if (!success)
+                    var result = client.BeginConnect(signalingServerIP, signalingServerPort, null, null);
+                    using (var wait = result.AsyncWaitHandle)
                     {
-                        throw new SocketException((int)SocketError.TimedOut);
+                        if (!wait.WaitOne(TimeSpan.FromSeconds(5)))
+                            throw new SocketException((int)SocketError.TimedOut);
+                        client.EndConnect(result);
                     }
-                    tcpClient.EndConnect(result);
-
+                    var stream = client.GetStream();
+                    stream.WriteTimeout = 3000;
                     lock (tcpLock)
                     {
-                        tcpStream = tcpClient.GetStream();
+                        if (!isTcpRunning || tcpClient != client || udpClient != owner) return;
+                        tcpStream = stream;
+                        isTcpConnected = true;
+                        connectionStatus = "Connected";
+                        lastTcpError = "None";
                     }
-
-                    isTcpConnected = true;
-                    connectionStatus = "Connected";
-                    lastTcpError = "None";
-                    Console.WriteLine("[CodexVoice] Connected to signaling server successfully.");
-
                     SendTcpPresenceUpdate();
 
                     byte[] buffer = new byte[4096];
                     StringBuilder sb = new StringBuilder();
 
-                    while (isTcpRunning)
+                    while (isTcpRunning && udpClient == owner)
                     {
-                        int readBytes = tcpStream.Read(buffer, 0, buffer.Length);
+                        int readBytes = stream.Read(buffer, 0, buffer.Length);
+                        if (udpClient != owner || !isTcpRunning) return;
                         if (readBytes <= 0) break; // Disconnected
 
                         string chunk = Encoding.UTF8.GetString(buffer, 0, readBytes);
@@ -1831,19 +1862,26 @@ namespace Grimoire.Tools
                 }
                 catch (Exception ex)
                 {
-                    isTcpConnected = false;
-                    lastTcpError = ex.Message;
-                    Console.WriteLine($"[CodexVoice] Signaling connection error: {ex.Message}. Retrying in 5s...");
+                    lock (tcpLock)
+                    {
+                        if (tcpClient != client || udpClient != owner) return;
+                        lastTcpError = ex.Message;
+                    }
                 }
-
-                isTcpConnected = false;
-                lock (tcpLock)
+                finally
                 {
-                    if (tcpStream != null) { try { tcpStream.Close(); } catch {} tcpStream = null; }
-                    if (tcpClient != null) { try { tcpClient.Close(); } catch {} tcpClient = null; }
+                    lock (tcpLock)
+                    {
+                        if (tcpClient == client)
+                        {
+                            isTcpConnected = false;
+                            tcpStream = null;
+                            tcpClient = null;
+                        }
+                    }
                 }
 
-                for (int i = 0; i < 50 && isTcpRunning; i++)
+                for (int i = 0; i < 50 && isTcpRunning && udpClient == owner; i++)
                 {
                     Thread.Sleep(100);
                 }
@@ -2243,8 +2281,9 @@ namespace Grimoire.Tools
 
                 if (useWebSocket)
                 {
-                    if (wsClient == null || wsClient.State != WebSocketState.Open) return;
+                    if (!SocketOpen) return;
                     Volatile.Write(ref _lastStatusAttemptTicks, DateTime.UtcNow.Ticks);
+                    var statusSocket = wsClient;
                     string uname = !string.IsNullOrEmpty(cachedUsername) ? cachedUsername : (Player.Username ?? "");
                     string mStr = isMuted ? "true" : "false";
                     string dStr = isDeafened ? "true" : "false";
@@ -2252,8 +2291,9 @@ namespace Grimoire.Tools
                     string json = $"{{\"action\":\"status\",\"username\":\"{uname}\",\"muted\":{mStr},\"deafened\":{dStr}}}";
                     _ = Task.Run(async () =>
                     {
-                        bool sent = await SendWebSocketTextMessageAsync(json).ConfigureAwait(false);
-                        if (sent)
+                        if (statusSocket == null || wsClient != statusSocket) return;
+                        bool sent = await SendWebSocketTextMessageAsync(json, statusSocket).ConfigureAwait(false);
+                        if (sent && wsClient == statusSocket)
                         {
                             int cur = Volatile.Read(ref _statusSentSeq);
                             if (targetSeq > cur) Volatile.Write(ref _statusSentSeq, targetSeq);

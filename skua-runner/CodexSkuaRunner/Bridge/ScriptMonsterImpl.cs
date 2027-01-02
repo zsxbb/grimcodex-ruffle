@@ -20,7 +20,7 @@ namespace CodexSkuaRunner.Bridge
 			{
 				lock (_cacheLock)
 				{
-					if (_cachedMonsters.Count > 0 && Environment.TickCount64 - _cacheTick < 300)
+					if (_cacheTick != 0 && Environment.TickCount64 - _cacheTick < 300)
 					{
 						return _cachedMonsters;
 					}

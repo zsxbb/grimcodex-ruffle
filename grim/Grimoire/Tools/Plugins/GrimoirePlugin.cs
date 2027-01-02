@@ -120,14 +120,14 @@ namespace Grimoire.Tools.Plugins
         {
             try
             {
-                return Assembly.LoadFile(dllPath);
+                return GrimoireSerializationBinder.RegisterCommands(Assembly.LoadFile(dllPath));
             }
             catch (BadImageFormatException) when (Environment.Is64BitProcess)
             {
                 byte[] raw = File.ReadAllBytes(dllPath);
                 if (TryStrip32BitRequiredFlag(raw))
                 {
-                    return Assembly.Load(raw);
+                    return GrimoireSerializationBinder.RegisterCommands(Assembly.Load(raw));
                 }
 
                 throw;

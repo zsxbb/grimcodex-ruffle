@@ -129,7 +129,7 @@ namespace Grimoire.Tools
         public const string LOCATIONS_CSV_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/locations_mapnames.csv";
         public const string EMOJI_INDEX_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/index.json";
         public const string EMOJI_RAW_BASE_URL = "https://raw.githubusercontent.com/zsxbb/grimcodex-ruffle/main/data/emoji/";
-        public const string CURRENT_APP_VERSION = "1.5.9";
+        public const string CURRENT_APP_VERSION = "1.6.0";
 
         public string LocalBankDirectory => Path.Combine(Application.StartupPath, "Bots", "CodexBank");
 
@@ -208,7 +208,7 @@ namespace Grimoire.Tools
 
         public async Task<CodexManifest> FetchManifestAsync()
         {
-            using (HttpClient client = CreateHttpClient())
+            var client = SharedClient;
             {
                 string url = $"{MANIFEST_URL}?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
                 string json = await client.GetStringAsync(url);
@@ -242,7 +242,7 @@ namespace Grimoire.Tools
 
             try
             {
-                using (HttpClient client = CreateHttpClient())
+                var client = SharedClient;
                 using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, LOCATIONS_CSV_URL))
                 {
                     if (File.Exists(targetPath) && File.Exists(etagPath))
@@ -343,7 +343,7 @@ namespace Grimoire.Tools
                     (Directory.GetFiles(emojiDir, "*.gif").Length > 0 ||
                      Directory.GetFiles(emojiDir, "*.png").Length > 0);
 
-                using (HttpClient client = CreateHttpClient())
+                var client = SharedClient;
                 using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, EMOJI_INDEX_URL))
                 {
                     if (hasLocalAssets && File.Exists(etagPath))
@@ -775,7 +775,7 @@ namespace Grimoire.Tools
 
             try
             {
-                using (HttpClient client = CreateHttpClient())
+                var client = SharedClient;
                 {
                     byte[] data = await client.GetByteArrayAsync(downloadUrl);
 
@@ -897,7 +897,9 @@ namespace Grimoire.Tools
             }
         }
 
-        private HttpClient CreateHttpClient()
+        private static readonly HttpClient SharedClient = CreateHttpClient();
+
+        private static HttpClient CreateHttpClient()
         {
             HttpClient client = new HttpClient();
             client.Timeout = TimeSpan.FromSeconds(20);

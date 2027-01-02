@@ -37,8 +37,9 @@ namespace Grimoire.Botting.Commands.Quest
 			quest.GhostAccept();
 			if (instance.Configuration.Quests.FirstOrDefault(x => x.Id == quest.Id) == null)
 			{
-				BotManager.Instance.Invoke((MethodInvoker) delegate {
-					BotManager.Instance.AddQuest(Id, ItemId, SafeRelogin);
+				var manager = BotManager.ExistingInstance;
+				manager?.PostUi(() => {
+					manager.AddQuest(Id, ItemId, SafeRelogin);
 				});
 				instance.Configuration.Quests.Add(quest);
 

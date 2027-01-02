@@ -34,8 +34,9 @@ namespace Grimoire.Botting.Commands.Quest
 			};
 			if (instance.Configuration.Quests.FirstOrDefault(x => x.Id == quest.Id) != null)
 			{
-				BotManager.Instance.Invoke((MethodInvoker)delegate {
-					BotManager.Instance.RemoveQuest(Id, ItemId, SafeRelogin);
+				var manager = BotManager.ExistingInstance;
+				manager?.PostUi(() => {
+					manager.RemoveQuest(Id, ItemId, SafeRelogin);
 				});
 				var i = instance.Configuration.Quests.FirstOrDefault((Game.Data.Quest q) =>
 					q.Id == Id && q.ItemId == ItemId && q.SafeRelogin == SafeRelogin);

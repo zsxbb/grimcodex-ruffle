@@ -5,6 +5,7 @@ using Grimoire.Tools;
 using Grimoire.UI;
 using Grimoire.Utils;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,6 +26,9 @@ namespace Grimoire.Game
         public static void initLogin()
         {
             _cachedUserID = 0;
+            _equippedClass = null;
+            _username = null;
+            CosmeticEquipment.ResetCache();
             BypassMapForm.IsActive = false;
             Quests.QuestTreeRefresh();
             DropUi.instance.clearDrop();
@@ -49,7 +53,7 @@ namespace Grimoire.Game
             {
                 int now = Environment.TickCount;
                 // Cek setiap 5000ms saja
-                if ((now - _checkguard) > 5000 || _cachedUserID == 0)
+                if ((now - _userIdCheckedAt) > 5000 || _cachedUserID == 0)
                 {
                     try
                     {
@@ -59,7 +63,7 @@ namespace Grimoire.Game
                     {
                         _cachedUserID = 0;
                     }
-                    _checkguard = now;
+                    _userIdCheckedAt = now;
                 }
                 return _cachedUserID;
             }
@@ -105,7 +109,10 @@ namespace Grimoire.Game
             };
         }
 
-        public static async void ExecuteTravel(List<IBotCommand> cmds)
+        public static void ExecuteTravel(List<IBotCommand> cmds) =>
+            _ = Grimoire.UI.UiTasks.Observe(ExecuteTravelAsync(cmds), nameof(ExecuteTravel));
+
+        private static async System.Threading.Tasks.Task ExecuteTravelAsync(List<IBotCommand> cmds)
         {
             foreach (IBotCommand cmd in cmds)
             {
@@ -114,6 +121,20 @@ namespace Grimoire.Game
             }
         }
 
+        internal static JObject CombatStatus()
+        {
+            var live = Flash.Call<JObject>("CombatStatus", Array.Empty<string>());
+            if (live != null) return live;
+            if (!IsLoggedIn) return new JObject { ["loggedIn"] = false };
+            return new JObject
+            {
+                ["loggedIn"] = true, ["loading"] = World.IsMapLoading, ["hp"] = Health, ["maxHp"] = HealthMax,
+                ["target"] = GetTargetName, ["targetHp"] = Flash.GetGameObject("world.myAvatar.target.objData.intHP"),
+                ["targetMax"] = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax")
+            };
+        }
+
+        private static volatile string _username;
         private static bool usernamecheck = false;
         /// <summary>
         /// Grabs Username string.
@@ -123,7 +144,12 @@ namespace Grimoire.Game
             get
             {
                 if (!IsLoggedIn)
+                {
+                    _username = null;
                     return "";
+                }
+                var cached = _username;
+                if (!string.IsNullOrEmpty(cached)) return cached;
                 string usr = Flash.Call<string>("GetUsername", new string[0]) ?? "blank";
                 if (usr == "null" && usernamecheck)
                 {
@@ -133,6 +159,7 @@ namespace Grimoire.Game
                         );
                     usernamecheck = false;
                 }
+                if (usr != "blank" && usr != "null") _username = usr;
                 return usr;
             }
         }
@@ -151,7 +178,7 @@ namespace Grimoire.Game
             {
                 int now = Environment.TickCount;
                 // check with 500ms cd
-                if ((now - _checkguard) > 500)
+                if (_equippedClass == null || unchecked((uint)(now - _checkguard)) > 500)
                 {
                     _equippedClass = Flash.Call<string>("Class", new string[0]);
                     _checkguard = now;
@@ -161,7 +188,7 @@ namespace Grimoire.Game
         }
         
         private static string _equippedClass;
-        private static int _checkguard;
+        private static int _checkguard, _userIdCheckedAt;
 
         /// <summary>
         /// Checks if Logged in.
@@ -417,7 +444,7 @@ namespace Grimoire.Game
 
         public static void GetMapItem(int id) => Flash.Call("GetMapItem", id.ToString());
 
-        public static void Logout() => Flash.Call("Logout", new string[0]);
+        public static void Logout() { _username = null; Flash.Call("Logout", Array.Empty<string>()); }
 
         public static void SetTargetPlayer(string username) => Flash.Call("SetTargetPlayer", username);
         /// <summary>

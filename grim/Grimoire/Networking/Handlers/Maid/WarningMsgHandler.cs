@@ -60,7 +60,10 @@ namespace Grimoire.Networking.Handlers.Maid
             }
         }
 
-        public async void JoinAltMap()
+        public void JoinAltMap() =>
+            _ = Grimoire.UI.UiTasks.Observe(JoinAltMapAsync(), nameof(JoinAltMap));
+
+        private async System.Threading.Tasks.Task JoinAltMapAsync()
         {
             if (Interlocked.CompareExchange(ref _joiningMap, 1, 0) != 0)
                 return;
@@ -105,7 +108,10 @@ namespace Grimoire.Networking.Handlers.Maid
             }
         }
 
-        public async void GotoSafeMap()
+        public void GotoSafeMap() =>
+            _ = Grimoire.UI.UiTasks.Observe(GotoSafeMapAsync(), nameof(GotoSafeMap));
+
+        private async System.Threading.Tasks.Task GotoSafeMapAsync()
         {
             if (Interlocked.CompareExchange(ref _joiningMap, 1, 0) != 0)
                 return;

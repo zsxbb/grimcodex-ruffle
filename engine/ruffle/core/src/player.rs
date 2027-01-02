@@ -183,6 +183,7 @@ struct GcRootData<'gc> {
 
     /// AQW build: frame interpolation's recorded picture (see `replay`).
     replay: crate::display_object::replay::Saved<'gc>,
+    death_clip: Option<crate::display_object::MovieClip<'gc>>,
 
     /// The root of the display object hierarchy.
     ///
@@ -382,7 +383,7 @@ pub struct Player {
     /// Total SWF frames run, so the frontend can tell which ticks actually ran a frame.
     frames_run: u64,
     /// SWF frame and display-list revision observed by the death overlay.
-    last_death_scan: Option<(u64, u64)>,
+    last_death_scan: Option<(u64, u64, bool)>,
 
     /// Faked time passage for fooling hand-written busy-loop FPS limiters.
     time_offset: u32,
@@ -2354,27 +2355,23 @@ impl Player {
             let stage = gc_root.stage;
             // Recheck on every SWF frame or mid-frame mutation. Interpolated pictures
             // of the same unmodified UI share the result, including the countdown.
-            let revision = (this.frames_run, crate::display_object::replay::changes());
+            let revision = (
+                this.frames_run,
+                crate::display_object::replay::changes(),
+                crate::aqw_death::enabled(),
+            );
             if this.needs_render || invalidated || this.last_death_scan != Some(revision) {
-                crate::display_object::sync_death_screen_from_stage(stage.into());
+                if crate::display_object::sync_death_screen_from_stage(stage.into(), &mut gc_root.death_clip) {
+                    gc_root.replay = Default::default();
+                }
                 this.last_death_scan = Some(revision);
             }
 
-            // AQW build: with frame interpolation, the picture may be drawn from the last one
-            // recorded instead of walking the stage (see `replay`). While an in-game speech-bubble
-            // emoji is actively on screen, walk the stage so the emoji tracks the walking character
-            // smoothly at full interpolated FPS instead of stepping at 24 FPS.
             use crate::display_object::replay::Plan;
-            let (mut recorder, program) = if crate::frame_interpolation::active()
-                && crate::aqw_emoji::has_active_bubbles()
-            {
-                (None, None)
-            } else {
-                match gc_root.replay.plan(this.needs_render) {
-                    Plan::Walk => (None, None),
-                    Plan::Record(recorder) => (Some(recorder), None),
-                    Plan::Replay(program) => (None, Some(program)),
-                }
+            let (mut recorder, program) = match gc_root.replay.plan(this.needs_render) {
+                Plan::Walk => (None, None),
+                Plan::Record(recorder) => (Some(recorder), None),
+                Plan::Replay(program) => (None, Some(program)),
             };
 
             let mut cache_draws = vec![];
@@ -2397,19 +2394,18 @@ impl Player {
             let deferred_shapes =
                 crate::display_object::graphic::deferred_shapes::Scope::begin();
 
+            // EditText islands emit placements during replay too. Discard any partial
+            // placements if replay falls back to a full walk.
+            crate::aqw_emoji::begin_frame();
             if let Some(program) = program {
-                gc_root
-                    .replay
-                    .replay(program, &mut render_context, |context| {
-                        crate::aqw_emoji::begin_frame();
-                        stage.render_viewport(context);
-                        crate::aqw_emoji::end_frame();
-                    });
+                gc_root.replay.replay(program, &mut render_context, |context| {
+                    crate::aqw_emoji::begin_frame();
+                    stage.render_viewport(context);
+                });
             } else {
-                crate::aqw_emoji::begin_frame();
                 stage.render_viewport(&mut render_context);
-                crate::aqw_emoji::end_frame();
             }
+            crate::aqw_emoji::end_frame();
             if let Some(recorder) = render_context.recorder.take() {
                 gc_root.replay.recorded(recorder, &render_context.commands);
             }
@@ -3435,6 +3431,7 @@ impl PlayerBuilder {
 
         let data = GcRootData {
             replay: Default::default(),
+            death_clip: None,
             audio_manager: AudioManager::new(),
             action_queue: ActionQueue::new(),
             avm1,

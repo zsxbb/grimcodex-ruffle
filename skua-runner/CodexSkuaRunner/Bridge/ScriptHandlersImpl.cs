@@ -69,7 +69,15 @@ namespace CodexSkuaRunner.Bridge
 			}
 		}
 
-		internal void Tick()
+        private int _running;
+        internal void Tick()
+        {
+            if (Interlocked.Exchange(ref _running, 1) != 0) return;
+            try { RunTick(); }
+            finally { Volatile.Write(ref _running, 0); }
+        }
+
+        private void RunTick()
 		{
 			long num = Interlocked.Increment(ref _ticks);
 			List<HandlerEntry> list;

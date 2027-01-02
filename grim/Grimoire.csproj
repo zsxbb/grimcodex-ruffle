@@ -486,11 +486,6 @@
     <EmbeddedResource Include="Loader\grimoire.swf">
       <LogicalName>grimoire.swf</LogicalName>
     </EmbeddedResource>
-    <Compile Include="Grimoire\FlashTools\FlashArray.cs" />
-    <Compile Include="Grimoire\FlashTools\FlashCaller.cs" />
-    <Compile Include="Grimoire\FlashTools\FlashObject.cs" />
-    <Compile Include="Grimoire\FlashTools\FlashUtil.cs" />
-    <Compile Include="Grimoire\FlashTools\IFlashObject.cs" />
     <Compile Include="Grimoire\GameProxy\CaptureProxy.cs" />
     <Compile Include="Grimoire\GameProxy\Interceptor.cs" />
     <Compile Include="Grimoire\GameProxy\MessageInfo.cs" />
@@ -521,7 +516,6 @@
     <Compile Include="Grimoire\Game\World.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerAutoZoneUltraDage.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerAFK.cs" />
-    <Compile Include="Grimoire\Networking\Handlers\HandlerAnimations.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerSpecialAnims.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerUltraGramielTaunt.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerChat.cs" />
@@ -530,10 +524,7 @@
     <Compile Include="Grimoire\Networking\Handlers\HandlerGetDrop.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerGetQuests.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerLoadShop.cs" />
-    <Compile Include="Grimoire\Networking\Handlers\HandlerLogin.cs" />
-    <Compile Include="Grimoire\Networking\Handlers\HandlerPlayers.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerQuestComplete.cs" />
-    <Compile Include="Grimoire\Networking\Handlers\HandlerSkills.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerWarnings.cs" />
     <Compile Include="Grimoire\Networking\Handlers\HandlerXtJoin.cs" />
     <Compile Include="Grimoire\Networking\IJsonMessageHandler.cs" />
@@ -686,13 +677,7 @@
     <Compile Include="Grimoire\UI\UserFriendlyCommandEditor.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Grimoire\Utils\ControlUtils.cs" />
     <Compile Include="Grimoire\Utils\EnumerableUtils.cs" />
-    <Compile Include="Grimoire\Utils\NetworkUtils.cs" />
-    <Compile Include="Grimoire\Utils\ReflectUtils.cs" />
-    <Compile Include="Grimoire\Utils\StringUtils.cs" />
-    <Compile Include="Grimoire\Utils\TimeLimiter.cs" />
-    <Compile Include="Grimoire\Utils\TypedValueProvider.cs" />
     <Compile Include="Properties\Resources.Designer.cs">
       <AutoGen>True</AutoGen>
       <DesignTime>True</DesignTime>

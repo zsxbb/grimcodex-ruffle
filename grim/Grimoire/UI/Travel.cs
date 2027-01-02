@@ -161,7 +161,10 @@ namespace Grimoire.UI
             };
         }
 
-        private async void ExecuteTravel(List<IBotCommand> cmds)
+        private void ExecuteTravel(List<IBotCommand> cmds) =>
+            _ = Grimoire.UI.UiTasks.Observe(ExecuteTravelAsync(cmds), nameof(ExecuteTravel));
+
+        private async System.Threading.Tasks.Task ExecuteTravelAsync(List<IBotCommand> cmds)
         {
             if (!Player.IsLoggedIn) return;
             grpTravel.Enabled = false;
@@ -737,7 +740,10 @@ namespace Grimoire.UI
             Instance = new Travel();
         }
 
-        private async void btnBinky_Click(object sender, EventArgs e)
+        private void btnBinky_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnBinky_ClickAsync(sender, e), nameof(btnBinky_Click));
+
+        private async System.Threading.Tasks.Task btnBinky_ClickAsync(object sender, EventArgs e)
         {
             string toClient1 = "{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"updateQuest\",\"iValue\":20,\"iIndex\":126}}}";
             await Proxy.Instance.SendToClient(toClient1);
@@ -807,7 +813,10 @@ namespace Grimoire.UI
             });
         }
 
-        private async void btnDoomvaultB_Click(object sender, EventArgs e)
+        private void btnDoomvaultB_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnDoomvaultB_ClickAsync(sender, e), nameof(btnDoomvaultB_Click));
+
+        private async System.Threading.Tasks.Task btnDoomvaultB_ClickAsync(object sender, EventArgs e)
         {
             btnDoomvaultB.Enabled = false;
             string toClient1 = "{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"updateQuest\",\"iValue\":20,\"iIndex\":126}}}";
@@ -838,28 +847,40 @@ namespace Grimoire.UI
             });
         }
 
-        private async void btnTreeTitan_Click(object sender, EventArgs e)
+        private void btnTreeTitan_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnTreeTitan_ClickAsync(sender, e), nameof(btnTreeTitan_Click));
+
+        private async System.Threading.Tasks.Task btnTreeTitan_ClickAsync(object sender, EventArgs e)
         {
             btnTreeTitan.Enabled = false;
             await SkipMap("{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"updateQuest\",\"iValue\":30,\"iIndex\":196}}}", "treetitanbattle");
             btnTreeTitan.Enabled = true;
         }
 
-        private async void btnUltraDrakath_Click(object sender, EventArgs e)
+        private void btnUltraDrakath_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnUltraDrakath_ClickAsync(sender, e), nameof(btnUltraDrakath_Click));
+
+        private async System.Threading.Tasks.Task btnUltraDrakath_ClickAsync(object sender, EventArgs e)
         {
             btnUltraDrakath.Enabled = false;
             await SkipMap("{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"updateQuest\",\"iValue\":30,\"iIndex\":182}}}", "ultradrakath");
             btnUltraDrakath.Enabled = true;
         }
 
-        private async void btnTowerOfDoom_Click(object sender, EventArgs e)
+        private void btnTowerOfDoom_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnTowerOfDoom_ClickAsync(sender, e), nameof(btnTowerOfDoom_Click));
+
+        private async System.Threading.Tasks.Task btnTowerOfDoom_ClickAsync(object sender, EventArgs e)
         {
             btnTowerOfDoom.Enabled = false;
             await SkipMap("{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"updateQuest\",\"iValue\":30,\"iIndex\":159}}}", "towerofdoom10");
             btnTowerOfDoom.Enabled = true;
         }
 
-        private async void btnNecroDungeon_Click(object sender, EventArgs e)
+        private void btnNecroDungeon_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnNecroDungeon_ClickAsync(sender, e), nameof(btnNecroDungeon_Click));
+
+        private async System.Threading.Tasks.Task btnNecroDungeon_ClickAsync(object sender, EventArgs e)
         {
             btnNecroDungeon.Enabled = false;
             await SkipMap("{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"updateQuest\",\"iValue\":30,\"iIndex\":77}}}", "necrodungeon");
@@ -878,7 +899,10 @@ namespace Grimoire.UI
             btnUltraQuest.Enabled = true;
         }
 
-        private async void btnUnlockMap_Click(object sender, EventArgs e)
+        private void btnUnlockMap_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnUnlockMap_ClickAsync(sender, e), nameof(btnUnlockMap_Click));
+
+        private async System.Threading.Tasks.Task btnUnlockMap_ClickAsync(object sender, EventArgs e)
         {
             btnUnlockMap.Enabled = false;
             tbGeneratedPacket.Text = "";

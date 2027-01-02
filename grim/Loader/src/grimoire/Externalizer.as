@@ -30,6 +30,10 @@ package grimoire
          this.addCallback("Level",Player.Level);
          this.addCallback("Gold",Player.Gold);
          this.addCallback("HasTarget",Player.HasTarget);
+         this.addCallback("RuntimeSnapshot",Player.RuntimeSnapshot);
+         this.addCallback("SkuaState",Player.SkuaState);
+         this.addCallback("CombatStatus",Player.CombatStatus);
+         this.addCallback("CastTimes",Player.CastTimes);
          this.addCallback("IsAfk",Player.IsAfk);
          this.addCallback("AllSkillsAvailable",Player.AllSkillsAvailable);
          this.addCallback("SkillAvailable",Player.SkillAvailable);
@@ -103,6 +107,7 @@ package grimoire
          this.addCallback("CheckCellPlayer",World.CheckCellPlayer);
          this.addCallback("GetPlayerHealth",World.GetPlayerHealth);
          this.addCallback("GetPlayerHealthPercentage",World.GetPlayerHealthPercentage);
+         this.addCallback("SpeakerStatus",World.SpeakerStatus);
          this.addCallback("RejectDrop",World.RejectDrop);
          this.addCallback("SetMapQuestVal",World.SetMapQuestVal);
          this.addCallback("IsInProgress",Quests.IsInProgress);
@@ -112,6 +117,7 @@ package grimoire
          this.addCallback("LoadQuests",Quests.LoadMultiple);
          this.addCallback("GetQuests",Quests.GetQuests);
          this.addCallback("GetQuestTree",Quests.GetQuestTree);
+         this.addCallback("GetActiveQuests",Quests.GetActiveQuests);
          this.addCallback("CanComplete",Quests.CanComplete);
          this.addCallback("IsAvailable",Quests.IsAvailable);
          this.addCallback("GetShops",Shops.GetShops);

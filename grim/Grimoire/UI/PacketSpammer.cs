@@ -95,7 +95,10 @@ namespace Grimoire.UI
             }
         }
 
-        public async void btnSend_Click(object sender, EventArgs e)
+        public void btnSend_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSend_ClickAsync(sender, e), nameof(btnSend_Click));
+
+        private async System.Threading.Tasks.Task btnSend_ClickAsync(object sender, EventArgs e)
         {
             if (txtPacket.TextLength > 0)
             {

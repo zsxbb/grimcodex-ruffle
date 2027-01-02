@@ -11,6 +11,7 @@ namespace Grimoire.Botting
         private static Configuration _instance;
         public static Configuration Instance => _instance ?? (_instance = new Configuration());
 
+        [Newtonsoft.Json.JsonProperty(ItemConverterType = typeof(Grimoire.Tools.BotCommandConverter))]
         public List<IBotCommand> Commands
         {
             get;

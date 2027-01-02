@@ -646,6 +646,7 @@ impl GuiController {
             // AQW build: the FPS counter (GrimCodex's settings) is redrawn with the movie's frames
             // only, so on its own it isn't UI that wants repaints (see `wants_redraws`).
             self.ui_visible = full_output.shapes.len() > counter_shapes;
+            self.last_update = Instant::now();
             self.repaint_after = full_output
                 .viewport_output
                 .get(&ViewportId::ROOT)

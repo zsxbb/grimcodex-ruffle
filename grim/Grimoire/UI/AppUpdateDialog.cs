@@ -62,7 +62,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void AppUpdateDialog_Load(object sender, EventArgs e)
+        private void AppUpdateDialog_Load(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(AppUpdateDialog_LoadAsync(sender, e), nameof(AppUpdateDialog_Load));
+
+        private async System.Threading.Tasks.Task AppUpdateDialog_LoadAsync(object sender, EventArgs e)
         {
             if (_engineOnly)
             {

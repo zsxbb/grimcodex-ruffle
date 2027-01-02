@@ -296,17 +296,9 @@ namespace Grimoire.Tools
 
         private static string BuildFreezeReport(long stallMs)
         {
-            // Capture the UI thread stack immediately before gathering metadata so the trace
-            // reflects the actual stall rather than post-recovery WaitMessage().
-            string uiStack = TryCaptureUiStackTrace();
             var sb = new StringBuilder();
             sb.AppendLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [FREEZE DETECTED] UI unresponsive for {stallMs} ms");
             AppendContextSnapshot(sb, includeUiDiagnostics: true);
-            if (!string.IsNullOrEmpty(uiStack))
-            {
-                sb.AppendLine("UIThreadStack:");
-                sb.Append(uiStack);
-            }
             sb.AppendLine(new string('-', 72));
             return sb.ToString();
         }
@@ -359,54 +351,6 @@ namespace Grimoire.Tools
             }
             catch { }
         }
-
-#pragma warning disable 618
-        private static string TryCaptureUiStackTrace()
-        {
-            Thread ui = Volatile.Read(ref _uiThread);
-            if (ui == null || !ui.IsAlive)
-                return null;
-
-            bool suspended = false;
-            StackTrace st = null;
-            try
-            {
-                ui.Suspend();
-                suspended = true;
-                st = new StackTrace(ui, false);
-            }
-            catch
-            {
-                return null;
-            }
-            finally
-            {
-                if (suspended)
-                {
-                    try { ui.Resume(); } catch { }
-                }
-            }
-
-            if (st == null || st.FrameCount == 0)
-                return null;
-
-            var sb = new StringBuilder();
-            int maxFrames = Math.Min(st.FrameCount, 24);
-            for (int i = 0; i < maxFrames; i++)
-            {
-                StackFrame f = st.GetFrame(i);
-                var m = f?.GetMethod();
-                if (m == null) continue;
-                string typeName = m.DeclaringType != null ? m.DeclaringType.FullName : "<global>";
-                sb.Append("  at ").Append(typeName).Append('.').Append(m.Name).Append("()");
-                int il = f.GetILOffset();
-                if (il != StackFrame.OFFSET_UNKNOWN)
-                    sb.Append(" [IL 0x").Append(il.ToString("X")).Append(']');
-                sb.AppendLine();
-            }
-            return sb.ToString();
-        }
-#pragma warning restore 618
 
         private static string WriteReport(string content)
         {

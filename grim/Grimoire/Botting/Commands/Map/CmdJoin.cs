@@ -46,11 +46,7 @@ namespace Grimoire.Botting.Commands.Map
 					int num = random.Next(1000, 99999);
 					RoomNumber = num.ToString();
 				}
-                // using (new pauseProvoke(instance.Configuration))
-                // {
-                // }
-                // check for MapName, instead of Map 
-                holdProvoke(MapName);
+                _ = UiTasks.Observe(OptionsManager.HoldProvokeDuringJoin(instance, MapName), nameof(CmdJoin));
                 while (_try > 0 && !MapName.EqualsIgnoreCase(Player.Map)) 
                 {
 					await this.TryJoin(instance, MapName, RoomNumber);
@@ -66,7 +62,7 @@ namespace Grimoire.Botting.Commands.Map
 				if (!Player.Cell.EqualsIgnoreCase(_Cell))
 				{
 					Player.MoveToCell(_Cell, _Pad);
-					await Task.Delay(500);
+					await Task.Delay(500, (instance as Bot.SessionView)?.Token ?? System.Threading.CancellationToken.None);
 				}
 				World.SetSpawnPoint();
 				BotData.BotMap = MapName;
@@ -89,7 +85,7 @@ namespace Grimoire.Botting.Commands.Map
 				string[] safeCell = ClientConfig.GetValue(ClientConfig.C_SAFE_CELL).Split(',');
 				Player.MoveToCell(safeCell[0], safeCell[1]);
 				await instance.WaitUntil(() => Player.CurrentState != Player.State.InCombat, timeout: 10);
-				await Task.Delay(1500);
+				await Task.Delay(1500, (instance as Bot.SessionView)?.Token ?? System.Threading.CancellationToken.None);
 			}
 			String join = RoomNumber.Length > 0 ? $"{MapName}-{RoomNumber}" : MapName;
 			Player.JoinMap(join, _Cell, _Pad);
@@ -117,15 +113,6 @@ namespace Grimoire.Botting.Commands.Map
 			await Execute(instance);
 		}
 
-        private async void holdProvoke(string map)
-        {
-			bool temp = BotManager.Instance.chkProvoke.Checked;
-            if (temp)
-                BotManager.Instance.chkProvoke.Checked = false;
-			
-			await BotUtilities.WaitUntil(() => Player.Map.Equals(map) && !World.IsMapLoading,30);
-            await Task.Delay(1500);
-			BotManager.Instance.chkProvoke.Checked = temp;
-        }
+
     }
 }

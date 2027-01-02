@@ -189,9 +189,10 @@ namespace Grimoire.UI
             }
 
             int availW = Math.Max(0, ClientRectangle.Width - 4);
-            if ((maxRight - minLeft) <= availW && minLeft < 0)
+            IntPtr upDown = GetNativeUpDownHandle();
+            int curPos = (upDown != IntPtr.Zero) ? SendMessage(upDown, UDM_GETPOS32, IntPtr.Zero, IntPtr.Zero).ToInt32() : 0;
+            if ((maxRight - minLeft) <= availW && (minLeft < 0 || curPos > 0))
             {
-                IntPtr upDown = GetNativeUpDownHandle();
                 _resettingScroll = true;
                 try
                 {
@@ -201,6 +202,7 @@ namespace Grimoire.UI
                     SendMessage(this.Handle, WM_HSCROLL, wParam, upDown);
                     SendMessage(this.Handle, WM_HSCROLL, (IntPtr)SB_ENDSCROLL, upDown);
                     HideNativeUpDown();
+                    InvalidateHeaderStrip();
                 }
                 finally
                 {
@@ -312,6 +314,8 @@ namespace Grimoire.UI
             else if (m.Msg == WM_HSCROLL || m.Msg == WM_SHOWWINDOW)
             {
                 HideNativeUpDown();
+                if (m.Msg == WM_SHOWWINDOW)
+                    ResetScrollIfNeeded();
             }
         }
 
@@ -319,6 +323,7 @@ namespace Grimoire.UI
         {
             base.OnHandleCreated(e);
             HideNativeUpDown();
+            ResetScrollIfNeeded();
             SyncTabPages();
         }
 
@@ -336,7 +341,16 @@ namespace Grimoire.UI
             if (Visible && IsHandleCreated)
             {
                 HideNativeUpDown();
+                ResetScrollIfNeeded();
                 SyncTabPages();
+                BeginInvoke(new Action(() =>
+                {
+                    if (!IsDisposed && IsHandleCreated && Visible)
+                    {
+                        HideNativeUpDown();
+                        ResetScrollIfNeeded();
+                    }
+                }));
             }
         }
 
@@ -412,6 +426,7 @@ namespace Grimoire.UI
         {
             base.OnSelectedIndexChanged(e);
             HideNativeUpDown();
+            ResetScrollIfNeeded();
             SyncTabPages();
             InvalidateHeaderStrip();
         }

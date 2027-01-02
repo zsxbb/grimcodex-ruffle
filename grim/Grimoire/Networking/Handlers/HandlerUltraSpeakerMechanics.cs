@@ -66,14 +66,15 @@ namespace Grimoire.Networking.Handlers
             {
                 try
                 {
-                    if (!Player.IsLoggedIn)
+                    var live = Grimoire.Tools.Flash.Call<JObject>("SpeakerStatus", Array.Empty<string>());
+                    if (!(live?.Value<bool?>("loggedIn") ?? Player.IsLoggedIn))
                     {
                         await Task.Delay(100);
                         continue;
                     }
 
                     // Handle death/respawn repositioning
-                    if (!Player.IsAlive)
+                    if (!(live?.Value<bool?>("alive") ?? Player.IsAlive))
                     {
                         if (!_wasDead)
                         {
@@ -84,7 +85,7 @@ namespace Grimoire.Networking.Handlers
                         continue;
                     }
 
-                    if (_wasDead && Player.IsAlive)
+                    if (_wasDead)
                     {
                         Grimoire.UI.LogForm.Instance.AppendDebug($"♻️ {_role} RESPAWNED - Repositioning to start");
                         _wasDead = false;
@@ -92,12 +93,12 @@ namespace Grimoire.Networking.Handlers
                     }
 
                     // Only process if in Ultra Speaker Boss cell
-                    if (Player.Map.EqualsIgnoreCase("ultraspeaker") && Player.Cell.EqualsIgnoreCase("Boss"))
+                    if (live?.Value<bool?>("boss") ?? (Player.Map.EqualsIgnoreCase("ultraspeaker") && Player.Cell.EqualsIgnoreCase("Boss")))
                     {
                         // ================================
                         // AUTO-ATTACK MONSTER
                         // ================================
-                        if (World.IsMonsterAvailable("*") && !Player.HasTarget)
+                        if (live?.Value<bool?>("attack") ?? (World.IsMonsterAvailable("*") && !Player.HasTarget))
                         {
                             Player.AttackMonster("*");
                         }
@@ -105,27 +106,10 @@ namespace Grimoire.Networking.Handlers
                         // ================================
                         // HEAL LOW HEALTH PLAYERS
                         // ================================
-                        if (_role == SpeakerRole.AP || _role == SpeakerRole.LOO)
+                        if (_role == SpeakerRole.AP || _role == SpeakerRole.LOO || _role == SpeakerRole.LR)
                         {
-                            foreach (string player in World.PlayersInMap)
-                            {
-                                if (World.GetPlayerHealthPercentage(player) < 70)
-                                {
-                                    Player.UseSkill("2");
-                                    break; // Only heal once per cycle
-                                }
-                            }
-                        }
-                        else if (_role == SpeakerRole.LR)
-                        {
-                            foreach (string player in World.PlayersInMap)
-                            {
-                                if (World.GetPlayerHealthPercentage(player) < 70)
-                                {
-                                    Player.UseSkill("3");
-                                    break; // Only heal once per cycle
-                                }
-                            }
+                            if (live?.Value<bool?>("heal") ?? World.PlayersInMap.Any(p => World.GetPlayerHealthPercentage(p) < 70))
+                                Player.UseSkill(_role == SpeakerRole.LR ? "3" : "2");
                         }
 
                         // ================================
@@ -133,12 +117,12 @@ namespace Grimoire.Networking.Handlers
                         // ================================
                         if (_inZone)
                         {
-                            if (Player.Position[0] != ZONE_OUT_X)
+                            if ((live?.Value<string>("x") ?? Player.Position[0]) != ZONE_OUT_X)
                                 Player.WalkToPoint(ZONE_OUT_X, ZONE_OUT_Y);
                         }
                         else
                         {
-                            if (Player.Position[0] != DEFAULT_X)
+                            if ((live?.Value<string>("x") ?? Player.Position[0]) != DEFAULT_X)
                                 Player.WalkToPoint(DEFAULT_X, DEFAULT_Y);
                         }
                     }
@@ -149,7 +133,10 @@ namespace Grimoire.Networking.Handlers
             }
         }
 
-        public async void Handle(JsonMessage message)
+        public void Handle(JsonMessage message) =>
+            _ = Grimoire.UI.UiTasks.Observe(HandleAsync(message), nameof(Handle));
+
+        private async System.Threading.Tasks.Task HandleAsync(JsonMessage message)
         {
             try
             {

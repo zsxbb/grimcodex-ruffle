@@ -41,6 +41,7 @@ package {
     import flash.utils.Dictionary;
     import flash.utils.getQualifiedClassName;
     import flash.utils.getTimer;
+    import flash.utils.setTimeout;
 
     public class CodexInterfaceDriver extends MovieClip {
         private static const BTN_SIZE:int = 25;
@@ -165,11 +166,35 @@ package {
         private var _bankPendingSwap:Object = null;
         private var _bankSigScratch:Object = { s: "", q: "" };
 
-        // --- Built-in "Focus" Aura Icon Replacement (Clean Single-Ring, 12/3/6/9 Clock) ---
+        // --- Built-in "Focus" & "Decay" Aura Icon Replacements (Zero-Bitmap Pure Vector) ---
+        private static const DECAY_BG:uint = 0xFFFFFF;
+        private static const DECAY_BLUE:uint = 0x2A3DF0;
+        private static const DECAY_SKULL_PTS:Array = [
+            0.476,0.282, 0.546,0.286, 0.612,0.313, 0.661,0.357, 0.692,0.419, 0.696,0.502,
+            0.678,0.546, 0.617,0.608, 0.617,0.705, 0.604,0.718, 0.568,0.718, 0.568,0.700,
+            0.559,0.692, 0.542,0.700, 0.542,0.718, 0.511,0.718, 0.511,0.700, 0.502,0.692,
+            0.485,0.700, 0.485,0.718, 0.454,0.718, 0.445,0.692, 0.427,0.700, 0.427,0.718,
+            0.392,0.718, 0.379,0.705, 0.379,0.612, 0.370,0.595, 0.326,0.559, 0.300,0.507,
+            0.300,0.432, 0.330,0.361, 0.383,0.313, 0.419,0.295
+        ];
+        private static const DECAY_EYE_L_PTS:Array = [
+            0.374,0.441, 0.410,0.441, 0.436,0.454, 0.458,0.480, 0.458,0.507, 0.441,0.524,
+            0.414,0.537, 0.383,0.542, 0.361,0.533, 0.344,0.507, 0.344,0.476, 0.352,0.458
+        ];
+        private static const DECAY_EYE_R_PTS:Array = [
+            0.581,0.441, 0.617,0.441, 0.634,0.449, 0.648,0.467, 0.652,0.502, 0.648,0.515,
+            0.626,0.537, 0.612,0.542, 0.581,0.537, 0.555,0.524, 0.533,0.498, 0.542,0.471
+        ];
+        private static const DECAY_NOSE_PTS:Array = [
+            0.493,0.533, 0.507,0.537, 0.524,0.573, 0.529,0.595, 0.515,0.612, 0.498,0.604,
+            0.480,0.612, 0.467,0.599, 0.476,0.559
+        ];
         private static const FOCUS_DIM_CT:ColorTransform = new ColorTransform(0.18, 0.18, 0.18, 1, -24, -24, -24, 0);
         private static const FOCUS_OV_NAME:String = "__grimCodexFocusIcon";
         private var _focusOverlayByClip:Dictionary = new Dictionary(true);
+        private var _focusKindByClip:Dictionary = new Dictionary(true);
         private var _focusHiddenByClip:Dictionary = new Dictionary(true);
+        private var _isUpdatingFocusIcons:Boolean = false;
         private var _focusDimSynced:Dictionary = new Dictionary(true);
         private var _focusHookedContainers:Dictionary = new Dictionary(true);
         private var _focusHookedList:Array = [];
@@ -187,6 +212,9 @@ package {
         private var _optFocusIconEnabled:Boolean = true;
         private var _optShopOwnedEnabled:Boolean = true;
         private var _optKeepWindowEnabled:Boolean = true;
+        private var _optDeathIfaceEnabled:Boolean = true;
+        private var _deathSuppressedMap:Dictionary = new Dictionary(true);
+        private var _deathSuppressedCount:int = 0;
 
         // --- Keep Window UI State (Zero-Leak: primitive snapshots + max 1 shallow shopinfo ref, zero DisplayObject refs) ---
         private var _kwLastMapKey:String = "";
@@ -442,6 +470,16 @@ package {
                     if ("modFocusIcon" in so.data) _optFocusIconEnabled = Boolean(so.data.modFocusIcon);
                     if ("modShopOwned" in so.data) _optShopOwnedEnabled = Boolean(so.data.modShopOwned);
                     if ("modKeepWindow" in so.data) _optKeepWindowEnabled = Boolean(so.data.modKeepWindow);
+                    if ("modDeathIface" in so.data) _optDeathIfaceEnabled = Boolean(so.data.modDeathIface);
+                }
+            } catch (e:*) {}
+            syncDeathOverlayToEngine();
+        }
+
+        private function syncDeathOverlayToEngine():void {
+            try {
+                if (ExternalInterface.available) {
+                    ExternalInterface.call("codexDeathOverlay", _optDeathIfaceEnabled ? "1" : "0");
                 }
             } catch (e:*) {}
         }
@@ -456,6 +494,7 @@ package {
                     so.data.modFocusIcon = _optFocusIconEnabled;
                     so.data.modShopOwned = _optShopOwnedEnabled;
                     so.data.modKeepWindow = _optKeepWindowEnabled;
+                    so.data.modDeathIface = _optDeathIfaceEnabled;
                     so.flush();
                 }
             } catch (e:*) {}
@@ -548,6 +587,7 @@ package {
         }
 
         private function startStageLoop():void {
+            syncDeathOverlayToEngine();
             if (!hasEventListener(Event.ENTER_FRAME)) {
                 addEventListener(Event.ENTER_FRAME, onEnterFrame, false, 0, false);
             }
@@ -555,12 +595,11 @@ package {
                 try {
                     if (_focusExitStage != null) {
                         _focusExitStage.removeEventListener(Event.EXIT_FRAME, onFocusExitFrame);
-                        _focusExitStage.removeEventListener(Event.RENDER, onStageRender);
+                        cancelLateRender();
                     }
                 } catch (e0:*) {}
                 _focusExitStage = stage;
                 stage.addEventListener(Event.EXIT_FRAME, onFocusExitFrame, false, -100, false);
-                stage.addEventListener(Event.RENDER, onStageRender, false, -100, false);
             }
             // Immediate 0-frame attach to Login screen if already active
             tickLoginScene();
@@ -596,7 +635,7 @@ package {
                             if (_focusExitStage != null) {
                                 try {
                                     _focusExitStage.removeEventListener(Event.EXIT_FRAME, onFocusExitFrame);
-                                    _focusExitStage.removeEventListener(Event.RENDER, onStageRender);
+                                    cancelLateRender();
                                 } catch (eStg:*) {}
                                 _focusExitStage = null;
                             }
@@ -776,11 +815,28 @@ package {
             _stageMutatedSinceExit = true;
             try {
                 var stg:Stage = getActiveStage();
-                if (stg != null) stg.invalidate();
+                requestLateRender(stg);
             } catch (eInv:*) {}
         }
 
+        private var _lateRenderStage:Stage;
+
+        private function cancelLateRender():void {
+            if (_lateRenderStage == null) return;
+            _lateRenderStage.removeEventListener(Event.RENDER, onStageRender);
+            _lateRenderStage = null;
+        }
+
+        private function requestLateRender(stg:Stage):void {
+            if (stg == null || stg == _lateRenderStage) return;
+            cancelLateRender();
+            _lateRenderStage = stg;
+            stg.addEventListener(Event.RENDER, onStageRender, false, -100, false);
+            stg.invalidate();
+        }
+
         private function onStageRender(e:Event):void {
+            cancelLateRender();
             if (_gameRoot == null || _inPopupUpdate) return;
             var exitAlreadyRan:Boolean = (_exitPassFrame == _frameCounter);
             if (exitAlreadyRan && !_stageMutatedSinceExit && !_popupDirty && !_optDirty && !_whoDirty) {
@@ -832,6 +888,7 @@ package {
                     _scanListFrames.length = 0;
                     _scanShopFrames.length = 0;
                     if (_shopOwnedActiveRows.length > 0) cleanupAllShopOwnedBadges();
+                    if (_deathSuppressedCount > 0) clearDeathSuppressedCache();
                     if (_kbStage != null) cleanupKbNavHooks();
                     return;
                 }
@@ -852,7 +909,9 @@ package {
                     if (popupChildren > 0 && popup != null) {
                         try {
                             scanPopupTree(popup, 0);
-                            stripDeathScreenAds(popup);
+                            if (_optDeathIfaceEnabled) {
+                                stripDeathScreenAds(popup);
+                            }
                         } catch (eScan:*) {}
                     }
 
@@ -1054,8 +1113,57 @@ package {
                 low.indexOf("upgrade") >= 0;
         }
 
+        private function clearDeathSuppressedCache():void {
+            _deathSuppressedMap = new Dictionary(true);
+            _deathSuppressedCount = 0;
+        }
+
+        private function restoreDeathScreenAds():void {
+            if (_deathSuppressedCount == 0) return;
+            try {
+                for (var k:* in _deathSuppressedMap) {
+                    var node:DisplayObject = k as DisplayObject;
+                    var prev:Object = _deathSuppressedMap[k];
+                    if (node == null || prev == null) continue;
+                    try {
+                        node.visible = Boolean(prev.visible);
+                        node.alpha = Number(prev.alpha);
+                        if (node is InteractiveObject && ("mouseEnabled" in prev)) {
+                            InteractiveObject(node).mouseEnabled = Boolean(prev.mouseEnabled);
+                        }
+                        if (node is DisplayObjectContainer && ("mouseChildren" in prev)) {
+                            DisplayObjectContainer(node).mouseChildren = Boolean(prev.mouseChildren);
+                        }
+                        if (node is Sprite && ("buttonMode" in prev)) {
+                            Sprite(node).buttonMode = Boolean(prev.buttonMode);
+                            Sprite(node).useHandCursor = Boolean(prev.useHandCursor);
+                        }
+                    } catch (eNode:*) {}
+                }
+            } catch (eAll:*) {}
+            clearDeathSuppressedCache();
+        }
+
         private function suppressDeathAdNode(node:DisplayObject):void {
             if (node == null || isProtectedDeathNode(node)) return;
+            if (_deathSuppressedMap[node] == null) {
+                var prev:Object = {
+                    visible: node.visible,
+                    alpha: node.alpha
+                };
+                if (node is InteractiveObject) {
+                    prev.mouseEnabled = InteractiveObject(node).mouseEnabled;
+                }
+                if (node is DisplayObjectContainer) {
+                    prev.mouseChildren = DisplayObjectContainer(node).mouseChildren;
+                }
+                if (node is Sprite) {
+                    prev.buttonMode = Sprite(node).buttonMode;
+                    prev.useHandCursor = Sprite(node).useHandCursor;
+                }
+                _deathSuppressedMap[node] = prev;
+                _deathSuppressedCount++;
+            }
             node.visible = false;
             node.alpha = 0;
             if (node is InteractiveObject) {
@@ -6635,7 +6743,7 @@ package {
         }
 
         // =========================================================================
-        // BUILT-IN "FOCUS" AURA CROSSHAIR ICON (OPTION 2: CLEAN SINGLE-RING 12/3/6/9)
+        // BUILT-IN "FOCUS" & "DECAY" AURA ICON REPLACEMENTS
         // =========================================================================
 
         private function pushUniqueAuraContainer(arr:Array, obj:*):void {
@@ -6750,6 +6858,7 @@ package {
                 try { if (ov.parent != null) ov.parent.removeChild(ov); } catch (e:*) {}
                 delete _focusOverlayByClip[clip];
             }
+            delete _focusKindByClip[clip];
             var hidden:Array = _focusHiddenByClip[clip] as Array;
             if (hidden != null) {
                 for (var i:int = 0; i < hidden.length; i++) {
@@ -6757,6 +6866,49 @@ package {
                 }
                 delete _focusHiddenByClip[clip];
             }
+        }
+
+        private function fillNormPoly(g:Graphics, pts:Array, ox:Number, oy:Number, sz:Number, color:uint):void {
+            var len:int = pts.length;
+            if (len < 6) return;
+            g.beginFill(color, 1.0);
+            g.moveTo(ox + Number(pts[0]) * sz, oy + Number(pts[1]) * sz);
+            for (var i:int = 2; i < len; i += 2) {
+                g.lineTo(ox + Number(pts[i]) * sz, oy + Number(pts[i + 1]) * sz);
+            }
+            g.endFill();
+        }
+
+        private function drawDecayIcon(sp:Sprite, b:Rectangle):void {
+            var g:Graphics = sp.graphics;
+            g.clear();
+
+            // Crisp white background covering full icon slot
+            g.beginFill(DECAY_BG, 1.0);
+            g.drawRect(b.x, b.y, b.width, b.height);
+            g.endFill();
+
+            // Centered 1:1 square frame so diamond & skull keep exact proportions
+            var sz:Number = Math.min(b.width, b.height);
+            var ox:Number = b.x + (b.width - sz) * 0.5;
+            var oy:Number = b.y + (b.height - sz) * 0.5;
+            var cx:Number = ox + sz * 0.5;
+            var cy:Number = oy + sz * 0.5;
+            var dr:Number = sz * 0.468;
+
+            // Rotated blue diamond
+            g.beginFill(DECAY_BLUE, 1.0);
+            g.moveTo(cx, cy - dr);
+            g.lineTo(cx + dr, cy);
+            g.lineTo(cx, cy + dr);
+            g.lineTo(cx - dr, cy);
+            g.endFill();
+
+            // White skull silhouette + blue eyes & nose (pure vector, zero Bitmap/leak)
+            fillNormPoly(g, DECAY_SKULL_PTS, ox, oy, sz, DECAY_BG);
+            fillNormPoly(g, DECAY_EYE_L_PTS, ox, oy, sz, DECAY_BLUE);
+            fillNormPoly(g, DECAY_EYE_R_PTS, ox, oy, sz, DECAY_BLUE);
+            fillNormPoly(g, DECAY_NOSE_PTS, ox, oy, sz, DECAY_BLUE);
         }
 
         private function drawFocusSingleRing(sp:Sprite, b:Rectangle):void {
@@ -6844,10 +6996,11 @@ package {
         }
 
         private function cleanupFocusHooks():void {
+            cancelLateRender();
             try {
                 if (_focusExitStage != null) {
                     _focusExitStage.removeEventListener(Event.EXIT_FRAME, onFocusExitFrame);
-                    _focusExitStage.removeEventListener(Event.RENDER, onStageRender);
+                    cancelLateRender();
                     _focusExitStage = null;
                 }
             } catch (e0:*) {}
@@ -6912,6 +7065,7 @@ package {
             }
             _focusHookedList.length = 0;
             _focusHookedContainers = new Dictionary(true);
+            _focusKindByClip = new Dictionary(true);
             _focusCachedContainers = [];
             _focusDirty = false;
             _focusResyncDim = false;
@@ -6955,6 +7109,7 @@ package {
 
         private function onFocusContainerChildAdded(e:Event):void {
             // Coalesce all ADDED events within the frame into a single pre-render EXIT_FRAME pass
+            if (_isUpdatingFocusIcons) return;
             var tgt:DisplayObject = e.target as DisplayObject;
             if (tgt != null && tgt.name == FOCUS_OV_NAME) return;
             _focusDirty = true;
@@ -7051,6 +7206,16 @@ package {
         }
 
         private function updateFocusAuraIcons(forceDimResync:Boolean):void {
+            if (_isUpdatingFocusIcons) return;
+            _isUpdatingFocusIcons = true;
+            try {
+                updateFocusAuraIconsInner(forceDimResync);
+            } finally {
+                _isUpdatingFocusIcons = false;
+            }
+        }
+
+        private function updateFocusAuraIconsInner(forceDimResync:Boolean):void {
             refreshFocusContainersIfNeeded();
 
             var containers:Array = _focusCachedContainers;
@@ -7067,7 +7232,7 @@ package {
                 if (clip == null) continue;
 
                 var trimmedName:String = String(entry.name).replace(/^\s+|\s+$/g, "").toLowerCase();
-                if (trimmedName != "focus") {
+                if (trimmedName != "focus" && trimmedName != "decay") {
                     if (_focusOverlayByClip[clip] != null) {
                         restoreFocusClip(clip);
                     }
@@ -7087,7 +7252,7 @@ package {
                 }
 
                 var existing:Sprite = _focusOverlayByClip[clip] as Sprite;
-                if (existing != null && existing.parent == iconHost && existing.name == FOCUS_OV_NAME) {
+                if (existing != null && existing.parent == iconHost && existing.name == FOCUS_OV_NAME && _focusKindByClip[clip] == trimmedName) {
                     var hidNew:Boolean = hideOtherIconChildren(clip, iconHost, existing);
                     var movedTop:Boolean = bringFocusOverlayToFront(clip, iconHost, existing);
                     if (base != null) syncFocusAuraDim(base, forceDimResync || hidNew || movedTop);
@@ -7118,7 +7283,11 @@ package {
                 ov.name = FOCUS_OV_NAME;
                 ov.mouseEnabled = false;
                 ov.mouseChildren = false;
-                drawFocusSingleRing(ov, b);
+                if (trimmedName == "decay") {
+                    drawDecayIcon(ov, b);
+                } else {
+                    drawFocusSingleRing(ov, b);
+                }
 
                 hideOtherIconChildren(clip, iconHost, ov);
 
@@ -7135,6 +7304,7 @@ package {
                     iconHost.addChild(ov);
                 }
                 _focusOverlayByClip[clip] = ov;
+                _focusKindByClip[clip] = trimmedName;
                 _focusHasActive = true;
 
                 if (base != null) {
@@ -10175,6 +10345,7 @@ package {
             if (optKey == "focus") return _optFocusIconEnabled;
             if (optKey == "shopOwned") return _optShopOwnedEnabled;
             if (optKey == "keepWindow") return _optKeepWindowEnabled;
+            if (optKey == "deathIface") return _optDeathIfaceEnabled;
             return false;
         }
 
@@ -10256,13 +10427,16 @@ package {
                 return "Shows bold warning ribbons and live alerts for boss mechanics and battle messages so important cues are easier to spot mid-fight.";
             }
             if (optKey == "focus") {
-                return "Replaces the default Focus/taunt aura icon with a clean single-ring timer (12/3/6/9 clock) so active duration is easier to read.";
+                return "Replaces the default Focus/taunt aura icon with a clean single-ring timer (12/3/6/9 clock) and Decay with a custom high-contrast skull icon.";
             }
             if (optKey == "shopOwned") {
                 return "Displays compact Bag and Bank badges with owned stack counts directly on Shop, Merge Shop, and Quest reward rows.";
             }
             if (optKey == "keepWindow") {
                 return "Automatically re-opens Inventory, Bank, Shop, Merge Shop, and Quest windows with their scroll position and filters when moving between cells in the same map or house. Closes normally when changing maps or pressing Close/Esc.";
+            }
+            if (optKey == "deathIface") {
+                return "When ON, replaces AQW's default respawn screen with the minimalist Elden Ring-style YOU DIED overlay and removes death-screen ads. When OFF, restores AQW's default death & respawn screen.";
             }
             return "";
         }
@@ -10331,6 +10505,14 @@ package {
                 _optKeepWindowEnabled = !_optKeepWindowEnabled;
                 if (!_optKeepWindowEnabled) {
                     resetKeepWindowState(true);
+                }
+            } else if (key == "deathIface") {
+                _optDeathIfaceEnabled = !_optDeathIfaceEnabled;
+                syncDeathOverlayToEngine();
+                if (!_optDeathIfaceEnabled) {
+                    restoreDeathScreenAds();
+                } else {
+                    _popupDirty = true;
                 }
             }
             saveLocalPref();
@@ -10560,14 +10742,15 @@ package {
             var defs:Array = [
                 { key: "hp", label: "Health Bar" },
                 { key: "bossNotif", label: "Battle-Text Notification" },
-                { key: "focus", label: "Focus Icon" },
+                { key: "focus", label: "Focus & Decay Icons" },
                 { key: "shopOwned", label: "Quantity Items Indicator" },
-                { key: "keepWindow", label: "Keep Popups Window in Map" }
+                { key: "keepWindow", label: "Keep Popups Window in Map" },
+                { key: "deathIface", label: "Respawn Interface" }
             ];
             var ifaceRows:Array = [];
-            var rowH:Number = 34;
-            var startY:Number = 36;
-            var rowGap:Number = 6;
+            var rowH:Number = 29;
+            var startY:Number = 32;
+            var rowGap:Number = 5;
             for (var ri:int = 0; ri < defs.length; ri++) {
                 var def:Object = defs[ri];
                 var rowSp:Sprite = new Sprite();
@@ -10915,6 +11098,38 @@ package {
             }
             var tabVis:Sprite = oSt.tabVisuals as Sprite;
             if (tabVis != null) {
+                try { if (tabVis.parent != null) tabVis.parent.removeChild(tabVis); } catch (eV:*) {}
+            }
+            var origMeta:Array = oSt.origTabsMeta as Array;
+            if (origMeta != null) {
+                for (var mi:int = 0; mi < origMeta.length; mi++) {
+                    var meta:Object = origMeta[mi];
+                    if (meta == null || meta.tab == null) continue;
+                    try {
+                        var mt:DisplayObject = meta.tab as DisplayObject;
+                        mt.scaleX = Number(meta.origSx);
+                        mt.x = Number(meta.origX);
+                        mt.alpha = Number(meta.origAlpha);
+                    } catch (eMeta:*) {}
+                }
+            }
+            var tabs:Array = oSt.nativeTabs as Array;
+            if (tabs != null) {
+                for (var i:int = 0; i < tabs.length; i++) {
+                    var nt:DisplayObject = tabs[i] as DisplayObject;
+                    if (nt != null) {
+                        try {
+                            nt.removeEventListener(MouseEvent.CLICK, onNativeOptTabClick);
+                            nt.removeEventListener(MouseEvent.MOUSE_OVER, onNativeOptTabOver);
+                            nt.removeEventListener(MouseEvent.MOUSE_OUT, onNativeOptTabOut);
+                        } catch (e2:*) {}
+                        delete _voiceUiMap[nt];
+                    }
+                }
+            }
+            var ui:Object = oSt.ui;
+            if (ui != null) {
+                if (ui.subBtnVoice != null && ui.subBtnVoice.btn != null) {
                     try { Sprite(ui.subBtnVoice.btn).removeEventListener(MouseEvent.CLICK, onCodexSubTabClick); } catch (eSV:*) {}
                     delete _voiceUiMap[ui.subBtnVoice.btn];
                 }
@@ -11960,7 +12175,7 @@ package {
                 case "EFFECT_END":
                     return { fill: 0x18603A, fillA: 0.75, line: 0x4ADE80, text: 0xECFDF5, critical: false };
                 default: // BOSS_TEXT
-                    return { fill: 0x32363D, fillA: 0.78, line: 0xFFD700, text: 0xFFE84D, critical: false };
+                    return { fill: 0x32363D, fillA: 0.78, line: 0xCBD5E1, text: 0xFFE84D, critical: false };
             }
         }
 
@@ -12055,8 +12270,8 @@ package {
                     break;
 
                 default:
-                    // Dark-grey fill with bright gold diamond outline
-                    g.lineStyle(1.1, 0xFFE84D, 1.0, false);
+                    // Dark-grey fill with crisp silver diamond outline
+                    g.lineStyle(1.1, 0xCBD5E1, 1.0, false);
                     g.beginFill(0x3A3E46, 1.0);
                     g.moveTo(0, -4.5);
                     g.lineTo(4.5, 0);
@@ -12717,6 +12932,24 @@ package {
             return null;
         }
 
+        private var snapshotPending:Boolean = false;
+
+        private function scheduleLoginSnapshot():void {
+            if (snapshotPending) return;
+            snapshotPending = true;
+            setTimeout(function():void {
+                snapshotPending = false;
+                if (_gameRoot == null || _loginScene != null) return;
+                try {
+                    var w:Object = _gameRoot["world"];
+                    if (w == null || w.mapLoadInProgress || w.myAvatar == null) return;
+                    var leaf:Object = w.myAvatar.dataLeaf;
+                    if (leaf == null || int(leaf.intState) != 1) return;
+                    capturePlayerLoginSnapshot();
+                } catch (ignored:*) {}
+            }, 250);
+        }
+
         private function capturePlayerLoginSnapshot():void {
             if (_gameRoot == null) return;
             try {
@@ -12864,7 +13097,7 @@ package {
                 _loginSessionBgSlot = -1;
                 _loginTypedUser = "";
                 if (allowSnapshot && (_frameCounter % 150) == 0) {
-                    capturePlayerLoginSnapshot();
+                    scheduleLoginSnapshot();
                 }
                 return;
             }
@@ -13834,7 +14067,7 @@ package {
             _stageMutatedSinceExit = true;
             try {
                 var stg:Stage = getActiveStage();
-                if (stg != null) stg.invalidate();
+                requestLateRender(stg);
             } catch (eInv:*) {}
         }
 

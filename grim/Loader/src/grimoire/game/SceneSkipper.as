@@ -119,7 +119,7 @@ package grimoire.game
             }
 
             var uiHidden:Boolean = game.ui != null && game.ui.visible === false;
-            var worldHidden:Boolean = game.world.visible === false;
+            var worldHidden:Boolean = !Settings.lagKillerActive && game.world.visible === false;
 
             var handledExt:Boolean = false;
             if(game.mcExtSWF is DisplayObjectContainer)
@@ -966,7 +966,7 @@ package grimoire.game
          try
          {
             if(game.ui) game.ui.visible = true;
-            if(game.world) game.world.visible = true;
+            if(game.world) game.world.visible = !Settings.lagKillerActive;
          }
          catch(err4:Error)
          {

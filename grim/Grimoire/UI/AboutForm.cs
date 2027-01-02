@@ -188,7 +188,10 @@ namespace Grimoire.UI
 
 		}
 
-		private async void btnLoadSWF_Click(object sender, EventArgs e)
+		private void btnLoadSWF_Click(object sender, EventArgs e) =>
+		    _ = Grimoire.UI.UiTasks.Observe(btnLoadSWF_ClickAsync(sender, e), nameof(btnLoadSWF_Click));
+
+		private async System.Threading.Tasks.Task btnLoadSWF_ClickAsync(object sender, EventArgs e)
 		{
 			bool fileExist = File.Exists(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), tbGameSWF.Text));
 			if (!fileExist)

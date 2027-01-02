@@ -17,7 +17,6 @@ using System.Drawing;
 using DarkUI.Controls;
 using System.Reflection;
 using System.Linq;
-using Grimoire.FlashTools;
 using Grimoire.Utils;
 using DarkUI.Renderers;
 using DarkUI.Config;
@@ -115,7 +114,6 @@ namespace Grimoire.UI
         private Panel gameContainer;
         private SuperLagKillerOverlay _superLagKillerOverlay;
         private volatile bool _isWindowMinimized;
-        private volatile bool _isLowResourceActive;
         private System.Windows.Forms.Timer _menuAutoCloseTimer;
         private System.Windows.Forms.Timer _prewarmTimer;
         private int _prewarmStep;
@@ -153,8 +151,7 @@ namespace Grimoire.UI
 
         //public AxShockwaveFlash Client => flashPlayer;
 
-        [DllImport("kernel32.dll", EntryPoint = "SetProcessWorkingSetSize")]
-        private static extern int SetProcessWorkingSetSize(IntPtr process, IntPtr minimumWorkingSetSize, IntPtr maximumWorkingSetSize);
+
 
         private string title = $"GrimCodex Ruffle v{CodexBankManager.CURRENT_APP_VERSION}";
 
@@ -400,27 +397,16 @@ namespace Grimoire.UI
             }));
             //auraClearer();
 
-            // Periodic memory trim: only runs while minimized (or hidden to tray) or Super Lag Killer is active
-            // so active gameplay never hits 3-minute working-set micro-stutters.
+            // Leave full collections and working-set trimming to explicit requests.
             Task.Run(async () =>
             {
-                while (!this.IsDisposed)
+                while (!IsDisposed)
                 {
                     await Task.Delay(TimeSpan.FromMinutes(3));
-                    if (this.IsDisposed) break;
-                    if (!_isWindowMinimized && !_isLowResourceActive)
-                        continue;
-                    try
-                    {
-                        FlashBridge?.FreeMemory(thorough: true);
-                        GC.Collect();
-                        GC.WaitForPendingFinalizers();
-                        if (Environment.OSVersion.Platform == PlatformID.Win32NT)
-                        {
-                            SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, new IntPtr(-1), new IntPtr(-1));
-                        }
-                    }
-                    catch { }
+                    if (IsDisposed) break;
+                    if (!_isWindowMinimized) continue;
+                    try { FlashBridge?.FreeMemory(thorough: false); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
             });
 
@@ -820,6 +806,8 @@ namespace Grimoire.UI
             Flash.SwfLoadProgress -= OnLoadProgress;
             Flash.SwfLoadProgress += OnLoadProgress;
 
+            // Publish the manager on the UI thread before Flash starts delivering events.
+            _ = BotManager.Instance;
             IFlashBridge bridge = new RuffleFlashBridge();
             bridge.ExternalCallReceived += Flash.HandleExternalCall;
             Flash.Bridge = bridge;
@@ -947,7 +935,6 @@ namespace Grimoire.UI
                 () => CodexEnrageForm.Instance,
                 () => CodexForm.Instance,
                 () => CosmeticForm.Instance,
-                () => Set.Instance,
                 () => BotManager.Instance
             };
 
@@ -1083,7 +1070,10 @@ namespace Grimoire.UI
                 form.Activate();
         }
 
-        private async void cbCells_DropDown(object sender, EventArgs e)
+        private void cbCells_DropDown(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(cbCells_DropDownAsync(sender, e), nameof(cbCells_DropDown));
+
+        private async System.Threading.Tasks.Task cbCells_DropDownAsync(object sender, EventArgs e)
         {
             if (_fetchingCells || !Player.IsLoggedIn) return;
             _fetchingCells = true;
@@ -2152,7 +2142,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void changeServerList_SelectedIndexChanged(object sender, EventArgs e)
+        private void changeServerList_SelectedIndexChanged(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(changeServerList_SelectedIndexChangedAsync(sender, e), nameof(changeServerList_SelectedIndexChanged));
+
+        private async System.Threading.Tasks.Task changeServerList_SelectedIndexChangedAsync(object sender, EventArgs e)
         {
             if (!Player.IsLoggedIn) return;
             string server = changeServerList.Items[changeServerList.SelectedIndex].ToString();
@@ -2234,7 +2227,6 @@ namespace Grimoire.UI
                 try { BeginInvoke(new Action(() => SetWorkerLowResourceMode(enabled))); } catch { }
                 return;
             }
-            _isLowResourceActive = enabled;
             if (lowResourceModeToolStripMenuItem != null)
                 lowResourceModeToolStripMenuItem.Checked = enabled;
             FlashBridge?.SetLowResourceMode(enabled);
@@ -2242,7 +2234,6 @@ namespace Grimoire.UI
 
         private void SetSuperLagKillerOverlay(bool enabled)
         {
-            _isLowResourceActive = enabled;
             if (gameContainer == null || gameContainer.IsDisposed)
                 return;
 
@@ -2392,7 +2383,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void stopToolStripMenuItem_Click(object sender, EventArgs e)
+        private void stopToolStripMenuItem_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(stopToolStripMenuItem_ClickAsync(sender, e), nameof(stopToolStripMenuItem_Click));
+
+        private async System.Threading.Tasks.Task stopToolStripMenuItem_ClickAsync(object sender, EventArgs e)
         {
             if (Configuration.Instance.Items != null && Configuration.Instance.BankOnStop)
             {
@@ -2735,7 +2729,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void chkAutoAttack_CheckedChanged(object sender, EventArgs e)
+        private void chkAutoAttack_CheckedChanged(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(chkAutoAttack_CheckedChangedAsync(sender, e), nameof(chkAutoAttack_CheckedChanged));
+
+        private async System.Threading.Tasks.Task chkAutoAttack_CheckedChangedAsync(object sender, EventArgs e)
         {
             if (!chkAutoAttack.Checked)
             {
@@ -3187,7 +3184,10 @@ namespace Grimoire.UI
             ShowForm(() => AboutForm.Instance);
         }
 
-        private async void updateAppMenuItem_Click(object sender, EventArgs e)
+        private void updateAppMenuItem_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(updateAppMenuItem_ClickAsync(sender, e), nameof(updateAppMenuItem_Click));
+
+        private async System.Threading.Tasks.Task updateAppMenuItem_ClickAsync(object sender, EventArgs e)
         {
             await CodexBankManager.Instance.CheckAppUpdatePromptAsync();
         }
@@ -3208,7 +3208,10 @@ namespace Grimoire.UI
             btnGetCell_Click(btnGetCell, EventArgs.Empty);
         }
 
-        private async void btnGetCell_Click(object sender, EventArgs e)
+        private void btnGetCell_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnGetCell_ClickAsync(sender, e), nameof(btnGetCell_Click));
+
+        private async System.Threading.Tasks.Task btnGetCell_ClickAsync(object sender, EventArgs e)
         {
             if (_fetchingCells || !Player.IsLoggedIn || World.IsMapLoading) return;
             _fetchingCells = true;
@@ -3492,7 +3495,10 @@ namespace Grimoire.UI
         }
 
         private bool _openingMaidCodex;
-        private async void maidCodexMenuItem_Click(object sender, EventArgs e)
+        private void maidCodexMenuItem_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(maidCodexMenuItem_ClickAsync(sender, e), nameof(maidCodexMenuItem_Click));
+
+        private async System.Threading.Tasks.Task maidCodexMenuItem_ClickAsync(object sender, EventArgs e)
         {
             if (_openingMaidCodex) return;
             _openingMaidCodex = true;

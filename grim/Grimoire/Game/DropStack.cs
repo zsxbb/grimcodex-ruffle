@@ -166,6 +166,12 @@ namespace Grimoire.Game
                 }
                 else
                 {
+                    if (_cooldowns.Count >= 128)
+                    {
+                        foreach (int expired in _cooldowns.Where(p => p.Value.ElapsedMilliseconds >= 800)
+                            .Select(p => p.Key).ToArray())
+                            _cooldowns.Remove(expired);
+                    }
                     _cooldowns[itemId] = Stopwatch.StartNew();
                 }
             }

@@ -5,6 +5,23 @@ using DarkUI.Forms;
 
 namespace Grimoire.UI
 {
+    internal static class UiTasks
+    {
+        public static async System.Threading.Tasks.Task Observe(System.Threading.Tasks.Task task, string operation)
+        {
+            try { await task.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (task.IsCanceled) { }
+            catch (Exception ex) { Report(ex, operation); }
+        }
+
+        public static void Report(Exception ex, string operation)
+        {
+            System.Diagnostics.Trace.TraceError("{0}: {1}", operation, ex);
+            try { LogForm.ExistingInstance?.AppendDebug($"[{operation}] {ex.Message}"); }
+            catch (Exception logError) { System.Diagnostics.Debug.WriteLine(logError); }
+        }
+    }
+
     public class GrimDarkForm : DarkForm
     {
         private static Icon _appLogoIcon;

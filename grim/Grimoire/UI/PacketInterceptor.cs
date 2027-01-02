@@ -128,12 +128,18 @@ namespace Grimoire.UI
             }
         }
 
-		private async void btnSendToClient_Click(object sender, EventArgs e)
+		private void btnSendToClient_Click(object sender, EventArgs e) =>
+		    _ = Grimoire.UI.UiTasks.Observe(btnSendToClient_ClickAsync(sender, e), nameof(btnSendToClient_Click));
+
+		private async System.Threading.Tasks.Task btnSendToClient_ClickAsync(object sender, EventArgs e)
 		{
             await Proxy.Instance.SendToClient(tbPacketToSend.Text);
         }
 
-		private async void btnSendToServer_Click(object sender, EventArgs e)
+		private void btnSendToServer_Click(object sender, EventArgs e) =>
+		    _ = Grimoire.UI.UiTasks.Observe(btnSendToServer_ClickAsync(sender, e), nameof(btnSendToServer_Click));
+
+		private async System.Threading.Tasks.Task btnSendToServer_ClickAsync(object sender, EventArgs e)
 		{
             await Proxy.Instance.SendToServer(tbPacketToSend.Text);
         }

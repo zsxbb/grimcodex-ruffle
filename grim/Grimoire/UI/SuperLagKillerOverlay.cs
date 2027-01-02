@@ -26,6 +26,7 @@ namespace Grimoire.UI
             public string Username = "-";
             public string ClassName = "-";
             public string Map = "-";
+            public string AreaName = "-";
             public string Cell = "-";
             public int Hp;
             public int HpMax;
@@ -99,11 +100,320 @@ namespace Grimoire.UI
             }
         }
 
+        private sealed class ActiveQuestReqDto
+        {
+            public int ItemID { get; set; }
+            public string sName { get; set; }
+            public bool bTemp { get; set; }
+            public int iQty { get; set; }
+            public int owned { get; set; }
+        }
+
+        private sealed class ActiveQuestDto
+        {
+            public int QuestID { get; set; }
+            public string sName { get; set; }
+            public bool canComplete { get; set; }
+            public List<ActiveQuestReqDto> RequiredItems { get; set; }
+        }
+
+        private sealed class QuestRowItem : IEquatable<QuestRowItem>
+        {
+            public bool IsHeader;
+            public int QuestId;
+            public string Title;
+            public bool CanComplete;
+            public bool IsTemp;
+            public int Owned;
+            public int Required;
+
+            public bool Equals(QuestRowItem other)
+            {
+                if (other == null) return false;
+                return IsHeader == other.IsHeader
+                    && QuestId == other.QuestId
+                    && CanComplete == other.CanComplete
+                    && IsTemp == other.IsTemp
+                    && Owned == other.Owned
+                    && Required == other.Required
+                    && string.Equals(Title, other.Title, StringComparison.Ordinal);
+            }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= 0x02000000; // WS_CLIPCHILDREN: prevent parent repaints from flickering child lists
+                return cp;
+            }
+        }
+
         private sealed class SmoothItemListBox : ListBox
         {
             public SmoothItemListBox()
             {
                 DoubleBuffered = true;
+            }
+        }
+
+        // 100% flicker-free offscreen double-buffered scrollable quest list (zero Win32 ListBox erase flash)
+        private sealed class QuestListPanel : Control
+        {
+            private List<QuestRowItem> _rows = new List<QuestRowItem>();
+            private int _scrollY;
+            private int _rowHeight = 21;
+            private bool _draggingThumb;
+            private int _dragStartY;
+            private int _dragStartScroll;
+            private Rectangle _thumbRect;
+
+            public Font NameFont { get; set; }
+            public Font QtyFont { get; set; }
+            public Font TagFont { get; set; }
+            public Font EmptyFont { get; set; }
+            public string EmptyText { get; set; } = "No active quests";
+
+            public int RowHeight
+            {
+                get => _rowHeight;
+                set
+                {
+                    int next = Math.Max(18, value);
+                    if (_rowHeight != next)
+                    {
+                        _rowHeight = next;
+                        ClampScroll();
+                        Invalidate();
+                    }
+                }
+            }
+
+            public int ItemCount => _rows.Count;
+
+            public QuestListPanel()
+            {
+                SetStyle(
+                    ControlStyles.AllPaintingInWmPaint |
+                    ControlStyles.UserPaint |
+                    ControlStyles.OptimizedDoubleBuffer |
+                    ControlStyles.ResizeRedraw,
+                    true);
+                UpdateStyles();
+                TabStop = false;
+            }
+
+            public void SetRows(List<QuestRowItem> rows)
+            {
+                _rows = rows ?? new List<QuestRowItem>();
+                ClampScroll();
+                Invalidate();
+            }
+
+            public void SetEmptyText(string text)
+            {
+                if (!string.Equals(EmptyText, text, StringComparison.Ordinal))
+                {
+                    EmptyText = text;
+                    if (_rows.Count == 0)
+                        Invalidate();
+                }
+            }
+
+            private int MaxScrollY
+            {
+                get
+                {
+                    int contentH = _rows.Count * _rowHeight;
+                    return Math.Max(0, contentH - Math.Max(0, ClientSize.Height));
+                }
+            }
+
+            private void ClampScroll()
+            {
+                int max = MaxScrollY;
+                if (_scrollY < 0) _scrollY = 0;
+                else if (_scrollY > max) _scrollY = max;
+            }
+
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                ClampScroll();
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                int max = MaxScrollY;
+                if (max <= 0) return;
+                int delta = -(e.Delta / 120) * (_rowHeight * 2);
+                int next = Math.Max(0, Math.Min(max, _scrollY + delta));
+                if (next != _scrollY)
+                {
+                    _scrollY = next;
+                    Invalidate();
+                }
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button == MouseButtons.Left && !_thumbRect.IsEmpty && _thumbRect.Contains(e.Location))
+                {
+                    _draggingThumb = true;
+                    _dragStartY = e.Y;
+                    _dragStartScroll = _scrollY;
+                    Capture = true;
+                }
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (!_draggingThumb) return;
+                int max = MaxScrollY;
+                int trackH = Math.Max(1, ClientSize.Height - _thumbRect.Height);
+                int dy = e.Y - _dragStartY;
+                int next = Math.Max(0, Math.Min(max, _dragStartScroll + (int)Math.Round(dy * (double)max / trackH)));
+                if (next != _scrollY)
+                {
+                    _scrollY = next;
+                    Invalidate();
+                }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (_draggingThumb)
+                {
+                    _draggingThumb = false;
+                    Capture = false;
+                }
+            }
+
+            protected override void OnPaintBackground(PaintEventArgs pevent)
+            {
+                // Intentionally empty: OnPaint renders the entire offscreen buffer cleanly.
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float dpi = CodexThemeEngine.GetDpiScale(this);
+                Color cardBg = CodexThemeEngine.GetCardSurfaceColor();
+                Color readyGreen = Color.FromArgb(72, 199, 116);
+                Color tempAmber = Color.FromArgb(242, 201, 76);
+                Color textColor = UISkinManager.TextColor;
+                Color subColor = UISkinManager.SecondaryTextColor;
+                Color accent = UISkinManager.AccentColor;
+
+                using (var bgBrush = new SolidBrush(cardBg))
+                    g.FillRectangle(bgBrush, ClientRectangle);
+
+                if (_rows.Count == 0)
+                {
+                    _thumbRect = Rectangle.Empty;
+                    TextRenderer.DrawText(
+                        g,
+                        EmptyText ?? "No active quests",
+                        EmptyFont ?? Font,
+                        ClientRectangle,
+                        subColor,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    return;
+                }
+
+                int maxScroll = MaxScrollY;
+                int barW = maxScroll > 0 ? Math.Max(4, (int)Math.Round(5f * dpi)) : 0;
+                int rightMargin = maxScroll > 0 ? barW + (int)Math.Round(4f * dpi) : 0;
+                int viewW = Math.Max(40, ClientSize.Width - rightMargin);
+
+                const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+                int padX = (int)Math.Round(6f * dpi);
+                Font nameFont = NameFont ?? Font;
+                Font qtyFont = QtyFont ?? Font;
+                Font tagFont = TagFont ?? Font;
+
+                int firstIdx = Math.Max(0, _scrollY / _rowHeight);
+                int lastIdx = Math.Min(_rows.Count - 1, (_scrollY + ClientSize.Height) / _rowHeight + 1);
+
+                for (int i = firstIdx; i <= lastIdx; i++)
+                {
+                    var row = _rows[i];
+                    if (row == null) continue;
+                    int y = i * _rowHeight - _scrollY;
+                    Rectangle bounds = new Rectangle(0, y, viewW, _rowHeight);
+
+                    if (row.IsHeader)
+                    {
+                        if (i > 0)
+                        {
+                            using (var sepPen = new Pen(Color.FromArgb(42, subColor), 1f))
+                                g.DrawLine(sepPen, bounds.X + padX, bounds.Y, bounds.Right - padX, bounds.Y);
+                        }
+
+                        Rectangle hdrBg = new Rectangle(bounds.X + 1, bounds.Y + 1, Math.Max(4, bounds.Width - 2), Math.Max(4, bounds.Height - 2));
+                        Color tint = row.CanComplete ? Color.FromArgb(30, readyGreen) : Color.FromArgb(18, textColor);
+                        DrawRoundedFill(g, hdrBg, tint, (int)Math.Round(3f * dpi));
+
+                        string badge = row.CanComplete ? "READY" : $"#{row.QuestId}";
+                        Color badgeFg = row.CanComplete ? readyGreen : subColor;
+                        Size bSz = TextRenderer.MeasureText(g, badge, tagFont, Size.Empty, flags);
+                        Rectangle bRect = new Rectangle(bounds.Right - padX - bSz.Width, bounds.Y, bSz.Width, bounds.Height);
+                        TextRenderer.DrawText(g, badge, tagFont, bRect, badgeFg, flags);
+
+                        int titleW = Math.Max(20, bRect.Left - (bounds.X + padX) - (int)Math.Round(6f * dpi));
+                        Rectangle tRect = new Rectangle(bounds.X + padX, bounds.Y, titleW, bounds.Height);
+                        TextRenderer.DrawText(g, row.Title, qtyFont, tRect, row.CanComplete ? readyGreen : textColor, flags | TextFormatFlags.EndEllipsis);
+                    }
+                    else
+                    {
+                        string qtyText = $"{row.Owned.ToString("N0", CultureInfo.InvariantCulture)} / {row.Required.ToString("N0", CultureInfo.InvariantCulture)}";
+                        Color qtyColor = row.CanComplete ? readyGreen : (row.IsTemp ? tempAmber : accent);
+                        Size qSz = TextRenderer.MeasureText(g, qtyText, qtyFont, Size.Empty, flags);
+                        Rectangle qRect = new Rectangle(bounds.Right - padX - qSz.Width, bounds.Y, qSz.Width, bounds.Height);
+                        TextRenderer.DrawText(g, qtyText, qtyFont, qRect, qtyColor, flags);
+
+                        int leftX = bounds.X + padX + (int)Math.Round(8f * dpi);
+                        if (row.IsTemp)
+                        {
+                            const string tTag = "TEMP";
+                            Size tSz = TextRenderer.MeasureText(g, tTag, tagFont, Size.Empty, flags);
+                            int tw = tSz.Width + (int)Math.Round(6f * dpi);
+                            int th = Math.Min(bounds.Height - 4, tSz.Height + (int)Math.Round(2f * dpi));
+                            Rectangle tRect = new Rectangle(leftX, bounds.Y + (bounds.Height - th) / 2, tw, th);
+                            DrawRoundedFill(g, tRect, Color.FromArgb(68, 56, 26), (int)Math.Round(3f * dpi));
+                            TextRenderer.DrawText(g, tTag, tagFont, tRect, tempAmber, flags | TextFormatFlags.HorizontalCenter);
+                            leftX = tRect.Right + (int)Math.Round(5f * dpi);
+                        }
+
+                        int nW = Math.Max(20, qRect.Left - leftX - (int)Math.Round(6f * dpi));
+                        Rectangle nRect = new Rectangle(leftX, bounds.Y, nW, bounds.Height);
+                        TextRenderer.DrawText(g, row.Title, nameFont, nRect, row.CanComplete ? readyGreen : subColor, flags | TextFormatFlags.EndEllipsis);
+                    }
+                }
+
+                if (maxScroll > 0 && ClientSize.Height > 12)
+                {
+                    int trackX = ClientSize.Width - barW;
+                    int contentH = _rows.Count * _rowHeight;
+                    int thumbH = Math.Max((int)Math.Round(22f * dpi), (int)Math.Round(ClientSize.Height * (double)ClientSize.Height / contentH));
+                    thumbH = Math.Min(ClientSize.Height, thumbH);
+                    int travel = Math.Max(0, ClientSize.Height - thumbH);
+                    int thumbY = travel > 0 ? (int)Math.Round(travel * (_scrollY / (double)maxScroll)) : 0;
+
+                    DrawRoundedFill(g, new Rectangle(trackX, 0, barW, ClientSize.Height), Color.FromArgb(30, subColor), barW / 2);
+                    _thumbRect = new Rectangle(trackX, thumbY, barW, thumbH);
+                    DrawRoundedFill(g, _thumbRect, Color.FromArgb(140, subColor), barW / 2);
+                }
+                else
+                {
+                    _thumbRect = Rectangle.Empty;
+                }
             }
         }
 
@@ -154,6 +464,12 @@ namespace Grimoire.UI
         private List<RoomPlayerItem> _displayedPlayers = new List<RoomPlayerItem>();
         private string _roomPlayersSummaryText = "0 in room";
 
+        private volatile List<QuestRowItem> _activeQuestRows = new List<QuestRowItem>();
+        private List<QuestRowItem> _displayedQuestRows = new List<QuestRowItem>();
+        private volatile int _activeQuestCount;
+        private volatile int _readyQuestCount;
+        private string _questsSummaryText = "0 active";
+
         private readonly object _chatLock = new object();
         private readonly Queue<ChatEntry> _pendingChat = new Queue<ChatEntry>();
         private readonly List<ChatEntry> _chatHistory = new List<ChatEntry>();
@@ -173,6 +489,7 @@ namespace Grimoire.UI
         private readonly SmoothItemListBox _lstItems;
 
         private readonly SmoothItemListBox _lstPlayers;
+        private readonly QuestListPanel _lstQuests;
         private readonly RichTextBox _rtbChat;
         private readonly Panel _chatInputHost;
         private readonly Label _lblChatPrefix;
@@ -200,6 +517,7 @@ namespace Grimoire.UI
         private Rectangle _inventoryCardRect;
         private Rectangle _searchBoxRect;
         private Rectangle _playersCardRect;
+        private Rectangle _questsCardRect;
         private Rectangle _chatCardRect;
         private Rectangle _chatViewportRect;
         private Rectangle _chatInputRect;
@@ -301,6 +619,13 @@ namespace Grimoire.UI
                 ForeColor = UISkinManager.TextColor
             };
             _lstPlayers.DrawItem += LstPlayers_DrawItem;
+
+            _lstQuests = new QuestListPanel
+            {
+                Visible = true,
+                BackColor = CodexThemeEngine.GetCardSurfaceColor(),
+                ForeColor = UISkinManager.TextColor
+            };
 
             _rtbChat = new RichTextBox
             {
@@ -412,6 +737,7 @@ namespace Grimoire.UI
             Controls.Add(_searchHost);
             Controls.Add(_lstItems);
             Controls.Add(_lstPlayers);
+            Controls.Add(_lstQuests);
             Controls.Add(_rtbChat);
             Controls.Add(_chatInputHost);
             Controls.Add(_btnSendChat);
@@ -611,6 +937,7 @@ namespace Grimoire.UI
                 _inventoryFetchRequested = true;
             RefreshFilteredList(forceRedraw: true);
             RefreshRoomPlayersList(forceRedraw: true);
+            RefreshActiveQuestsList(forceRedraw: true);
             ScheduleChatFlush();
             Invalidate();
 
@@ -731,6 +1058,14 @@ namespace Grimoire.UI
             _lstPlayers.ForeColor = UISkinManager.TextColor;
             _lstPlayers.ItemHeight = Math.Max(19, (int)Math.Round(20f * dpi));
 
+            _lstQuests.BackColor = cardBg;
+            _lstQuests.ForeColor = UISkinManager.TextColor;
+            _lstQuests.NameFont = _rowNameFont;
+            _lstQuests.QtyFont = _rowQtyFont;
+            _lstQuests.TagFont = _rowTagFont;
+            _lstQuests.EmptyFont = _searchFont;
+            _lstQuests.RowHeight = Math.Max(19, (int)Math.Round(21f * dpi));
+
             _rtbChat.BackColor = cardBg;
             _rtbChat.ForeColor = UISkinManager.TextColor;
             _rtbChat.Font = _chatFont;
@@ -770,16 +1105,66 @@ namespace Grimoire.UI
             int topBottomMargin = (int)Math.Round(24f * dpi);
             int pad = (int)Math.Round(11f * dpi);
 
-            int playerCardH = (int)Math.Round(104f * dpi);
+            int playerCardH = (int)Math.Round(86f * dpi);
             int targetCardH = (int)Math.Round(70f * dpi);
 
-            int twoColThreshold = (int)Math.Round(600f * dpi);
+            int threeColThreshold = (int)Math.Round(740f * dpi);
+            int twoColThreshold = (int)Math.Round(560f * dpi);
             _isTwoColumnLayout = ClientSize.Width >= twoColThreshold;
 
-            if (_isTwoColumnLayout)
+            if (ClientSize.Width >= threeColThreshold)
             {
-                int sideMargin = (int)Math.Round(20f * dpi);
-                int colGap = (int)Math.Round(10f * dpi);
+                int sideMargin = (int)Math.Round(16f * dpi);
+                int colGap = (int)Math.Round(8f * dpi);
+                int maxTotalW = (int)Math.Round(1080f * dpi);
+                int availW = Math.Min(maxTotalW, ClientSize.Width - sideMargin * 2);
+                int colW = Math.Max(220, (availW - colGap * 2) / 3);
+                int qColW = Math.Max(220, availW - colW * 2 - colGap * 2);
+
+                int totalW = colW * 2 + qColW + colGap * 2;
+                int leftX = (ClientSize.Width - totalW) / 2;
+                int midX = leftX + colW + colGap;
+                int rightX = midX + colW + colGap;
+
+                int fixedOuterH = headerH + gap + btnGap + btnH + topBottomMargin;
+                int availBodyH = ClientSize.Height - fixedOuterH;
+                int minBodyH = playerCardH + gap + targetCardH + gap + (int)Math.Round(116f * dpi);
+                int maxBodyH = (int)Math.Round(460f * dpi);
+                int bodyH = Math.Max(minBodyH, Math.Min(maxBodyH, availBodyH));
+
+                int totalH = headerH + gap + bodyH + btnGap + btnH;
+                _layoutHeaderTopY = Math.Max((int)Math.Round(10f * dpi), (ClientSize.Height - totalH) / 2);
+                int bodyY = _layoutHeaderTopY + headerH + gap;
+
+                // Column 1 (Left): Player, Target, Inventory (slightly narrower horizontally)
+                _playerCardRect = new Rectangle(leftX, bodyY, colW, playerCardH);
+                _targetCardRect = new Rectangle(leftX, _playerCardRect.Bottom + gap, colW, targetCardH);
+                int invY = _targetCardRect.Bottom + gap;
+                int invH = Math.Max((int)Math.Round(110f * dpi), bodyY + bodyH - invY);
+                _inventoryCardRect = new Rectangle(leftX, invY, colW, invH);
+
+                // Column 2 (Middle): Room Players, Room Chat
+                int playersH = (int)Math.Round(bodyH * 0.36f);
+                int minPlayersH = (int)Math.Round(118f * dpi);
+                int maxPlayersH = (int)Math.Round(176f * dpi);
+                playersH = Math.Max(minPlayersH, Math.Min(maxPlayersH, playersH));
+                _playersCardRect = new Rectangle(midX, bodyY, colW, playersH);
+
+                int chatY = _playersCardRect.Bottom + gap;
+                int chatH = Math.Max((int)Math.Round(150f * dpi), bodyY + bodyH - chatY);
+                _chatCardRect = new Rectangle(midX, chatY, colW, chatH);
+
+                // Column 3 (Top-Right): Active Quests / Questline (scrollable)
+                _questsCardRect = new Rectangle(rightX, bodyY, qColW, bodyH);
+
+                int btnY = bodyY + bodyH + btnGap;
+                int btnX = (ClientSize.Width - _btnDisable.Width) / 2;
+                _btnDisable.Location = new Point(Math.Max(8, btnX), Math.Max(8, btnY));
+            }
+            else if (_isTwoColumnLayout)
+            {
+                int sideMargin = (int)Math.Round(16f * dpi);
+                int colGap = (int)Math.Round(8f * dpi);
                 int maxColW = (int)Math.Round(390f * dpi);
                 int colW = Math.Min(maxColW, (ClientSize.Width - sideMargin * 2 - colGap) / 2);
                 if (colW < 240) colW = Math.Max(200, (ClientSize.Width - sideMargin * 2 - colGap) / 2);
@@ -791,7 +1176,7 @@ namespace Grimoire.UI
                 int fixedOuterH = headerH + gap + btnGap + btnH + topBottomMargin;
                 int availBodyH = ClientSize.Height - fixedOuterH;
                 int minBodyH = playerCardH + gap + targetCardH + gap + (int)Math.Round(116f * dpi);
-                int maxBodyH = (int)Math.Round(450f * dpi);
+                int maxBodyH = (int)Math.Round(460f * dpi);
                 int bodyH = Math.Max(minBodyH, Math.Min(maxBodyH, availBodyH));
 
                 int totalH = headerH + gap + bodyH + btnGap + btnH;
@@ -804,14 +1189,15 @@ namespace Grimoire.UI
                 int invH = Math.Max((int)Math.Round(110f * dpi), bodyY + bodyH - invY);
                 _inventoryCardRect = new Rectangle(leftX, invY, colW, invH);
 
-                int playersH = (int)Math.Round(bodyH * 0.36f);
-                int minPlayersH = (int)Math.Round(118f * dpi);
-                int maxPlayersH = (int)Math.Round(176f * dpi);
-                playersH = Math.Max(minPlayersH, Math.Min(maxPlayersH, playersH));
-                _playersCardRect = new Rectangle(rightX, bodyY, colW, playersH);
+                // Top-Right: Quests, then Room Players, then Room Chat
+                int qH = Math.Max((int)Math.Round(104f * dpi), (int)Math.Round(bodyH * 0.34f));
+                _questsCardRect = new Rectangle(rightX, bodyY, colW, qH);
+
+                int playersH = Math.Max((int)Math.Round(84f * dpi), (int)Math.Round(bodyH * 0.24f));
+                _playersCardRect = new Rectangle(rightX, _questsCardRect.Bottom + gap, colW, playersH);
 
                 int chatY = _playersCardRect.Bottom + gap;
-                int chatH = Math.Max((int)Math.Round(150f * dpi), bodyY + bodyH - chatY);
+                int chatH = Math.Max((int)Math.Round(110f * dpi), bodyY + bodyH - chatY);
                 _chatCardRect = new Rectangle(rightX, chatY, colW, chatH);
 
                 int btnY = bodyY + bodyH + btnGap;
@@ -824,13 +1210,14 @@ namespace Grimoire.UI
                 if (cardW < 240) cardW = Math.Max(190, ClientSize.Width - 16);
                 int startX = (ClientSize.Width - cardW) / 2;
 
-                int fixedH = headerH + gap + playerCardH + gap + targetCardH + gap + gap + gap + btnGap + btnH + topBottomMargin;
-                int rem = Math.Max(220, ClientSize.Height - fixedH);
-                int invH = Math.Max((int)Math.Round(76f * dpi), Math.Min((int)Math.Round(120f * dpi), rem / 3));
-                int playersH = Math.Max((int)Math.Round(66f * dpi), Math.Min((int)Math.Round(96f * dpi), rem / 4));
-                int chatH = Math.Max((int)Math.Round(96f * dpi), rem - invH - playersH);
+                int fixedH = headerH + gap + playerCardH + gap + targetCardH + gap + gap + gap + gap + btnGap + btnH + topBottomMargin;
+                int rem = Math.Max(260, ClientSize.Height - fixedH);
+                int qH = Math.Max((int)Math.Round(72f * dpi), Math.Min((int)Math.Round(112f * dpi), rem / 4));
+                int invH = Math.Max((int)Math.Round(68f * dpi), Math.Min((int)Math.Round(104f * dpi), rem / 4));
+                int playersH = Math.Max((int)Math.Round(62f * dpi), Math.Min((int)Math.Round(88f * dpi), rem / 5));
+                int chatH = Math.Max((int)Math.Round(82f * dpi), rem - qH - invH - playersH);
 
-                int totalH = headerH + gap + playerCardH + gap + targetCardH + gap + invH + gap + playersH + gap + chatH + btnGap + btnH;
+                int totalH = headerH + gap + playerCardH + gap + targetCardH + gap + qH + gap + invH + gap + playersH + gap + chatH + btnGap + btnH;
                 _layoutHeaderTopY = Math.Max((int)Math.Round(8f * dpi), (ClientSize.Height - totalH) / 2);
                 int y = _layoutHeaderTopY + headerH + gap;
 
@@ -838,6 +1225,8 @@ namespace Grimoire.UI
                 y += playerCardH + gap;
                 _targetCardRect = new Rectangle(startX, y, cardW, targetCardH);
                 y += targetCardH + gap;
+                _questsCardRect = new Rectangle(startX, y, cardW, qH);
+                y += qH + gap;
                 _inventoryCardRect = new Rectangle(startX, y, cardW, invH);
                 y += invH + gap;
                 _playersCardRect = new Rectangle(startX, y, cardW, playersH);
@@ -866,11 +1255,18 @@ namespace Grimoire.UI
             int listH = Math.Max(28, _inventoryCardRect.Bottom - listY - (int)Math.Round(8f * dpi));
             _lstItems.SetBounds(_inventoryCardRect.X + pad, listY, invInnerW, listH);
 
-            // Room Players card internals
+            // Room Players card internals (reserve compact bottom strip for full Map-Room & Cell)
             int pInnerW = Math.Max(80, _playersCardRect.Width - pad * 2);
             int pListY = _playersCardRect.Y + (int)Math.Round(26f * dpi);
-            int pListH = Math.Max(24, _playersCardRect.Bottom - pListY - (int)Math.Round(8f * dpi));
+            int pFooterH = (int)Math.Round(22f * dpi);
+            int pListH = Math.Max(22, _playersCardRect.Bottom - pListY - pFooterH - (int)Math.Round(4f * dpi));
             _lstPlayers.SetBounds(_playersCardRect.X + pad, pListY, pInnerW, pListH);
+
+            // Active Quests card internals
+            int qInnerW = Math.Max(80, _questsCardRect.Width - pad * 2);
+            int qListY = _questsCardRect.Y + (int)Math.Round(26f * dpi);
+            int qListH = Math.Max(24, _questsCardRect.Bottom - qListY - (int)Math.Round(8f * dpi));
+            _lstQuests.SetBounds(_questsCardRect.X + pad, qListY, qInnerW, qListH);
 
             // Room Chat card internals
             int cInnerW = Math.Max(80, _chatCardRect.Width - pad * 2);
@@ -986,6 +1382,7 @@ namespace Grimoire.UI
         {
             int invTick = 0;
             int roomTick = 0;
+            int questTick = 0;
             string lastMap = null;
             bool wasLoggedIn = false;
 
@@ -1013,6 +1410,7 @@ namespace Grimoire.UI
                     bool hasQuery = !string.IsNullOrEmpty(_searchQuery);
                     bool inventoryUpdated = false;
                     bool playersUpdated = false;
+                    bool questsUpdated = false;
 
                     if (next.IsLoggedIn && hasQuery)
                     {
@@ -1054,15 +1452,38 @@ namespace Grimoire.UI
                         }
                         lastMap = next.Map;
                         roomTick++;
+
+                        if (mapChanged || questTick % 2 == 0)
+                        {
+                            int qCount;
+                            int rCount;
+                            var qRows = ReadActiveQuestRows(out qCount, out rCount);
+                            if (qRows != null)
+                            {
+                                _activeQuestRows = qRows;
+                                _activeQuestCount = qCount;
+                                _readyQuestCount = rCount;
+                                questsUpdated = true;
+                            }
+                        }
+                        questTick++;
                     }
                     else
                     {
                         roomTick = 0;
+                        questTick = 0;
                         lastMap = null;
                         if (_roomPlayers.Count > 0)
                         {
                             _roomPlayers = new List<RoomPlayerItem>();
                             playersUpdated = true;
+                        }
+                        if (_activeQuestRows.Count > 0 || _activeQuestCount > 0)
+                        {
+                            _activeQuestRows = new List<QuestRowItem>();
+                            _activeQuestCount = 0;
+                            _readyQuestCount = 0;
+                            questsUpdated = true;
                         }
                     }
                     wasLoggedIn = next.IsLoggedIn;
@@ -1071,6 +1492,7 @@ namespace Grimoire.UI
                     {
                         bool shouldUpdateList = inventoryUpdated;
                         bool shouldUpdatePlayers = playersUpdated;
+                        bool shouldUpdateQuests = questsUpdated;
                         try
                         {
                             BeginInvoke(new Action(() =>
@@ -1081,6 +1503,8 @@ namespace Grimoire.UI
                                     RefreshFilteredList(forceRedraw: false);
                                 if (shouldUpdatePlayers)
                                     RefreshRoomPlayersList(forceRedraw: false);
+                                if (shouldUpdateQuests)
+                                    RefreshActiveQuestsList(forceRedraw: false);
                                 Invalidate();
                             }));
                         }
@@ -1193,6 +1617,100 @@ namespace Grimoire.UI
 
             _lstPlayers.Visible = _displayedPlayers.Count > 0;
             Invalidate(_playersCardRect);
+        }
+
+        private static List<QuestRowItem> ReadActiveQuestRows(out int questCount, out int readyCount)
+        {
+            questCount = 0;
+            readyCount = 0;
+            List<ActiveQuestDto> quests;
+            try
+            {
+                quests = Flash.Call<List<ActiveQuestDto>>("GetActiveQuests", Array.Empty<string>());
+            }
+            catch
+            {
+                return null;
+            }
+
+            if (quests == null)
+                return null;
+
+            var rows = new List<QuestRowItem>();
+            foreach (var q in quests)
+            {
+                if (q == null || q.QuestID <= 0)
+                    continue;
+                questCount++;
+                if (q.canComplete)
+                    readyCount++;
+
+                rows.Add(new QuestRowItem
+                {
+                    IsHeader = true,
+                    QuestId = q.QuestID,
+                    Title = string.IsNullOrWhiteSpace(q.sName) ? $"Quest {q.QuestID}" : q.sName.Trim(),
+                    CanComplete = q.canComplete
+                });
+
+                if (q.RequiredItems != null)
+                {
+                    foreach (var req in q.RequiredItems.OrderBy(r => r != null ? r.ItemID : 0))
+                    {
+                        if (req == null) continue;
+                        int needed = Math.Max(0, req.iQty);
+                        int owned = Math.Max(0, req.owned);
+                        rows.Add(new QuestRowItem
+                        {
+                            IsHeader = false,
+                            QuestId = q.QuestID,
+                            Title = string.IsNullOrWhiteSpace(req.sName) ? $"Item {req.ItemID}" : req.sName.Trim(),
+                            CanComplete = needed > 0 && owned >= needed,
+                            IsTemp = req.bTemp,
+                            Owned = owned,
+                            Required = needed
+                        });
+                    }
+                }
+            }
+            return rows;
+        }
+
+        private void RefreshActiveQuestsList(bool forceRedraw)
+        {
+            if (_lstQuests == null || _lstQuests.IsDisposed)
+                return;
+
+            List<QuestRowItem> source = _activeQuestRows ?? new List<QuestRowItem>();
+            int qCount = _activeQuestCount;
+            int rCount = _readyQuestCount;
+            string nextSummary = rCount > 0 ? $"{qCount} active · {rCount} ready" : $"{qCount} active";
+
+            _lstQuests.SetEmptyText(_snapshot.IsLoggedIn ? "No active quests" : "Login to view active quests");
+
+            bool changed = forceRedraw
+                || !string.Equals(_questsSummaryText, nextSummary, StringComparison.Ordinal)
+                || source.Count != _displayedQuestRows.Count;
+
+            if (!changed)
+            {
+                for (int i = 0; i < source.Count; i++)
+                {
+                    if (!source[i].Equals(_displayedQuestRows[i]))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!changed)
+                return;
+
+            _questsSummaryText = nextSummary;
+            _displayedQuestRows = new List<QuestRowItem>(source);
+            _lstQuests.SetRows(_displayedQuestRows);
+            Invalidate(_questsCardRect);
         }
 
         private void LstPlayers_DrawItem(object sender, DrawItemEventArgs e)
@@ -2289,6 +2807,7 @@ namespace Grimoire.UI
             try { snap.Username = CleanText(Player.Username, "-"); } catch { }
             try { snap.ClassName = CleanText(Player.EquippedClass, "-"); } catch { }
             try { snap.Map = CleanText(Player.Map, "-"); } catch { }
+            try { snap.AreaName = CleanText(Flash.GetGameObject("world.strAreaName"), snap.Map); } catch { snap.AreaName = snap.Map; }
             try { snap.Cell = CleanText(Player.Cell, "-"); } catch { }
             try { snap.Hp = Math.Max(0, Player.Health); } catch { }
             try { snap.HpMax = Math.Max(0, Player.HealthMax); } catch { }
@@ -2349,13 +2868,13 @@ namespace Grimoire.UI
             HudSnapshot snap = _snapshot;
             const TextFormatFlags textFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 
-            using (var headerFont = new Font(fontFamily, 9.5f, FontStyle.Bold))
-            using (var sectionFont = new Font(fontFamily, 7.25f, FontStyle.Bold))
-            using (var titleFont = new Font(fontFamily, 10f, FontStyle.Bold))
-            using (var badgeFont = new Font(fontFamily, 7.75f, FontStyle.Bold))
-            using (var subFont = new Font(fontFamily, 8f, FontStyle.Regular))
-            using (var barLabelFont = new Font(fontFamily, 8f, FontStyle.Bold))
-            using (var barValueFont = new Font(fontFamily, 8.25f, FontStyle.Bold))
+            var headerFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 9.5f, FontStyle.Bold);
+            var sectionFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 7.25f, FontStyle.Bold);
+            var titleFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 10f, FontStyle.Bold);
+            var badgeFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 7.75f, FontStyle.Bold);
+            var subFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 8f, FontStyle.Regular);
+            var barLabelFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 8f, FontStyle.Bold);
+            var barValueFont = CodexThemeEngine.GetCachedFontByFamily(fontFamily, 8.25f, FontStyle.Bold);
             {
                 // Header: ● SUPER LAG KILLER
                 string headerText = "SUPER LAG KILLER";
@@ -2380,25 +2899,24 @@ namespace Grimoire.UI
                 py += (int)Math.Round(14f * dpi);
 
                 // Username + Class badge
-                TextRenderer.DrawText(g, snap.Username, titleFont, new Point(playerRect.X + pad, py), text, textFlags);
-
+                int badgeLeftLimit = playerRect.Right - pad;
                 if (!string.IsNullOrEmpty(snap.ClassName))
                 {
                     string badgeText = snap.ClassName.ToUpperInvariant();
                     Size bSize = TextRenderer.MeasureText(g, badgeText, badgeFont, Size.Empty, textFlags);
-                    int bw = bSize.Width + (int)Math.Round(12f * dpi);
+                    int bw = Math.Min((int)Math.Round(playerRect.Width * 0.52f), bSize.Width + (int)Math.Round(12f * dpi));
                     int bh = bSize.Height + (int)Math.Round(4f * dpi);
                     Rectangle badgeRect = new Rectangle(playerRect.Right - pad - bw, py - (int)Math.Round(1f * dpi), bw, bh);
+                    badgeLeftLimit = badgeRect.Left - (int)Math.Round(6f * dpi);
                     DrawRoundedCard(g, badgeRect, UISkinManager.NormalColor, border, (int)Math.Round(4f * dpi));
                     TextRenderer.DrawText(g, badgeText, badgeFont,
-                        new Point(badgeRect.X + (badgeRect.Width - bSize.Width) / 2, badgeRect.Y + (badgeRect.Height - bSize.Height) / 2),
-                        accent, textFlags);
+                        new Rectangle(badgeRect.X + 4, badgeRect.Y, Math.Max(8, badgeRect.Width - 8), badgeRect.Height),
+                        accent, textFlags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 }
+                Rectangle userRect = new Rectangle(playerRect.X + pad, py, Math.Max(20, badgeLeftLimit - (playerRect.X + pad)), (int)Math.Round(18f * dpi));
+                TextRenderer.DrawText(g, snap.Username, titleFont, userRect, text, textFlags | TextFormatFlags.EndEllipsis);
 
-                py += (int)Math.Round(19f * dpi);
-                string locLine = snap.IsLoggedIn ? $"Map: {snap.Map}  ·  Cell: {snap.Cell}" : "Waiting for login...";
-                TextRenderer.DrawText(g, locLine, subFont, new Point(playerRect.X + pad, py), subText, textFlags);
-                py += (int)Math.Round(18f * dpi);
+                py += (int)Math.Round(20f * dpi);
 
                 // Player HP Bar
                 float hpRatio = snap.HpMax > 0 ? Math.Min(1f, Math.Max(0f, (float)snap.Hp / snap.HpMax)) : 0f;
@@ -2430,7 +2948,7 @@ namespace Grimoire.UI
                 ty += (int)Math.Round(14f * dpi);
 
                 TextRenderer.DrawText(g, snap.HasTarget ? snap.TargetName : "No Target", titleFont,
-                    new Point(targetRect.X + pad, ty), snap.HasTarget ? text : subText, textFlags);
+                    new Rectangle(targetRect.X + pad, ty, innerW, (int)Math.Round(18f * dpi)), snap.HasTarget ? text : subText, textFlags | TextFormatFlags.EndEllipsis);
                 ty += (int)Math.Round(22f * dpi);
 
                 float targetRatio = 0f;
@@ -2514,6 +3032,35 @@ namespace Grimoire.UI
                         subText,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
+
+                // Footer strip below Room Players: full Map-Room & Cell
+                int pFooterH = (int)Math.Round(22f * dpi);
+                int pFooterY = pRect.Bottom - pFooterH;
+                using (var sepPen = new Pen(Color.FromArgb(44, subText), 1f))
+                    g.DrawLine(sepPen, pRect.X + pad, pFooterY, pRect.Right - pad, pFooterY);
+                string fullArea = string.IsNullOrEmpty(snap.AreaName) || snap.AreaName == "-" ? snap.Map : snap.AreaName;
+                string locFooter = snap.IsLoggedIn ? $"Map: {fullArea}  ·  Cell: {snap.Cell}" : "Waiting for login...";
+                TextRenderer.DrawText(
+                    g,
+                    locFooter,
+                    subFont,
+                    new Rectangle(pRect.X + pad, pFooterY + 1, Math.Max(40, pRect.Width - pad * 2), pFooterH - 2),
+                    subText,
+                    textFlags | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+                // Active Quests / Questline Card (Top-Right)
+                Rectangle qRect = _questsCardRect;
+                DrawRoundedCard(g, qRect, cardBg, border, (int)Math.Round(7f * dpi));
+
+                int qiy = qRect.Y + (int)Math.Round(8f * dpi);
+                TextRenderer.DrawText(g, "CURRENT QUESTS", sectionFont, new Point(qRect.X + pad, qiy), subText, textFlags);
+
+                string qSummary = snap.IsLoggedIn ? _questsSummaryText : "Offline";
+                Size qSumSz = TextRenderer.MeasureText(g, qSummary, sectionFont, Size.Empty, textFlags);
+                Color qSumColor = snap.IsLoggedIn && _readyQuestCount > 0
+                    ? Color.FromArgb(72, 199, 116)
+                    : (snap.IsLoggedIn && _activeQuestCount > 0 ? accent : subText);
+                TextRenderer.DrawText(g, qSummary, sectionFont, new Point(qRect.Right - pad - qSumSz.Width, qiy), qSumColor, textFlags);
 
                 // Room Chat Card
                 Rectangle cRect = _chatCardRect;

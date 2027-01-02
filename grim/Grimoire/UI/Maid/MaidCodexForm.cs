@@ -79,6 +79,8 @@ namespace Grimoire.UI.Maid
             this.MaximizeBox = false;
             this.TopMost = true;
             this.FormClosing += MaidCodexForm_FormClosing;
+            _saveTimer.Tick += (s, e) => SaveAccounts();
+            Disposed += (s, e) => _saveTimer.Dispose();
             ApplyAppLogoIcon();
 
             _topBar = new TableLayoutPanel
@@ -318,7 +320,7 @@ namespace Grimoire.UI.Maid
                 Padding = Padding.Empty
             };
 
-            var pane = new MaidCodexAccountPane(config, page, idx, SaveAccounts, ResolveMainServerName);
+            var pane = new MaidCodexAccountPane(config, page, idx, ScheduleSave, ResolveMainServerName);
             _panes.Add(pane);
             if (_loaded) UISkinManager.ApplyThemeToControl(page);
             _tabAccounts.TabPages.Add(page);
@@ -420,8 +422,19 @@ namespace Grimoire.UI.Maid
             catch { }
         }
 
+        private readonly System.Windows.Forms.Timer _saveTimer = new System.Windows.Forms.Timer { Interval = 350 };
+
+        private void ScheduleSave()
+        {
+            if (_suppressSave || IsDisposed || Disposing) return;
+            if (InvokeRequired) { BeginInvoke((Action)ScheduleSave); return; }
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+
         private void SaveAccounts()
         {
+            _saveTimer.Stop();
             if (_suppressSave)
                 return;
 
@@ -2000,10 +2013,10 @@ namespace Grimoire.UI.Maid
 
                 try
                 {
-                    if (this.IsHandleCreated && this.InvokeRequired)
-                        this.BeginInvoke(action);
-                    else if (!this.InvokeRequired)
-                        action();
+                    if (!IsHandleCreated || Disposing) return;
+                    if (InvokeRequired)
+                        BeginInvoke((Action)(() => { if (!IsDisposed && !Disposing) action(); }));
+                    else action();
                 }
                 catch { }
             }

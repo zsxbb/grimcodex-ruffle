@@ -29,7 +29,8 @@ namespace Grimoire.Botting.Commands.Item
                     {
                         using (AutoBuyBack abb = new AutoBuyBack())
                         {
-                            await abb.Perform(ItemName, PageNumberCap);
+                            try { await abb.Perform(ItemName, PageNumberCap); }
+                            finally { await abb.LogoutAsync(); }
                         }
                     });
                     Player.Logout();

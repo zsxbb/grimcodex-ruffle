@@ -17,7 +17,7 @@ namespace Grimoire.Botting.Commands.Combat
         public string KillPriority { get; set; } = "";
         public bool AntiCounter { get; set; } = false;
 
-        private bool onPause = false;
+        private volatile bool onPause = false;
 
         public async Task Execute(IBotEngine instance) => await Execute(instance, CancellationToken.None);
         public async Task Execute(IBotEngine instance, CancellationToken token)
@@ -44,33 +44,33 @@ namespace Grimoire.Botting.Commands.Combat
                 return;
 
             bool disableAnims = OptionsManager.DisableAnimations;
-            if (AntiCounter)
+            bool watch = AntiCounter;
+            try
             {
-                OptionsManager.DisableAnimations = false;
-                Flash.FlashCall += AntiCounterHandler;
+                if (watch)
+                {
+                    OptionsManager.DisableAnimations = false;
+                    Grimoire.Networking.Proxy.Instance.ReceivedFromServer += AntiCounterHandler;
+                }
+                Player.AttackMonster(Monster);
+                _token = token;
+                if (instance.Configuration.Skills.Count > 0)
+                    await UseSkillsSet(instance);
+                await instance.WaitUntil(() => token.IsCancellationRequested || !Player.HasTarget && !onPause, timeout: 40);
+                if (Player.HasTarget) Player.CancelTarget();
             }
-
-            //Console.WriteLine("Mon:" + Monster);
-            Player.AttackMonster(Monster);
-
-            _token = token;
-            if (instance.Configuration.Skills.Count > 0)
-                await UseSkillsSet(instance);
-            await instance.WaitUntil(() => _token.IsCancellationRequested || !Player.HasTarget && !onPause, timeout: 40);
-            if (Player.HasTarget)
-                Player.CancelTarget();//timeout increased to 40 for Autoattack/empty skills users
-
-            if (AntiCounter)
+            finally
             {
-                OptionsManager.DisableAnimations = disableAnims;
-                Flash.FlashCall -= AntiCounterHandler;
+                if (watch)
+                {
+                    Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= AntiCounterHandler;
+                    OptionsManager.DisableAnimations = disableAnims;
+                    onPause = false;
+                }
             }
-
-            //_cts?.Cancel(false);
-            //_cts?.Dispose();
         }
 
-        private static CancellationToken _token;
+        private CancellationToken _token;
 
         private static int Index = 0;
 
@@ -186,42 +186,31 @@ namespace Grimoire.Botting.Commands.Combat
             }
         }
 
-        private void AntiCounterHandler(object flash, string function, params object[] args)
+        private void AntiCounterHandler(Grimoire.Networking.Message message)
         {
-            string msg = args[0].ToString();
-            if (!msg.StartsWith("{")) return;
-            if (function == "pext")
+            if (!(message is Grimoire.Networking.JsonMessage packet) || packet.Command != "ct" ||
+                !(packet.DataObject is JObject data)) return;
+            try
             {
-                dynamic packet = JsonConvert.DeserializeObject<dynamic>(msg);
-                string type = packet["params"].type;
-                dynamic data = packet["params"].dataObj;
-                if (type != "json")
-                    return;
-                if (data.cmd == "ct")
+                if (data["anims"] is JArray anims)
                 {
-                    JArray anims = (JArray)data.anims;
-                    if (anims != null)
-                        if (anims[0]["msg"].ToString().ToLower().Contains("prepares a counter attack"))
-                        {
-                            Player.CancelAutoAttack();
-                            Player.CancelTarget();
-                            onPause = true;
-                            Console.WriteLine("Counter Attack: active");
-                        }
-                    JArray a = (JArray)data.a;
-                    if (a != null)
-                        foreach (JObject aura in a)
-                        {
-                            JObject aura2 = (JObject)aura["aura"];
-                            if (aura2.GetValue("nam")?.ToString() == "Counter Attack" && aura.GetValue("cmd")?.ToString() == "aura--")
-                            {
-                                onPause = false;
-                                Console.WriteLine("Counter Attack: fades");
-                                break;
-                            }
-                        }
+                    foreach (var anim in anims)
+                    {
+                        if (!(anim is JObject entry) || (entry["msg"]?.ToString()
+                            .IndexOf("prepares a counter attack", StringComparison.OrdinalIgnoreCase) ?? -1) < 0) continue;
+                        Player.CancelAutoAttack();
+                        Player.CancelTarget();
+                        onPause = true;
+                        break;
+                    }
                 }
+                if (data["a"] is JArray actions)
+                    foreach (var action in actions)
+                        if (action is JObject item && item["cmd"]?.ToString() == "aura--"
+                            && item["aura"] is JObject aura && aura["nam"]?.ToString() == "Counter Attack")
+                            onPause = false;
             }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         public override string ToString()

@@ -163,6 +163,7 @@ namespace Grimoire.UI
 			else if (!Visible && _flushTimer != null)
 			{
 				_flushTimer.Stop();
+				System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
 			}
 		}
 

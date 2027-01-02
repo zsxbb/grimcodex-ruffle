@@ -75,7 +75,9 @@ namespace Grimoire.Tools.Buyback
         {
             try
             {
-                return HttpUtility.HtmlDecode(await _client.PostAsync(url, new StringContent(postData, Encoding.UTF8, "application/x-www-form-urlencoded")).Result.Content.ReadAsStringAsync());
+                using (var body = new StringContent(postData, Encoding.UTF8, "application/x-www-form-urlencoded"))
+                using (var response = await _client.PostAsync(url, body).ConfigureAwait(false))
+                    return HttpUtility.HtmlDecode(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
             }
             catch
             {
@@ -95,9 +97,10 @@ namespace Grimoire.Tools.Buyback
             }
         }
 
+        public Task LogoutAsync() => SendGet("logout.aspx");
+
         public void Dispose()
         {
-            SendGet("logout.aspx").Wait();
             _client.Dispose();
         }
     }

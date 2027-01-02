@@ -465,6 +465,17 @@ impl ExternalInterfaceProvider for GrimExternalInterfaceProvider {
             return ExternalValue::String(url.to_string());
         }
 
+        if name == "codexDeathOverlay" {
+            let on = match args.first() {
+                Some(ExternalValue::Bool(b)) => *b,
+                Some(ExternalValue::Number(n)) => *n != 0.0,
+                Some(ExternalValue::String(s)) => s == "1" || s.eq_ignore_ascii_case("true"),
+                _ => true,
+            };
+            ruffle_core::aqw_death::set_enabled(on);
+            return ExternalValue::Bool(on);
+        }
+
         self.ipc.call_host(name, args)
     }
 

@@ -36,8 +36,7 @@ namespace Grimoire.Tools.CodexInterface
                 if (_loopTask != null && !_loopTask.IsCompleted)
                     return;
                 Interlocked.Exchange(ref _earlyInjectStarted, 0);
-                _cts?.Cancel();
-                _cts?.Dispose();
+                if (_cts != null) Stop();
                 _cts = new CancellationTokenSource();
                 var ct = _cts.Token;
                 _loopTask = Task.Run(() => WorkerLoop(ct), ct);
@@ -100,8 +99,14 @@ namespace Grimoire.Tools.CodexInterface
         {
             lock (LockObj)
             {
-                try { _cts?.Cancel(); } catch { }
-                try { _cts?.Dispose(); } catch { }
+                var source = _cts;
+                if (source != null)
+                {
+                    VoiceChatManager.Instance.VoiceStateChanged -= OnVoiceStateChanged;
+                    try { source.Cancel(); } catch (AggregateException ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    _ = Task.WhenAll(_loopTask ?? Task.CompletedTask, _voiceLoopTask ?? Task.CompletedTask)
+                        .ContinueWith(t => source.Dispose(), TaskScheduler.Default);
+                }
                 _cts = null;
                 _loopTask = null;
                 _voiceLoopTask = null;
@@ -191,14 +196,7 @@ namespace Grimoire.Tools.CodexInterface
                         {
                             try
                             {
-                                if (en)
-                                {
-                                    if (!mgr.isRunning) mgr.StartVoice();
-                                }
-                                else
-                                {
-                                    if (mgr.isRunning) mgr.StopVoice();
-                                }
+                                mgr.ApplyRequestedState();
                             }
                             catch { }
                             PushVoiceLiveState(force: true, includeMics: true);

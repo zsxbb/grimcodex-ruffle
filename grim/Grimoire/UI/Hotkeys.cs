@@ -173,7 +173,10 @@ namespace Grimoire.UI
 			};
 		}
 
-		private static async void ExecuteTravel(List<IBotCommand> cmds)
+		private static void ExecuteTravel(List<IBotCommand> cmds) =>
+		    _ = Grimoire.UI.UiTasks.Observe(ExecuteTravelAsync(cmds), nameof(ExecuteTravel));
+
+		private static async System.Threading.Tasks.Task ExecuteTravelAsync(List<IBotCommand> cmds)
 		{
 			foreach (IBotCommand cmd in cmds)
 			{

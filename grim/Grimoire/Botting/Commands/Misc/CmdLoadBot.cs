@@ -49,10 +49,15 @@ namespace Grimoire.Botting.Commands.Misc
                     {
                         value = await reader.ReadToEndAsync();
                     }
+                    if (!instance.IsRunning) return;
+                    var scope = instance as Bot.SessionView;
+                    var history = scope?.History ?? Bot.Configurations;
+                    var positions = scope?.Positions ?? Bot.OldIndex;
                     JsonSerializerSettings serializerSettings = new JsonSerializerSettings
                     {
                         DefaultValueHandling = DefaultValueHandling.Include,
                         //NullValueHandling = NullValueHandling.Ignore,
+                        SerializationBinder = Grimoire.Tools.GrimoireSerializationBinder.Instance,
                         TypeNameHandling = TypeNameHandling.All
                     };
                     //Save old skill if config does
@@ -68,15 +73,15 @@ namespace Grimoire.Botting.Commands.Misc
                     if (newConfiguration != null && newConfiguration?.Commands?.Count > 0)
                     {
                         //Previous Config
-                        if (!Bot.Configurations.ContainsKey(i))
-                            Bot.Configurations.Add(i, instance.Configuration);
+                        if (!history.ContainsKey(i))
+                            history.Add(i, instance.Configuration);
                         else
-                            Bot.Configurations[i] = instance.Configuration;
+                            history[i] = instance.Configuration;
                         //Previous Index
-                        if (!Bot.OldIndex.ContainsKey(i))
-                            Bot.OldIndex.Add(i, instance.Index);
+                        if (!positions.ContainsKey(i))
+                            positions.Add(i, instance.Index);
                         else
-                            Bot.OldIndex[i] = instance.Index;
+                            positions[i] = instance.Index;
 
                         //This handle if u should change skillset for each gbot or not
                         if (oldSkills != null)
@@ -101,6 +106,7 @@ namespace Grimoire.Botting.Commands.Misc
                         instance.CurrentConfiguration++;
                     }
                 }
+                catch (OperationCanceledException) when (!instance.IsRunning) { return; }
                 catch (Exception e) { MessageBox.Show(e.ToString()); }
             }
         }

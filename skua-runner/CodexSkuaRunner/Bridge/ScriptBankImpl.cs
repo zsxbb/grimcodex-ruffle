@@ -8,7 +8,42 @@ namespace CodexSkuaRunner.Bridge
 {
 	public sealed class ScriptBankImpl(ScriptInterfaceImpl bot) : IScriptBank, ICheckInventory<InventoryItem>, IItemContainer<InventoryItem>, ILimitedInventory
 	{
-		public List<InventoryItem> Items => JsonHelper.DeserializeList<InventoryItem>(bot.Flash.GetGameObject("world.bankinfo.items"));
+        private readonly object _sync = new();
+        private string? _itemsJson;
+        private long _expires;
+        private int _revision;
+        private volatile bool _loaded;
+
+        private void Invalidate()
+        {
+            lock (_sync)
+            {
+                _revision++;
+                _itemsJson = null;
+                _expires = 0;
+            }
+        }
+
+        private string? ReadItems()
+        {
+            int revision;
+            lock (_sync)
+            {
+                if (Environment.TickCount64 < _expires) return _itemsJson;
+                revision = _revision;
+            }
+            var json = bot.Flash.GetGameObject("world.bankinfo.items");
+            if (json?.TrimStart().StartsWith("[", StringComparison.Ordinal) != true) return null;
+            lock (_sync)
+            {
+                if (_revision != revision) return null;
+                _expires = Environment.TickCount64 + 250;
+                _loaded = true;
+                return _itemsJson = json;
+            }
+        }
+
+        public List<InventoryItem> Items => JsonHelper.DeserializeList<InventoryItem>(ReadItems() ?? "[]");
 
 		public int Slots => bot.Flash.GetGameObject("world.myAvatar.objData.iBankSlots", 0);
 
@@ -16,7 +51,11 @@ namespace CodexSkuaRunner.Bridge
 
 		public int FreeSlots => Math.Max(0, Slots - UsedSlots);
 
-		public bool Loaded { get; set; }
+		public bool Loaded
+        {
+            get => _loaded || ReadItems() != null;
+            set { if (!value) Invalidate(); _loaded = value; }
+        }
 
 		public void Open()
 		{
@@ -25,12 +64,12 @@ namespace CodexSkuaRunner.Bridge
 
 		public void Load(bool waitForLoad = true)
 		{
-			bot.Send.Packet($"%xt%zm%loadBank%{bot.Map.RoomID}%");
+			Loaded = false;
+			bot.Send.Packet($"%xt%zm%loadBank%{bot.Map.RoomID}%All%");
 			if (waitForLoad)
 			{
 				bot.Wait.ForBankLoad(10);
 			}
-			Loaded = true;
 		}
 
 		public bool Swap(string invItem, string bankItem)
@@ -58,6 +97,7 @@ namespace CodexSkuaRunner.Bridge
 		public bool Swap(InventoryItem invItem, InventoryItem bankItem)
 		{
 			bot.Send.Packet($"%xt%zm%bankSwapInv%{bot.Map.RoomID}%{invItem.ID}%{invItem.CharItemID}%{bankItem.ID}%{bankItem.CharItemID}%");
+			Invalidate();
 			return true;
 		}
 
@@ -82,6 +122,7 @@ namespace CodexSkuaRunner.Bridge
 		public bool ToInventory(InventoryItem item)
 		{
 			bot.Send.Packet($"%xt%zm%bankToInv%{bot.Map.RoomID}%{item.ID}%{item.CharItemID}%");
+			Invalidate();
 			return true;
 		}
 

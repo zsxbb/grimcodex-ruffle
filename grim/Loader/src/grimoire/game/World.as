@@ -274,6 +274,31 @@ package grimoire.game
          return String(hp);
       }
 
+      public static function SpeakerStatus() : String
+      {
+         if(Player.IsLoggedIn() != Root.TrueString) return JSON.stringify({loggedIn:false});
+         var w:* = Root.Game.world;
+         var status:Object = {loggedIn:true, alive:Player.Health() > 0, boss:false};
+         if(!status.alive || String(w.strMapName).toLowerCase() != "ultraspeaker" ||
+            String(w.strFrame).toLowerCase() != "boss") return JSON.stringify(status);
+         status.boss = true;
+         status.x = String(w.myAvatar.pMC.x);
+         status.attack = Player.HasTarget() != Root.TrueString && IsMonsterAvailable("*") == Root.TrueString;
+         status.heal = false;
+         var present:Object = {};
+         for each(var name:String in w.areaUsers) present[name.toLowerCase()] = true;
+         for each(var u:Object in w.uoTree)
+         {
+            if(u != null && u.strUsername != null && present[String(u.strUsername).toLowerCase()] === true &&
+               int(u.intHPMax) > 0 && Number(u.intHP) / Number(u.intHPMax) < 0.7)
+            {
+               status.heal = true;
+               break;
+            }
+         }
+         return JSON.stringify(status);
+      }
+
       public static function GetPlayerHealthPercentage(param1:String) : String
       {
          if(param1 == null)

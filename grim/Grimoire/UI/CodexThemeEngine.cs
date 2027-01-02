@@ -836,11 +836,27 @@ namespace Grimoire.UI
                 _control.MouseMove += OnMouseMove;
                 _control.GotFocus += OnFocusChanged;
                 _control.LostFocus += OnFocusChanged;
+                _control.Disposed += OnControlDisposed;
 
                 if (_control.IsHandleCreated)
                 {
                     AssignHandle(_control.Handle);
                 }
+            }
+
+            private void OnControlDisposed(object sender, EventArgs e)
+            {
+                _control.HandleCreated -= OnHandleCreated;
+                _control.HandleDestroyed -= OnHandleDestroyed;
+                _control.MouseEnter -= OnMouseEnter;
+                _control.MouseLeave -= OnMouseLeave;
+                _control.MouseDown -= OnMouseDown;
+                _control.MouseUp -= OnMouseUp;
+                _control.MouseMove -= OnMouseMove;
+                _control.GotFocus -= OnFocusChanged;
+                _control.LostFocus -= OnFocusChanged;
+                _control.Disposed -= OnControlDisposed;
+                if (Handle != IntPtr.Zero) ReleaseHandle();
             }
 
             private void OnHandleCreated(object sender, EventArgs e)
@@ -893,10 +909,12 @@ namespace Grimoire.UI
 
             private void OnMouseMove(object sender, MouseEventArgs e)
             {
-                if (_isNumericSpinner || _control is TrackBar)
+                if (_isNumericSpinner)
                 {
+                    int mid = _control.ClientSize.Height / 2;
+                    bool changed = (_lastMouse.Y < mid) != (e.Y < mid);
                     _lastMouse = e.Location;
-                    SafeInvalidate();
+                    if (changed) SafeInvalidate();
                 }
             }
 

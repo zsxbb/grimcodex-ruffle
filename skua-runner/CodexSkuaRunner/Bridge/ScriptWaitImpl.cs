@@ -272,12 +272,15 @@ namespace CodexSkuaRunner.Bridge
 
 		public bool IsActionAvailable(GameActions action)
 		{
-			return IsActionAvailable(action.ToString());
+			string key = action.ToString();
+            return IsActionAvailable(action == GameActions.Transfer ? "tfer" : char.ToLowerInvariant(key[0]) + key.Substring(1));
 		}
 
 		public bool IsActionAvailable(string action)
-		{
-			return true;
+        {
+            if (string.IsNullOrWhiteSpace(action)) return false;
+            var raw = bot.Flash.Call("IsActionAvailable", action);
+            return bool.TryParse(raw?.Trim('"'), out var available) && available;
 		}
 	}
 }

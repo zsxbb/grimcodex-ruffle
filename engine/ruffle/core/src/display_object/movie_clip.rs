@@ -3029,7 +3029,7 @@ impl<'gc> TDisplayObject<'gc> for MovieClip<'gc> {
         // AQW build: suppress the native Grim Reaper / Death's Note / Hide Ads death screen
         // container while keeping its underlying ActionScript countdown timer intact, and publish
         // the live countdown seconds to the desktop Elden Ring-style overlay.
-        if try_intercept_death_screen(self) {
+        if self.0.contains_flag(MovieClipFlags::DEATH_OVERLAY) && crate::aqw_death::is_active() {
             return;
         }
         // AQW build: when a character speech bubble (`bubble`) contains ONLY `:emoji:` tokens,
@@ -5486,6 +5486,7 @@ bitflags! {
         /// AVM2 frame script is executing (e.g. SWFv9 same-frame goto or a
         /// queued goto flushed early by another clip's goto).
         const PLAYED_BY_GOTO_IN_SCRIPT = 1 << 8;
+        const DEATH_OVERLAY = 1 << 9;
     }
 }
 
@@ -5538,11 +5539,7 @@ fn is_pure_emoji_speech_bubble<'gc>(mc: MovieClip<'gc>) -> bool {
     let Some(name) = mc.name() else {
         return false;
     };
-    let bytes: Vec<u8> = name
-        .iter()
-        .filter_map(|u| u8::try_from(u).ok().map(|b| b.to_ascii_lowercase()))
-        .collect();
-    if !bytes.windows(6).any(|w| w == b"bubble") {
+    if !wstr_contains_ascii_ci(&name, b"bubble") {
         return false;
     }
     container_has_pure_emoji_edit_text(mc.into(), 0)
@@ -5635,33 +5632,6 @@ fn is_non_death_core_container(name: &WStr) -> bool {
         || wstr_eq_ascii_ci(name, b"mcchar")
 }
 
-fn is_death_ancestor_excluded<'gc>(mc: MovieClip<'gc>) -> bool {
-    let mut cur = mc.parent();
-    let mut depth = 0u8;
-    while let Some(parent) = cur {
-        depth += 1;
-        if depth > 8 {
-            return true;
-        }
-        if let Some(name) = parent.name()
-            && (wstr_eq_ascii_ci(&name, b"world")
-                || wstr_eq_ascii_ci(&name, b"mcinterface")
-                || wstr_eq_ascii_ci(&name, b"mcportrait")
-                || wstr_eq_ascii_ci(&name, b"mcportraittarget")
-                || wstr_eq_ascii_ci(&name, b"nc")
-                || wstr_eq_ascii_ci(&name, b"tl")
-                || wstr_eq_ascii_ci(&name, b"avatars")
-                || wstr_eq_ascii_ci(&name, b"monsters")
-                || wstr_eq_ascii_ci(&name, b"map")
-                || wstr_eq_ascii_ci(&name, b"mcchar"))
-        {
-            return true;
-        }
-        cur = parent.parent();
-    }
-    false
-}
-
 fn parse_death_countdown(text: &WStr) -> Option<u8> {
     let len = text.len();
     let mut start = 0usize;
@@ -5741,10 +5711,7 @@ impl DeathSignals {
     }
 }
 
-fn scan_death_signals<'gc>(obj: DisplayObject<'gc>, depth: u8, out: &mut DeathSignals) {
-    if depth > 5 || !obj.visible() {
-        return;
-    }
+fn read_death_signals(obj: DisplayObject<'_>, out: &mut DeathSignals) {
     if let Some(name) = obj.name()
         && (wstr_contains_ascii_ci(&name, b"death")
             || wstr_contains_ascii_ci(&name, b"hidead")
@@ -5778,18 +5745,6 @@ fn scan_death_signals<'gc>(obj: DisplayObject<'gc>, depth: u8, out: &mut DeathSi
         {
             out.countdown = Some(secs);
         }
-        return;
-    }
-    if let Some(container) = obj.as_container() {
-        for child in container.iter_render_list() {
-            if child
-                .name()
-                .is_some_and(|n| is_non_death_core_container(&n))
-            {
-                continue;
-            }
-            scan_death_signals(child, depth + 1, out);
-        }
     }
 }
 
@@ -5806,56 +5761,63 @@ fn is_death_scan_excluded_branch(name: &WStr) -> bool {
         || wstr_eq_ascii_ci(name, b"mcchar")
 }
 
-fn find_death_screen_in_tree<'gc>(obj: DisplayObject<'gc>, depth: u8) -> Option<u8> {
-    if depth > 8 || !obj.visible() {
-        return None;
-    }
-    if let Some(name) = obj.name()
-        && is_death_scan_excluded_branch(&name)
-    {
-        return None;
-    }
-    if let Some(mc) = obj.as_movie_clip()
-        && mc.iter_render_list().next().is_some()
-        && !mc
-            .name()
-            .is_some_and(|n| is_non_death_core_container(&n))
-    {
-        let mut sig = DeathSignals::default();
-        scan_death_signals(obj, 0, &mut sig);
-        if sig.matches_death_screen() {
-            let mut has_tighter_child = false;
-            for child in mc.iter_render_list() {
-                if !child.visible() {
-                    continue;
-                }
-                let mut child_sig = DeathSignals::default();
-                scan_death_signals(child, 0, &mut child_sig);
-                if child_sig.matches_death_screen() {
-                    has_tighter_child = true;
-                    break;
-                }
-            }
-            if !has_tighter_child {
-                let secs = sig.countdown.unwrap_or_else(|| {
-                    if crate::aqw_death::is_active() {
-                        crate::aqw_death::last_seconds()
-                    } else {
-                        10
-                    }
-                });
-                return Some(secs);
-            }
+impl DeathSignals {
+    fn append(&mut self, other: Self) {
+        self.has_death_note |= other.has_death_note;
+        self.has_hide_ads |= other.has_hide_ads;
+        self.has_respawn_label |= other.has_respawn_label;
+        self.has_death_title |= other.has_death_title;
+        self.has_death_clip_name |= other.has_death_clip_name;
+        if self.countdown.is_none()
+            || (self.countdown.is_some_and(|v| v > 15) && other.countdown.is_some_and(|v| v <= 15))
+        {
+            self.countdown = other.countdown;
         }
     }
-    if let Some(container) = obj.as_container() {
+}
+
+// Each slot summarizes the first N levels below this node. A single postorder
+// walk preserves the five-level signal window and the tighter-child test.
+fn death_summary<'gc>(
+    obj: DisplayObject<'gc>,
+    depth: u8,
+    found: &mut Option<(MovieClip<'gc>, DeathSignals)>,
+) -> [DeathSignals; 6] {
+    let mut own = DeathSignals::default();
+    if !obj.visible() || obj.name().is_some_and(|n| is_death_scan_excluded_branch(&n)) {
+        return [own; 6];
+    }
+    let core = obj.name().is_some_and(|n| is_non_death_core_container(&n));
+    if !core {
+        read_death_signals(obj, &mut own);
+    }
+    let mut levels = [own; 6];
+    let mut tighter = false;
+    let mut has_children = false;
+    let mut descendant = None;
+    if depth < 14 && let Some(container) = obj.as_container() {
         for child in container.iter_render_list() {
-            if let Some(secs) = find_death_screen_in_tree(child, depth + 1) {
-                return Some(secs);
+            has_children = true;
+            let mut candidate = None;
+            let child_levels = death_summary(child, depth + 1, &mut candidate);
+            descendant = descendant.or(candidate);
+            tighter |= child_levels[5].matches_death_screen();
+            if !core {
+                for (level, signals) in levels[1..].iter_mut().zip(child_levels) {
+                    level.append(signals);
+                }
+            }
+            if core && descendant.is_some() {
+                break;
             }
         }
     }
-    None
+    *found = if !core && depth <= 8 && has_children && !tighter && levels[5].matches_death_screen() {
+        obj.as_movie_clip().map(|mc| (mc, levels[5])).or(descendant)
+    } else {
+        descendant
+    };
+    levels
 }
 
 fn parse_leading_uint(text: &WStr) -> Option<u32> {
@@ -5936,52 +5898,29 @@ fn find_player_portrait_hp<'gc>(obj: DisplayObject<'gc>, depth: u8) -> Option<u3
 
 /// AQW build: directly inspects the shallow UI branch of the live `stage` display tree once per
 /// frame so replay branch reuse and `cacheAsBitmap` can never cause death-overlay dropouts.
-pub fn sync_death_screen_from_stage<'gc>(stage: DisplayObject<'gc>) {
-    // 0% false-positive guard: if the player's portrait HP is clearly > 0, the player is alive,
-    // so no NPC/quest/shop dialog can ever be misclassified as the death screen.
-    if find_player_portrait_hp(stage, 0).is_some_and(|hp| hp > 0) {
-        crate::aqw_death::set_state(None);
-        return;
+pub fn sync_death_screen_from_stage<'gc>(
+    stage: DisplayObject<'gc>,
+    previous: &mut Option<MovieClip<'gc>>,
+) -> bool {
+    let mut found = None;
+    if crate::aqw_death::enabled() && !find_player_portrait_hp(stage, 0).is_some_and(|hp| hp > 0) {
+        death_summary(stage, 0, &mut found);
     }
-    let found = find_death_screen_in_tree(stage, 0);
-    crate::aqw_death::set_state(found);
-}
-
-fn try_intercept_death_screen<'gc>(mc: MovieClip<'gc>) -> bool {
-    if !crate::aqw_death::is_active() {
-        return false;
-    }
-    if mc.iter_render_list().next().is_none() {
-        return false;
-    }
-    if mc
-        .name()
-        .is_some_and(|n| is_non_death_core_container(&n))
-    {
-        return false;
-    }
-    if is_death_ancestor_excluded(mc) {
-        return false;
-    }
-
-    let mut sig = DeathSignals::default();
-    scan_death_signals(mc.into(), 0, &mut sig);
-    if !sig.matches_death_screen() {
-        return false;
-    }
-
-    // Minimal enclosing container check: if a single visible direct child already matches
-    // the death screen signals, let traversal descend and suppress only that tighter child.
-    for child in mc.iter_render_list() {
-        if !child.visible() {
-            continue;
+    let next = found.map(|(mc, _)| mc);
+    let changed = previous.map(|mc| mc.as_ptr()) != next.map(|mc| mc.as_ptr());
+    if changed {
+        if let Some(old) = previous.take() {
+            old.0.set_flag(MovieClipFlags::DEATH_OVERLAY, false);
         }
-        let mut child_sig = DeathSignals::default();
-        scan_death_signals(child, 0, &mut child_sig);
-        if child_sig.matches_death_screen() {
-            return false;
+        if let Some(mc) = next {
+            mc.0.set_flag(MovieClipFlags::DEATH_OVERLAY, true);
         }
+        *previous = next;
     }
-
-    true
+    crate::aqw_death::set_state(found.map(|(_, sig)| {
+        sig.countdown.unwrap_or_else(|| {
+            if crate::aqw_death::is_active() { crate::aqw_death::last_seconds() } else { 10 }
+        })
+    }));
+    changed
 }

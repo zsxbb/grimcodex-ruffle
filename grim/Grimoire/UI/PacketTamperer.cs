@@ -53,8 +53,12 @@ namespace Grimoire.UI
             this.tbFilter.TextChanged += (s, e) => _filterText = tbFilter.Text ?? string.Empty;
             this.VisibleChanged += (s, e) =>
             {
-                if (this.Visible)
+                Flash.FlashCall2 -= FlashUtil_FlashCallServer;
+                Flash.FlashCall -= FlashUtil_FlashCallClient;
+                if (this.Visible && !Disposing)
                 {
+                    if (Visible && chkFromServer.Checked) Flash.FlashCall2 += FlashUtil_FlashCallServer;
+                    if (Visible && chkFromClient.Checked) Flash.FlashCall += FlashUtil_FlashCallClient;
                     EnableSfcDebug();
                     if (IsHandleCreated)
                         FlushPendingReceive();
@@ -62,6 +66,7 @@ namespace Grimoire.UI
                 else if (_flushTimer != null)
                 {
                     _flushTimer.Stop();
+                    System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
                 }
             };
         }
@@ -156,7 +161,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnToClient_Click(object sender, EventArgs e)
+        private void btnToClient_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnToClient_ClickAsync(sender, e), nameof(btnToClient_Click));
+
+        private async System.Threading.Tasks.Task btnToClient_ClickAsync(object sender, EventArgs e)
         {
             string packet = txtSend.Text.Trim();
             if (packet.StartsWith("From server: ", StringComparison.OrdinalIgnoreCase))
@@ -172,7 +180,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnToServer_Click(object sender, EventArgs e)
+        private void btnToServer_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnToServer_ClickAsync(sender, e), nameof(btnToServer_Click));
+
+        private async System.Threading.Tasks.Task btnToServer_ClickAsync(object sender, EventArgs e)
         {
             string packet = txtSend.Text.Trim();
             if (packet.StartsWith("From server: ", StringComparison.OrdinalIgnoreCase))

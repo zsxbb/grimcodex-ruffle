@@ -24,7 +24,18 @@ static LOG_GUARDS: OnceLock<Mutex<Vec<tracing_appender::non_blocking::WorkerGuar
 
 pub struct GrimEngineHandle {
     proxy: EventLoopProxy<RuffleEvent>,
-    thread: Option<JoinHandle<()>>,
+}
+
+// A host handle is an opaque token. Never dereference a host-supplied address.
+// Taking a lease and removing the entry at shutdown are serialized, but waits
+// and event delivery never hold the registry lock.
+type EngineEntry = (Arc<GrimEngineHandle>, JoinHandle<()>);
+static ENGINES: std::sync::LazyLock<Mutex<std::collections::HashMap<usize, EngineEntry>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+fn acquire(handle: *mut GrimEngineHandle) -> Option<Arc<GrimEngineHandle>> {
+    let engines = ENGINES.lock().ok()?;
+    engines.get(&handle.addr()).map(|(engine, _)| engine.clone())
 }
 
 unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
@@ -196,10 +207,14 @@ pub unsafe extern "C" fn grim_engine_start(
         };
 
         match proxy_rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(Ok(proxy)) => Box::into_raw(Box::new(GrimEngineHandle {
-                proxy,
-                thread: Some(thread),
-            })),
+            Ok(Ok(proxy)) => {
+                use std::sync::atomic::{AtomicUsize, Ordering};
+                static NEXT: AtomicUsize = AtomicUsize::new(1);
+                let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                let mut engines = ENGINES.lock().unwrap_or_else(|err| err.into_inner());
+                engines.insert(id, (Arc::new(GrimEngineHandle { proxy }), thread));
+                std::ptr::without_provenance_mut(id)
+            }
             _ => std::ptr::null_mut(),
         }
     }));
@@ -220,8 +235,9 @@ pub unsafe extern "C" fn grim_engine_call(
         if handle.is_null() {
             return std::ptr::null_mut();
         }
-        // SAFETY: Host guarantees `handle` is live until `grim_engine_shutdown`.
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return std::ptr::null_mut();
+        };
         let Some(name_str) = (unsafe { cstr_to_str(name) }) else {
             return std::ptr::null_mut();
         };
@@ -271,7 +287,9 @@ pub unsafe extern "C" fn grim_engine_call_fire_and_forget(
         if handle.is_null() {
             return 0;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         let Some(name_str) = (unsafe { cstr_to_str(name) }) else {
             return 0;
         };
@@ -302,7 +320,9 @@ pub unsafe extern "C" fn grim_engine_resize(
         if handle.is_null() || width == 0 || height == 0 {
             return 0;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -324,7 +344,9 @@ pub unsafe extern "C" fn grim_engine_set_quality(
         if handle.is_null() {
             return 0;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         let Some(q) = (unsafe { cstr_to_str(quality) }) else {
             return 0;
         };
@@ -359,7 +381,9 @@ pub unsafe extern "C" fn grim_engine_set_low_resource(
         if handle.is_null() {
             return 0;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -384,7 +408,9 @@ pub unsafe extern "C" fn grim_engine_set_minimized(
         if handle.is_null() {
             return 0;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -409,7 +435,9 @@ pub unsafe extern "C" fn grim_engine_free_memory(
         if handle.is_null() {
             return 0;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -541,7 +569,9 @@ pub unsafe extern "C" fn grim_engine_text_override_set_enabled(
         if handle.is_null() {
             return 1;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -599,7 +629,9 @@ pub unsafe extern "C" fn grim_engine_text_override_load(
         if !needs_refresh || handle.is_null() {
             return 1;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -620,7 +652,9 @@ pub unsafe extern "C" fn grim_engine_text_override_clear(handle: *mut GrimEngine
         if handle.is_null() {
             return 1;
         }
-        let handle = unsafe { &*handle };
+        let Some(handle) = acquire(handle) else {
+            return 0;
+        };
         i32::from(
             handle
                 .proxy
@@ -668,20 +702,20 @@ pub unsafe extern "C" fn grim_engine_shutdown(handle: *mut GrimEngineHandle) {
         if handle.is_null() {
             return;
         }
-        // SAFETY: Host transfers ownership back to Rust on shutdown.
-        let mut boxed = unsafe { Box::from_raw(handle) };
-        let _ = boxed
+        let entry = ENGINES
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .remove(&handle.addr());
+        let Some((engine, thread)) = entry else { return };
+        let _ = engine
             .proxy
             .send_event(RuffleEvent::GrimIpc(GrimIpcCommand::Shutdown));
-        if let Some(thread) = boxed.thread.take() {
-            // Join cleanly (best-effort wait on a helper if shutdown ever stalls).
-            let (done_tx, done_rx) = mpsc::channel();
-            let _ = std::thread::spawn(move || {
-                let _ = thread.join();
-                let _ = done_tx.send(());
-            });
-            let _ = done_rx.recv_timeout(Duration::from_secs(3));
-        }
+        let (done_tx, done_rx) = mpsc::channel();
+        let _ = std::thread::spawn(move || {
+            let _ = thread.join();
+            let _ = done_tx.send(());
+        });
+        let _ = done_rx.recv_timeout(Duration::from_secs(3));
     }));
 }
 

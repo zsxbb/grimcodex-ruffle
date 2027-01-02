@@ -32,7 +32,7 @@ namespace Grimoire.Botting
             if (string.IsNullOrEmpty(value))
                 return string.Empty;
 
-            string result = value.Replace("{PLAYERNAME}", Player.Username);
+            string result = value.Contains("{PLAYERNAME}") ? value.Replace("{PLAYERNAME}", Player.Username) : value;
             int safe = 0;
             // Match and replace all Tempvariable ex : "[var1]*[var2]"
             // value = value.
@@ -72,9 +72,8 @@ namespace Grimoire.Botting
                 // kalau input hanya angka atau ekspresi matematis
                 if (Regex.IsMatch(input, @"^[0-9+\-*\/%.()\s]+$"))
                 {
-                    var dt = new DataTable();
-                    var result = dt.Compute(input, "");
-                    return result.ToString();
+                    using (var dt = new DataTable())
+                        return dt.Compute(input, "").ToString();
                 }
             }
             catch { }
@@ -87,19 +86,23 @@ namespace Grimoire.Botting
 
         private Configuration _config;
 
-        private bool _isRunning;
+        private volatile bool _isRunning;
 
-        private static CancellationTokenSource _ctsQuestList;
+        private readonly object _sessionGate = new object();
+        private CancellationTokenSource _ctsQuestList;
+        private Task _botLoop;
 
-        private bool _onCompletingQuest = false;
+        private volatile bool _onCompletingQuest = false;
 
-        private CancellationTokenSource _ctsBot;
+        private volatile CancellationTokenSource _ctsBot;
 
         private Stopwatch _questDelayCounter;
 
         private Stopwatch _boostDelayCounter;
 
-        private List<string> _bsLabels = new List<string>();
+        private readonly Dictionary<string, CancellationTokenSource> _backgroundJobs =
+            new Dictionary<string, CancellationTokenSource>();
+        private BotData.State _beforeQuest;
 
         private string lastCommand = null;
 
@@ -156,80 +159,245 @@ namespace Grimoire.Botting
 
         public event Action<Configuration> ConfigurationChanged;
 
-        public void Start(Configuration config)
+        // Drain transitions in order without holding a monitor across user callbacks or FFI.
+        private readonly Queue<Action> _transitions = new Queue<Action>();
+        private bool _draining;
+        private int _generation;
+
+        private void Transition(Action action)
         {
-            IsRunning = true;
-            Configuration = config;
-            Index = 0;
-            BotData.BotState = BotData.State.Others;
-            _ctsBot = new CancellationTokenSource();
-            _questDelayCounter = new Stopwatch();
-            _boostDelayCounter = new Stopwatch();
-            World.ItemDropped += OnItemDropped;
-            //Player.Quests.QuestsLoaded += OnQuestsLoaded; commented to change with initQuestList
-            Player.Quests.QuestCompleted += OnQuestCompleted;
-            _questDelayCounter.Start();
-            this.LoadAllQuests(); //Handles to load all quest within commandlist
-            this.LoadBankItems();
-            this.initQuestList(); //Quest Configuration related
-            CheckBoosts();
-            _boostDelayCounter.Start();
-            OptionsManager.Start();
-            Task.Factory.StartNew(Activate, _ctsBot.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            BotData.BotMap = null;
-            BotData.BotCell = null;
-            BotData.BotPad = null;
-            BotData.BotSkill = null;
-            BotData.BotState = BotData.State.Others;
-            BotData.SkillSet.Clear();
-            for (int i = 0; i < Configuration.Skills.Count; i++)
+            lock (_transitions)
             {
-                if (Configuration.Skills[i].Type == Skill.SkillType.Label)
+                _transitions.Enqueue(action);
+                if (_draining) return;
+                _draining = true;
+            }
+            Exception firstError = null;
+            while (true)
+            {
+                lock (_transitions)
                 {
-                    BotData.SkillSet.Add(Configuration.Skills[i].Text.ToUpper(), i);
+                    if (_transitions.Count == 0)
+                    {
+                        _draining = false;
+                        break;
+                    }
+                    action = _transitions.Dequeue();
+                }
+                try { action(); }
+                catch (Exception ex)
+                {
+                    if (firstError == null) firstError = ex;
+                    else UiTasks.Report(ex, nameof(Transition));
                 }
             }
-            Configuration.Instance.keepLagKiller = false;
+            if (firstError != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
         }
 
-        public void Stop()
+        public void Start(Configuration config) => Transition(() => StartCore(config));
+
+        private void StartCore(Configuration config)
         {
-            _ctsBot?.Cancel(throwOnFirstException: false);
+            var session = new CancellationTokenSource();
+            lock (_sessionGate)
+            {
+                if (_ctsBot != null) { session.Dispose(); return; }
+                Interlocked.Increment(ref _generation);
+                _ctsBot = session;
+            }
+            try
+            {
+                IsRunning = true;
+                Configuration = config;
+                Index = 0;
+                BotData.BotState = BotData.State.Others;
+                _questDelayCounter = new Stopwatch();
+                _boostDelayCounter = new Stopwatch();
+                World.ItemDropped += OnItemDropped;
+                //Player.Quests.QuestsLoaded += OnQuestsLoaded; commented to change with initQuestList
+                Player.Quests.QuestCompleted += OnQuestCompleted;
+                _questDelayCounter.Start();
+                new SessionView(this, session).LoadAllQuests(); //Handles to load all quest within commandlist
+                this.LoadBankItems();
+                this.initQuestList(); //Quest Configuration related
+                CheckBoosts();
+                _boostDelayCounter.Start();
+                OptionsManager.Start();
+                BotData.BotMap = null;
+                BotData.BotCell = null;
+                BotData.BotPad = null;
+                BotData.BotSkill = null;
+                BotData.BotState = BotData.State.Others;
+                BotData.SkillSet.Clear();
+                for (int i = 0; i < Configuration.Skills.Count; i++)
+                {
+                    if (Configuration.Skills[i].Type == Skill.SkillType.Label)
+                    {
+                        BotData.SkillSet.Add(Configuration.Skills[i].Text.ToUpper(), i);
+                    }
+                }
+                Configuration.Instance.keepLagKiller = false;
+                lock (_sessionGate)
+                {
+                    if (_ctsBot == session)
+                        _botLoop = Task.Run(() => RunSession(session));
+                }
+            }
+            catch
+            {
+                StopSession(session);
+                throw;
+            }
+        }
+
+        public void Stop() => Transition(() => StopCore(_ctsBot));
+
+        private void StopSession(CancellationTokenSource session) => Transition(() => StopCore(session));
+
+        private async Task ExitIfStillStopped(int generation)
+        {
+            if (Player.CurrentState != Player.State.InCombat) return;
+            await Task.Delay(100).ConfigureAwait(false);
+            Transition(() =>
+            {
+                if (_ctsBot == null && generation == _generation) Player.refreshCell();
+            });
+        }
+
+        private void StopCore(CancellationTokenSource session)
+        {
+            Task loop;
+            lock (_sessionGate)
+            {
+                if (session == null || _ctsBot != session) return;
+                _ctsBot = null;
+                loop = _botLoop;
+                _botLoop = null;
+                StopQuestList();
+                StopBackGroundSpammer();
+            }
+            try { session.Cancel(false); }
+            catch (AggregateException ex) { Debug.WriteLine(ex); }
+            _ = (loop ?? Task.CompletedTask).ContinueWith(t => session.Dispose(), TaskScheduler.Default);
             World.ItemDropped -= OnItemDropped;
             //Player.Quests.QuestsLoaded -= OnQuestsLoaded;
             Player.Quests.QuestCompleted -= OnQuestCompleted;
-            _questDelayCounter.Stop();
-            _boostDelayCounter.Stop();
-            StopBackGroundSpammer();
-            IsRunning = false;
+            _questDelayCounter?.Stop();
+            _boostDelayCounter?.Stop();
+            _isRunning = false;
             _onCompletingQuest = false;
             paused = false;
             BotData.BotState = BotData.State.Others;
-            _ = Player.ExitCombat();
-            this.StopCommands();
+            _ = UiTasks.Observe(ExitIfStillStopped(_generation), nameof(ExitIfStillStopped));
+            _ = UiTasks.Observe(this.StopCommandsAsync(), nameof(BotUtilities.StopCommandsAsync));
             TauntCycle.Reset();
-            OptionsManager.SetLagKiller(Configuration.Instance.keepLagKiller || OptionsManager.LagKiller);
+            try { OptionsManager.SetLagKiller(Configuration.Instance.keepLagKiller || OptionsManager.LagKiller); }
+            finally { IsRunningChanged?.Invoke(false); }
         }
+        private volatile bool _paused;
         public bool paused
         {
-            get;
-            set;
+            get => _paused;
+            set => _paused = value;
         }
-        private async Task Activate()
+        // Commands can outlive cancellation. Give each run a view that cannot be
+        // redirected to another run by replacing the owner's cancellation source.
+        internal sealed class SessionView : IBotEngine
         {
-            if (Configuration.Quests.Count > 0)
-                StartQuestList();
+            private readonly Bot _owner;
+            private readonly CancellationTokenSource _session;
+            internal readonly Dictionary<int, Configuration> History = new Dictionary<int, Configuration>();
+            internal readonly Dictionary<int, int> Positions = new Dictionary<int, int>();
 
-            while (!_ctsBot.IsCancellationRequested)
+            internal SessionView(Bot owner, CancellationTokenSource session)
+            {
+                _owner = owner;
+                _session = session;
+                Token = session.Token;
+            }
+
+            internal CancellationToken Token { get; }
+            private bool Active => _owner._ctsBot == _session && !_session.IsCancellationRequested;
+            private void Check()
+            {
+                if (!Active) throw new OperationCanceledException("Bot session ended.");
+            }
+
+            public bool IsRunning
+            {
+                get => Active && _owner.IsRunning;
+                set { lock (_owner._sessionGate) { Check(); _owner.IsRunning = value; } }
+            }
+            public int Index
+            {
+                get { lock (_owner._sessionGate) { Check(); return _owner.Index; } }
+                set { lock (_owner._sessionGate) { Check(); _owner.Index = value; } }
+            }
+            public int CurrentConfiguration { get; set; }
+            public bool paused
+            {
+                get => Active && _owner.paused;
+                set { lock (_owner._sessionGate) { if (Active) _owner.paused = value; } }
+            }
+            public Configuration Configuration
+            {
+                get { lock (_owner._sessionGate) { Check(); return _owner.Configuration; } }
+                set { lock (_owner._sessionGate) { Check(); _owner.Configuration = value; } }
+            }
+            public bool IsVar(string value) => _owner.IsVar(value);
+            public string GetVar(string value) => _owner.GetVar(value);
+            public string ResolveVars(string value) { Check(); return _owner.ResolveVars(value); }
+            public void StartQuestList() => _owner.StartQuestList(_session);
+            public void StopQuestList() { lock (_owner._sessionGate) { if (Active) _owner.StopQuestList(); } }
+            public void Stop() => _owner.StopSession(_session);
+            public void Start(Configuration config) =>
+                _owner.Transition(() => { if (Active) _owner.StartCore(config); });
+
+            public event Action<bool> IsRunningChanged
+            {
+                add { Check(); _owner.IsRunningChanged += value; }
+                remove { _owner.IsRunningChanged -= value; }
+            }
+            public event Action<int> IndexChanged
+            {
+                add { Check(); _owner.IndexChanged += value; }
+                remove { _owner.IndexChanged -= value; }
+            }
+            public event Action<Configuration> ConfigurationChanged
+            {
+                add { Check(); _owner.ConfigurationChanged += value; }
+                remove { _owner.ConfigurationChanged -= value; }
+            }
+        }
+
+        private async Task RunSession(CancellationTokenSource session)
+        {
+            try { await Activate(session).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (session.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+                StopSession(session);
+            }
+        }
+
+        private async Task Activate(CancellationTokenSource session)
+        {
+            if (_ctsBot != session) return;
+            var view = new SessionView(this, session);
+            if (Configuration.Quests.Count > 0)
+                StartQuestList(session);
+
+            while (!session.IsCancellationRequested)
             {
                 if (Player.IsLoggedIn && !Player.IsAlive)
                 {
                     //Death handling system
                     OptionsManager.Stop(); //Ensure to stop provoke until respawned
                     World.SetSpawnPoint();
-                    await this.WaitUntil(() => Player.IsAlive, () => IsRunning && Player.IsLoggedIn, timeout: 10);
-                    await Task.Delay(1000);
-                    Index = Configuration.RestartUponDeath ? 0 : Index - 1;
+                    await view.WaitUntil(() => Player.IsAlive, () => view.IsRunning && Player.IsLoggedIn, timeout: 10);
+                    await Task.Delay(1000, session.Token);
+                    view.Index = view.Configuration.RestartUponDeath ? 0 : view.Index - 1;
                     OptionsManager.Start();
                 }
 
@@ -237,8 +405,12 @@ namespace Grimoire.Botting
                 {
                     //Relogin system
                     LogForm.Instance.AppendDebug($"[{DateTime.Now:HH:mm:ss}] Disconnected. Last cmd: [{Index}]{lastCommand}");
-                    StopQuestList();
-                    StopBackGroundSpammer();
+                    lock (_sessionGate)
+                    {
+                        if (_ctsBot != session) return;
+                        StopQuestList();
+                        StopBackGroundSpammer();
+                    }
                     World.LoadedShops.Clear();
 
                     if (Configuration.AutoRelogin)
@@ -252,12 +424,13 @@ namespace Grimoire.Botting
                         bool reloginOnAFK = OptionsManager.AFK;
 
                         OptionsManager.Stop();
-                        await AutoRelogin.Login(Configuration.Server, Configuration.RelogDelay, _ctsBot, Configuration.RelogRetryUponFailure);
-                        Index = 0;
-                        this.LoadAllQuests();
-                        this.LoadBankItems();
+                        await AutoRelogin.Login(Configuration.Server, Configuration.RelogDelay, session, Configuration.RelogRetryUponFailure);
+                        session.Token.ThrowIfCancellationRequested();
+                        view.Index = 0;
+                        view.LoadAllQuests();
+                        view.LoadBankItems();
                         if (Configuration.Quests.Count > 0)
-                            StartQuestList();
+                            StartQuestList(session);
                         LogForm.Instance.AppendDebug($"[{DateTime.Now:HH:mm:ss}] Relogin success.");
 
                         OptionsManager.InfiniteRange = infiniteRange;
@@ -271,208 +444,317 @@ namespace Grimoire.Botting
                     }
                     else
                     {
-                        Stop();
+                        StopSession(session);
                         return;
                     }
                 }
 
-                if (_ctsBot.IsCancellationRequested)
+                if (session.IsCancellationRequested)
                     return;
 
                 if (Configuration.RestIfHp)
-                    await RestHealth();
+                    await RestIfNeeded(view, true);
 
                 if (Configuration.RestIfMp)
-                    await RestMana();
+                    await RestIfNeeded(view, false);
 
-                if (_ctsBot.IsCancellationRequested)
+                if (session.IsCancellationRequested)
                     return;
 
                 IndexChanged?.Invoke(Index);
-                IBotCommand cmd = Configuration.Commands[Index];
+                IBotCommand cmd = view.Configuration.Commands[view.Index];
                 if (cmd is CmdBackgroundPacket)
                 {
-                    ToggleSpammer(cmd);
+                    ToggleSpammer((CmdBackgroundPacket)cmd, session);
                 }
                 else
                 {
                     lastCommand = cmd.ToString();
                     while (paused) //Might be useful for handler uses in the future
-                        await Task.Delay(100);
-                    await cmd.Execute(this);
+                        await Task.Delay(100, session.Token);
+                    session.Token.ThrowIfCancellationRequested();
+                    await cmd.Execute(view);
                 }
 
-                if (_ctsBot.IsCancellationRequested)
+                if (session.IsCancellationRequested)
                     return;
 
                 if (Configuration.BotDelay > 0 &&
                     (!Configuration.SkipDelayIndexIf || Configuration.SkipDelayIndexIf && cmd.RequiresDelay()))
-                    await Task.Delay(_config.BotDelay);
+                    await Task.Delay(_config.BotDelay, session.Token);
 
-                if (_ctsBot.IsCancellationRequested)
+                if (session.IsCancellationRequested)
                     return;
 
                 if (Configuration.Boosts.Count > 0)
                     CheckBoosts();
 
-                if (!_ctsBot.IsCancellationRequested)
-                    Index++;
+                if (!session.IsCancellationRequested)
+                    view.Index++;
             }
         }
 
-        private Dictionary<int, int> qFailures = new Dictionary<int, int>();
+        public void StartQuestList() => StartQuestList(_ctsBot);
 
-        public async void StartQuestList()
+        private void StartQuestList(CancellationTokenSource session)
         {
-            if (_ctsQuestList != null && !_ctsQuestList.IsCancellationRequested)
-                StopQuestList(); //Ensure restarting QuestList
-            cacheQuestList();
-            if (_questListCache.Count == 0)
-                return;
-            //Moved to Avoid creating tokens when no QList at all
-
-            _ctsQuestList = new CancellationTokenSource();
-            var token = _ctsQuestList.Token;
-            int questDelay = (int)BotManager.Instance.numQuestDelay.Value;
-
-            LogForm.Instance.devDebug($"QuestList Started");
-            qFailures.Clear();
-            foreach (var quest in Configuration.Quests)
+            lock (_sessionGate)
             {
-                qFailures.Add(quest.Id, 0);
-            }
-
-            try
-            {
-                while (!_ctsBot.IsCancellationRequested && !token.IsCancellationRequested && Player.IsLoggedIn)
+                if (session == null || _ctsBot != session) return;
+                StopQuestList();
+                cacheQuestList();
+                var quests = _questListCache.Values.ToArray();
+                if (quests.Length == 0) return;
+                var source = new CancellationTokenSource();
+                _ctsQuestList = source;
+                _ = Task.Run(async () =>
                 {
-                    Quest quest = null;
-
-                    foreach (var q in _questListCache.Values)
+                    try { await RunQuestList(quests, source.Token).ConfigureAwait(false); }
+                    catch (Exception ex) { Debug.WriteLine(ex); }
+                    finally
                     {
-                        if (q.CanComplete)
+                        lock (_sessionGate)
                         {
-                            quest = q;
-                            break;
+                            if (_ctsQuestList == source) _ctsQuestList = null;
+                            source.Dispose();
                         }
                     }
+                });
+            }
+        }
+
+        private async Task RunQuestList(Quest[] quests, CancellationToken token)
+        {
+            int questDelay = BotManager.QuestDelayMs;
+            var qFailures = new Dictionary<int, int>();
+            var pendingCheck = new HashSet<int>();
+
+            LogForm.ExistingInstance?.devDebug($"QuestList Started (interval={questDelay}ms)");
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
                     await Task.Delay(questDelay, token);
-                    if (quest != null)
+                    if (token.IsCancellationRequested)
+                        break;
+                    if (!Player.IsLoggedIn)
+                        continue;
+
+                    foreach (var q in quests)
                     {
-                        BotData.State TempState = BotData.BotState;
-                        BotData.BotState = BotData.State.Quest;
-                        _onCompletingQuest = true;
+                        if (token.IsCancellationRequested || !Player.IsLoggedIn)
+                            break;
 
-                        quest.Complete();
-                        await Task.Delay(questDelay, token);
-
-                        if (quest.CanComplete)
+                        try
                         {
-                            int f = qFailures[quest.Id];
-                            if (f >= 5)
+                            if (!Player.Quests.CanComplete(q.Id))
                             {
-                                Player.Logout();
-                                LogForm.Instance.AppendDebug($"[{DateTime.Now:HH:mm:ss}] Failed to complete quest [{quest.Id}] {f} times.");
+                                pendingCheck.Remove(q.Id);
+                                qFailures[q.Id] = 0;
+                                continue;
                             }
-                            else
+
+                            if (pendingCheck.Contains(q.Id))
                             {
+                                int f = qFailures.TryGetValue(q.Id, out int curF) ? curF : 0;
+                                if (q.SafeRelogin && f >= 5)
+                                {
+                                    Player.Logout();
+                                    LogForm.ExistingInstance?.AppendDebug($"[{DateTime.Now:HH:mm:ss}] Failed to complete quest [{q.Id}] {f} times.");
+                                    break;
+                                }
                                 f++;
-                                qFailures[quest.Id] = f;
-                                Console.WriteLine($"qFailures[{quest.Id}] : {f}");
+                                qFailures[q.Id] = f;
+                                Console.WriteLine($"qFailures[{q.Id}] : {f}");
+                            }
+
+                            lock (_sessionGate)
+                            {
+                                if (token.IsCancellationRequested) return;
+                                _beforeQuest = BotData.BotState;
+                                BotData.BotState = BotData.State.Quest;
+                                _onCompletingQuest = true;
+                            }
+                            try
+                            {
+                                CompleteQuestListEntry(q);
+                                pendingCheck.Add(q.Id);
+                                LogForm.ExistingInstance?.AppendDebug($"[Quest List] Auto turned in quest {q.Id}");
+                                await Task.Delay(500, token);
+                            }
+                            finally
+                            {
+                                lock (_sessionGate)
+                                {
+                                    if (!token.IsCancellationRequested)
+                                    {
+                                        BotData.BotState = _beforeQuest;
+                                        _onCompletingQuest = false;
+                                    }
+                                }
                             }
                         }
-                        else
+                        catch (TaskCanceledException)
                         {
-                            qFailures[quest.Id] = 0;
+                            throw;
                         }
-
-                        BotData.BotState = TempState;
-                        _onCompletingQuest = false;
+                        catch (ObjectDisposedException)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex)
+                        {
+                            LogForm.ExistingInstance?.AppendDebug($"[Quest List] Error completing quest {q.Id}: {ex.Message}");
+                        }
                     }
                 }
             }
             catch (TaskCanceledException)
             {
             }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        private static void CompleteQuestListEntry(Quest q)
+        {
+            if (q == null) return;
+
+            if (string.IsNullOrEmpty(q.ItemId))
+            {
+                Player.Quests.Complete(q.Id);
+                return;
+            }
+
+            string targetItemId = q.ItemId;
+            if (targetItemId.Equals("-1", StringComparison.Ordinal))
+            {
+                try
+                {
+                    var fullQ = Player.Quests.Quest(q.Id);
+                    if (fullQ?.selectRewards != null && fullQ.selectRewards.Count > 0)
+                    {
+                        var inv = Player.Inventory.Cache;
+                        var bank = Player.Bank.Cache;
+                        foreach (var item in fullQ.selectRewards)
+                        {
+                            if (!Player.Inventory.ContainsItem(item, inv) &&
+                                !Player.Bank.ContainsItem(item, bank))
+                            {
+                                targetItemId = item.Id.ToString();
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // Use FireAndForget string overload matching QuestPinnerForm (qty=1, no getMax() burst/crash)
+            Flash.Call("Complete", q.Id.ToString(), "1", targetItemId);
         }
 
         public void StopQuestList()
         {
-            _onCompletingQuest = false;
-            _ctsQuestList?.Cancel();
-            _ctsQuestList?.Dispose();
+            lock (_sessionGate)
+            {
+                if (_onCompletingQuest && BotData.BotState == BotData.State.Quest)
+                    BotData.BotState = _beforeQuest;
+                _onCompletingQuest = false;
+                var source = _ctsQuestList;
+                _ctsQuestList = null;
+                source?.Cancel();
+            }
         }
 
         public void StopBackGroundSpammer()
         {
-            _bsLabels.Clear();
-        }
-
-        private async void ToggleSpammer(IBotCommand cmd)
-        {
-            CmdBackgroundPacket bSpammer = (CmdBackgroundPacket)cmd;
-            switch (bSpammer.ActionW)
+            lock (_sessionGate)
             {
-                case CmdBackgroundPacket.Action.ADD:
-                    _bsLabels.Add(bSpammer.Label);
-                    break;
-
-                case CmdBackgroundPacket.Action.STOP:
-                    _bsLabels.RemoveAll(label => label == bSpammer.Label);
-                    break;
-            }
-
-            while (_bsLabels.Contains(bSpammer.Label) && bSpammer.Packet != null)
-            {
-                if (!_onCompletingQuest)
-                {
-                    await Proxy.Instance.SendToServer(bSpammer.Packet);
-                    await Task.Delay(bSpammer.Delay);
-                }
-                else
-                {
-                    await Task.Delay(100);
-                }
+                var jobs = _backgroundJobs.Values.ToArray();
+                _backgroundJobs.Clear();
+                foreach (var source in jobs) source.Cancel();
             }
         }
 
-        private async Task RestHealth()
+        private void ToggleSpammer(CmdBackgroundPacket command, CancellationTokenSource session)
         {
-            if (Player.Health / (double)Player.HealthMax <= Configuration.RestHp / 100.0)
+            var label = command.Label ?? string.Empty;
+            lock (_sessionGate)
             {
-                BotData.State TempState = BotData.BotState;
+                if (_ctsBot != session) return;
+                if (_backgroundJobs.TryGetValue(label, out var old))
+                {
+                    if (command.ActionW == CmdBackgroundPacket.Action.ADD) return;
+                    _backgroundJobs.Remove(label);
+                    old.Cancel();
+                }
+                if (command.ActionW != CmdBackgroundPacket.Action.ADD || command.Packet == null) return;
+                var source = new CancellationTokenSource();
+                _backgroundJobs.Add(label, source);
+                _ = RunBackgroundJob(command, label, source);
+            }
+        }
+
+        private async Task RunBackgroundJob(CmdBackgroundPacket command, string label, CancellationTokenSource source)
+        {
+            var token = source.Token;
+            try
+            {
+                await Task.Yield();
+                while (!token.IsCancellationRequested && command.Packet != null)
+                {
+                    bool busy = _onCompletingQuest;
+                    if (!busy) await Proxy.Instance.SendToServer(command.Packet).ConfigureAwait(false);
+                    await Task.Delay(busy ? 100 : Math.Max(1, command.Delay), token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+            finally
+            {
+                lock (_sessionGate)
+                {
+                    if (_backgroundJobs.TryGetValue(label, out var current) && current == source)
+                        _backgroundJobs.Remove(label);
+                    source.Dispose();
+                }
+            }
+        }
+
+        private async Task RestIfNeeded(SessionView view, bool health)
+        {
+            var config = view.Configuration;
+            double ratio = health ? Player.Health / (double)Player.HealthMax : Player.Mana / (double)Player.ManaMax;
+            if (!(ratio <= (health ? config.RestHp : config.RestMp) / 100.0)) return;
+            var previous = BotData.BotState;
+            bool provoke = config.ProvokeMonsters;
+            lock (_sessionGate)
+            {
+                if (!view.IsRunning) return;
                 BotData.BotState = BotData.State.Rest;
-                bool provokeMons = this.Configuration.ProvokeMonsters;
-                if (provokeMons) this.Configuration.ProvokeMonsters = false;
-                if (Configuration.ExitCombatBeforeRest)
+                config.ProvokeMonsters = false;
+            }
+            try
+            {
+                if (config.ExitCombatBeforeRest)
                 {
                     Player.refreshCell();
-                    await Task.Delay(2000);
+                    await Task.Delay(2000, view.Token);
                 }
+                if (!view.IsRunning) return;
                 Player.Rest();
-                await this.WaitUntil(() => Player.Health >= Player.HealthMax);
-                BotData.BotState = TempState;
-                if (provokeMons) this.Configuration.ProvokeMonsters = true;
+                await view.WaitUntil(() => health ? Player.Health >= Player.HealthMax : Player.Mana >= Player.ManaMax);
             }
-        }
-
-        private async Task RestMana()
-        {
-            if (Player.Mana / (double)Player.ManaMax <= Configuration.RestMp / 100.0)
+            finally
             {
-                BotData.State TempState = BotData.BotState;
-                BotData.BotState = BotData.State.Rest;
-                bool provokeMons = this.Configuration.ProvokeMonsters;
-                if (provokeMons) this.Configuration.ProvokeMonsters = false;
-                if (Configuration.ExitCombatBeforeRest)
+                lock (_sessionGate)
                 {
-                    Player.refreshCell();
-                    await Task.Delay(2000);
+                    if (view.IsRunning) BotData.BotState = previous;
+                    if (provoke && (view.IsRunning || !ReferenceEquals(config, Configuration) || _ctsBot == null))
+                        config.ProvokeMonsters = true;
                 }
-                Player.Rest();
-                await this.WaitUntil(() => Player.Mana >= Player.ManaMax);
-                BotData.BotState = TempState;
-                if (provokeMons) this.Configuration.ProvokeMonsters = true;
             }
         }
 
@@ -491,7 +773,10 @@ namespace Grimoire.Botting
             }
         }
 
-        private async void OnItemDropped(InventoryItem drop)
+        private void OnItemDropped(InventoryItem drop) =>
+            _ = Grimoire.UI.UiTasks.Observe(OnItemDroppedAsync(drop), nameof(OnItemDropped));
+
+        private async System.Threading.Tasks.Task OnItemDroppedAsync(InventoryItem drop)
         {
             if (drop == null) return;
             NotifyDrop(drop);
@@ -515,14 +800,18 @@ namespace Grimoire.Botting
             }
         }
 
+        private static int _beeping;
         private void NotifyDrop(InventoryItem drop)
         {
             if (Configuration.NotifyUponDrop.Count > 0 && Configuration.NotifyUponDrop.Any((string d) => d.EqualsIgnoreCase(drop.Name)))
             {
-                for (int i = 0; i < 10; i++)
+                if (System.Threading.Interlocked.Exchange(ref _beeping, 1) != 0) return;
+                _ = Task.Run(() =>
                 {
-                    Console.Beep();
-                }
+                    try { for (int i = 0; i < 10; i++) Console.Beep(); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    finally { System.Threading.Interlocked.Exchange(ref _beeping, 0); }
+                });
             }
         }
 
@@ -554,55 +843,62 @@ namespace Grimoire.Botting
         }*/
         private void cacheQuestList()
         {
-            _questListCache.Clear();
-            foreach (var q in Configuration.Quests)
-                _questListCache[q.Id] = q;
+            var next = new Dictionary<int, Quest>();
+            foreach (var q in Configuration.Quests) next[q.Id] = q;
+            _questListCache = next;
         }
         private void initQuestList()
         {
             //triggers when Loading the quest for the first time
             cacheQuestList();
 
-            if (_questListCache.Count <= 0)
-                return;
-
+            var session = _ctsBot;
+            var quests = _questListCache.Values.ToArray();
+            if (session == null || quests.Length == 0) return;
+            paused = true;
             Task.Run(async () =>
             {
-                paused = true;
-                int total = _questListCache.Count;
-                int i = 0;
-                await Task.Delay(100);
-                foreach (var q in _questListCache.Values)
+                try
                 {
-                    await BotUtilities.WaitUntil(() => Player.Quests.HasQuest(q.Id), interval: 500);
-                    i++;
-                    if (total >= 4)
+                    int total = quests.Length;
+                    int i = 0;
+                    await Task.Delay(100);
+                    foreach (var q in quests)
                     {
-                        LogForm.Instance.devDebug($"Accepting Quest (Ghost) : {q} [{i}/{total}]");
-                        await Task.Delay(600);
-                        q.GhostAccept();
+                        await BotUtilities.WaitUntil(() => _ctsBot != session || Player.Quests.HasQuest(q.Id), interval: 500);
+                        if (_ctsBot != session) return;
+                        i++;
+                        if (total >= 4)
+                        {
+                            LogForm.Instance.devDebug($"Accepting Quest (Ghost) : {q} [{i}/{total}]");
+                            await Task.Delay(600);
+                            if (_ctsBot != session) return;
+                            q.GhostAccept();
+                        }
+                        else if (!q.IsInProgress)
+                        {
+                            LogForm.Instance.devDebug($"Accepting Quest : {q} [{i}/{total}]");
+                            await Task.Delay(1000);
+                            if (_ctsBot != session) return;
+                            q.Accept();
+                        }
+                        else LogForm.Instance.devDebug($"Quest [{i}/{total}]: {q} Alr accepted");
                     }
-                    else if (!q.IsInProgress)
-                    {
-                        LogForm.Instance.devDebug($"Accepting Quest : {q} [{i}/{total}]");
-                        await Task.Delay(1000);
-                        q.Accept();
-                    }
-                    else LogForm.Instance.devDebug($"Quest [{i}/{total}]: {q} Alr accepted");
                 }
-                paused = false;
+                finally { if (_ctsBot == session) paused = false; }
             });
         }
-        private Dictionary<int, Quest> _questListCache = new Dictionary<int, Quest>();
+        private volatile Dictionary<int, Quest> _questListCache = new Dictionary<int, Quest>();
         private void OnQuestCompleted(CompletedQuest quest)
         {
-            if (!_questListCache.TryGetValue(quest.Id, out var q))
+            var session = _ctsBot;
+            if (session == null || !_questListCache.TryGetValue(quest.Id, out var q))
                 return;
 
             Task.Run(async () =>
             {
                 await Task.Delay(600);
-                q.GhostAccept();
+                if (_ctsBot == session) q.GhostAccept();
                 // Configuration.Quests.FirstOrDefault((Quest q) => q.Id == quest.Id)?.GhostAccept();
             });
         }

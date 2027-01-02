@@ -55,7 +55,7 @@ namespace Grimoire.Game
 
         public bool IsExpired()
         {
-            return Environment.TickCount >= ExpireTime;
+            return unchecked(Environment.TickCount - ExpireTime) >= 0;
         }
 
         //in miliseconds
@@ -74,19 +74,26 @@ namespace Grimoire.Game
         private Dictionary<string, PlayerAura> auras = new
         Dictionary<string, PlayerAura>(StringComparer.OrdinalIgnoreCase);
 
+        private readonly object _gate = new object();
         private AuraManager() { }
         public static AuraManager EnemyAura(int monsterId)
         {
-            if (!_enemyAuras.TryGetValue(monsterId, out AuraManager manager))
+            lock (_enemyAuras)
             {
-                manager = new AuraManager();
-                _enemyAuras[monsterId] = manager;
+                if (!_enemyAuras.TryGetValue(monsterId, out AuraManager manager))
+                {
+                    manager = new AuraManager();
+                    _enemyAuras[monsterId] = manager;
+                }
+                return manager;
             }
-            return manager;
         }
         public static void resetMonsterAura()
         {
-            _enemyAuras.Clear();
+            lock (_enemyAuras)
+            {
+                _enemyAuras.Clear();
+            }
         }
 
         public static List<AuraSnapshot> GetSnapshots(string subject = "Self")
@@ -135,83 +142,95 @@ namespace Grimoire.Game
 
         public void ApplyAura(string name, double value, int duration)
         {
-            if (auras.TryGetValue(name, out PlayerAura aura))
-                aura.Refresh(value, duration);
-            else
-                auras[name] = new PlayerAura(name, value, duration);
+            lock (_gate)
+            {
+                if (auras.TryGetValue(name, out PlayerAura aura))
+                    aura.Refresh(value, duration);
+                else
+                    auras[name] = new PlayerAura(name, value, duration);
+            }
         }
         public void AuraIncrement(string name)
         {
-            if (auras.TryGetValue(name, out PlayerAura aura))
-                aura.Value++;
-            aura.Refresh(aura.Duration);
+            lock (_gate)
+            {
+                if (auras.TryGetValue(name, out PlayerAura aura))
+                {
+                    aura.Value++;
+                    aura.Refresh(aura.Duration);
+                }
+            }
         }
 
         public void RemoveAura(string name)
         {
-            auras.Remove(name);
+            lock (_gate)
+            {
+                auras.Remove(name);
+            }
         }
 
         public bool HasAura(string name)
         {
-            if (auras.ContainsKey(name))
-                return true;
-
-            var snap = GetSnapshots("Self").FirstOrDefault(a => a.Name.EqualsIgnoreCase(name));
-            return snap != null;
+            lock (_gate)
+                if (auras.TryGetValue(name, out var aura) && !aura.IsExpired()) return true;
+            return this == SelfAura && GetSnapshots("Self").Any(a => a.Name.EqualsIgnoreCase(name));
         }
 
         public double GetValue(string name)
         {
-            var snap = GetSnapshots("Self").FirstOrDefault(a => a.Name.EqualsIgnoreCase(name));
-            if (snap != null)
-                return snap.Stacks;
-
-            if (auras.TryGetValue(name, out PlayerAura aura) && !aura.IsExpired())
-            {
-                if (aura.Value <= 1)
-                    aura.Value = 1;
-                return aura.Value;
-            }
-
-            return 0;
+            lock (_gate)
+                if (auras.TryGetValue(name, out var aura) && !aura.IsExpired())
+                    return Math.Max(1, aura.Value);
+            return this == SelfAura
+                ? GetSnapshots("Self").FirstOrDefault(a => a.Name.EqualsIgnoreCase(name))?.Stacks ?? 0
+                : 0;
         }
 
         public int GetRemainingTime(string name)
         {
-            return auras.TryGetValue(name, out PlayerAura aura)
-                ? aura.RemainingTime()
-                : 0;
+            lock (_gate)
+            {
+                return auras.TryGetValue(name, out PlayerAura aura)
+                    ? aura.RemainingTime()
+                    : 0;
+            }
         }
 
         public void ClearAllAura(bool forceClean = false)
         {
-            Dictionary<string, PlayerAura> addback = new Dictionary<string, PlayerAura>(StringComparer.OrdinalIgnoreCase);
-            if (forceClean)
+            lock (_gate)
             {
+                Dictionary<string, PlayerAura> addback = new Dictionary<string, PlayerAura>(StringComparer.OrdinalIgnoreCase);
+                if (forceClean)
+                {
+                    auras = addback;
+                    return;
+                }
+
+                foreach (PlayerAura aura in auras.Values)
+                {
+                    if (TE.Any(filter => aura.Name.ContainsIgnoreCase(filter)))
+                        addback.Add(aura.Name, aura);
+                }
+
                 auras = addback;
-                return;
             }
-
-            foreach (PlayerAura aura in auras.Values)
-            {
-                if (TE.Any(filter => aura.Name.ContainsIgnoreCase(filter)))
-                    addback.Add(aura.Name, aura);
-            }
-
-            auras = addback;
         }
         private string[] TE = { "Fate", "Sage", "Body", "Might", "Elixir" };
 
         public void Update()
         {
-            var expired = auras
-                .Where(a => a.Value.IsExpired())
-                .Select(a => a.Key)
-                .ToList();
+            lock (_gate)
+            {
+                var expired = auras
+                    .Where(a => a.Value.IsExpired())
+                    .Select(a => a.Key)
+                    .ToList();
 
-            foreach (var key in expired)
-                RemoveAura(key);
+                foreach (var key in expired)
+                    RemoveAura(key);
+            }
         }
     }
 }

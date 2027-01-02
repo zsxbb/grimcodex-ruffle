@@ -17,19 +17,17 @@ namespace Grimoire.Game.Data
                 return;
 
             //LogForm.Instance.devDebug("[Quest Tree Refreshed]");
-            int oldCount = _questCache?.Count ?? 0;
-            _questCache = Flash.Call<List<Quest>>("GetQuestTree", Array.Empty<string>()) ?? new List<Quest>();
+            _dirty = false;
+            var fresh = Flash.Call<List<Quest>>("GetQuestTree", Array.Empty<string>());
+            if (fresh == null) _dirty = true;
+            _questCache = fresh ?? _questCache ?? new List<Quest>();
             _questById = _questCache
                          .Where(q => q.Id > 0)
                          .GroupBy(q => q.Id)
                          .ToDictionary(g => g.Key, g => g.First());
 
-            if (oldCount != _questCache.Count || force)
-                _dirty = false;
-
-            //LogForm.Instance.devDebug($"Quests count : {_questCache.Count}");
         }
-        private bool _dirty;
+        private volatile bool _dirty;
         public List<Quest> QuestTree
         {
             get
@@ -69,7 +67,7 @@ namespace Grimoire.Game.Data
 
         public void Complete(string questId) => Flash.Call("Complete", questId);
 
-        public void Complete(string questId, string itemId) => Flash.Call("Complete", itemId, bool.TrueString);
+        public void Complete(string questId, string itemId) => Flash.Call("Complete", questId, "1", itemId, bool.TrueString);
 
         public void Load(int id)
         {

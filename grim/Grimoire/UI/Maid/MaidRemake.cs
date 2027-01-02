@@ -72,10 +72,25 @@ namespace Grimoire.UI.Maid
         private string selectedPreset => cmbPreset.SelectedItem?.ToString() ?? "";
         Stopwatch stopwatch = new Stopwatch();
 
+        private volatile string _specialMessages;
         public MaidRemake()
         {
             _instance = this;
             InitializeComponent();
+            Disposed += (s, e) =>
+            {
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= AnimsMsgHandler;
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= AntiCounterHandler;
+                Proxy.Instance.UnregisterHandler(PartyInvitationHandler);
+                Proxy.Instance.UnregisterHandler(PartyChatHandler);
+                Proxy.Instance.UnregisterHandler(RedMsgHandler);
+                Proxy.Instance.UnregisterHandler(CJHandler);
+                Proxy.Instance.UnregisterHandler(JoinMapHandler);
+                Proxy.Instance.UnregisterHandler(CopyWalkHandler);
+                ResetToken(false);
+            };
+            _specialMessages = tbSpecialMsg.Text;
+            tbSpecialMsg.TextChanged += (s, e) => _specialMessages = tbSpecialMsg.Text;
 
             KeyPreview = true;
 
@@ -87,7 +102,7 @@ namespace Grimoire.UI.Maid
             this.Text = $"Maid Remake";
 
             if (cbAntiCounter.Checked)
-                Flash.FlashCall2 += AntiCounterHandler;
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer += AntiCounterHandler;
             if (cbPartyCmd.Checked)
             {
                 Proxy.Instance.RegisterHandler(PartyInvitationHandler);
@@ -116,8 +131,13 @@ namespace Grimoire.UI.Maid
             }
         }
 
-        private async void cbEnablePlugin_CheckedChanged(object sender, EventArgs e)
+        private int _loopVersion;
+        private void cbEnablePlugin_CheckedChanged(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(cbEnablePlugin_CheckedChangedAsync(sender, e), nameof(cbEnablePlugin_CheckedChanged));
+
+        private async System.Threading.Tasks.Task cbEnablePlugin_CheckedChangedAsync(object sender, EventArgs e)
         {
+            int version = ++_loopVersion;
             resetSpecials();
             bool toggle = cbEnablePlugin.Checked;
             Root.Instance?.RefreshMaidActive();
@@ -127,8 +147,8 @@ namespace Grimoire.UI.Maid
                 startUI();
 
                 int gotoTry = 0;
-                string equippedclass = Player.EquippedClass.ToLower();
-                var skillproperties = Flash.Instance.GetGameObject<List<JObject>>("world.actions.active");
+                var skillproperties = await Task.Run(() => Flash.Instance.GetGameObject<List<JObject>>("world.actions.active"));
+                if (version != _loopVersion || IsDisposed || !cbEnablePlugin.Checked) return;
 
                 string[] skillList = tbSkillList.Text.Split(',');
                 int skillIndex = 0;
@@ -149,7 +169,7 @@ namespace Grimoire.UI.Maid
                     Proxy.Instance.RegisterHandler(CopyWalkHandler);
 
                 if (cbSpecialAnims.Checked)
-                    Flash.FlashCall2 += AnimsMsgHandler;
+                    Grimoire.Networking.Proxy.Instance.ReceivedFromServer += AnimsMsgHandler;
 
                 // The main loop checks the master before the first attack as well as on retries.
             if (cbAttackPriority.Checked)
@@ -173,39 +193,48 @@ namespace Grimoire.UI.Maid
                 //    useSkill("5", true);
                 OptionsManager.SetInfiniteRange();
 
-                while (cbEnablePlugin.Checked)
+                while (version == _loopVersion && !IsDisposed && cbEnablePlugin.Checked)
                 {
                     try
                     {
-                        // while player is logout -> do delay (2s), wait first join, do first join delay
-                        if (cbEnablePlugin.Checked && !Player.IsLoggedIn)
+                        var live = await Task.Run(Player.CombatStatus);
+                        if (version != _loopVersion || IsDisposed || !cbEnablePlugin.Checked) return;
+                        if (!live.Value<bool>("loggedIn"))
+                        {
                             await waitForFirstJoin();
-
-                        // plugin disabled
-                        if (!cbEnablePlugin.Checked)
-                            return;
-
-                        // starting the plugin
-                        if (onPause || TravelPaused || World.IsMapLoading || !Player.IsLoggedIn)
-                    {
-                        await Task.Delay(200);
-                        continue;
-                    }
-                    string master = targetUsername;
-                    bool follow = !cbUnfollow.Checked && !string.IsNullOrWhiteSpace(master) &&
-                        !string.Equals(master, Player.Username, StringComparison.OrdinalIgnoreCase);
-                    bool sameRoom = !follow || isPlayerInMyRoom;
-                    if (follow && sameRoom && !isPlayerInMyCell)
-                    {
-                        await gotoTarget(targetUsername);
-                        await Task.Delay(500);
-                        continue;
-                    }
-                    if (sameRoom)
+                            continue;
+                        }
+                        if (onPause || TravelPaused || live.Value<bool>("loading"))
+                        {
+                            await Task.Delay(200);
+                            continue;
+                        }
+                        string master = targetUsername;
+                        bool follow = !cbUnfollow.Checked && !string.IsNullOrWhiteSpace(master);
+                        bool sameRoom = true;
+                        if (follow)
+                        {
+                            var location = await Task.Run(() =>
+                            {
+                                if (string.Equals(master, Player.Username, StringComparison.OrdinalIgnoreCase)) return 2;
+                                if (!IsPlayerInMap(master)) return 0;
+                                return Flash.Call<bool>("GetCellPlayers", new[] { master }) ? 2 : 1;
+                            });
+                            if (version != _loopVersion || IsDisposed || !cbEnablePlugin.Checked) return;
+                            if (master != targetUsername || cbUnfollow.Checked || TravelPaused || onPause) continue;
+                            sameRoom = location != 0;
+                            if (location == 1)
+                            {
+                                await gotoTarget(targetUsername);
+                                await Task.Delay(500);
+                                continue;
+                            }
+                        }
+                        if (sameRoom)
                         {
                             gotoTry = 0;
 
-                            if (!Player.IsAlive)
+                            if (live.Value<int>("hp") <= 0)
                             {
                                 skillIndex = 0;
                                 World.SetSpawnPoint();
@@ -214,7 +243,7 @@ namespace Grimoire.UI.Maid
                                 continue;
                             }
 
-                            if (cbUseHeal.Checked && tbHealSkill.Text != String.Empty && isHealthUnder(healthPercent))
+                            if (cbUseHeal.Checked && tbHealSkill.Text != String.Empty && live.Value<int>("hp") <= (long)live.Value<int>("maxHp") * healthPercent / 100)
                             {
                                 useSkill(healSkill[healIndex]);
                                 //Player.UseSkill(healSkill[healIndex]);
@@ -291,7 +320,7 @@ namespace Grimoire.UI.Maid
                                 //For class with some aura detection or Ultragramiel boss fight
                                 await SpecialCombo();
                                 if (tauntTask == null)
-                                    taunt();
+                                    await taunt();
 
                                 if (cbWaitSkill.Checked && Player.SkillAvailable(skillList[skillIndex]) > 0)
                                     continue;
@@ -351,7 +380,7 @@ namespace Grimoire.UI.Maid
 
                         await Task.Delay(skillDelay);
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); await Task.Delay(200); }
                 }
             }
             else
@@ -390,7 +419,7 @@ namespace Grimoire.UI.Maid
         private void equipEnrage()
         {
             InventoryItem item = Player.Inventory.Items.FirstOrDefault((InventoryItem i) => i.Name.Equals("Scroll of Enrage") && i.IsEquippable);
-            if (!item.IsEquipped)
+            if (item != null && !item.IsEquipped)
             {
                 Player.EquipPotion(item.Id, item.Description, item.File, item.Name);
                 _ = Task.Run(async () =>
@@ -401,7 +430,7 @@ namespace Grimoire.UI.Maid
             }
         }
 
-        private void taunt()
+        private async Task taunt()
         {
             if (tbSpecialMsg.Text.StartsWith("tc;", StringComparison.OrdinalIgnoreCase))
             {
@@ -423,9 +452,10 @@ namespace Grimoire.UI.Maid
 
                     if (parts.Length > 3 && !int.TryParse(parts[3], out second))
                         throw new Exception("Seconds isn't a valid number!");
-                    if (parts.Length > 4 && !int.TryParse(parts[4], out order))
+                    if (parts.Length > 4 && int.TryParse(parts[4], out order))
                         order -= 1;
 
+                    if (cycle <= 0 || second <= 0) throw new ArgumentOutOfRangeException("cycle/seconds");
                     if (tauntTask == null && World.IsMonsterAvailable(mon))
                     {
                         ResetToken(true);
@@ -444,9 +474,9 @@ namespace Grimoire.UI.Maid
                         MessageBoxIcon.Warning
                     )
                     );
-                    Task.Delay(2000);
+                    await Task.Delay(2000);
                     stopMaid();
-                    Task.Delay(200);
+                    await Task.Delay(200);
                     Player.refreshCell();
                     tbSpecialMsg.Text = $"tc;2;*;12;<order 1-4>(optional)";
                 }
@@ -628,15 +658,13 @@ namespace Grimoire.UI.Maid
         private CancellationTokenSource cts;
         private void ResetToken(bool createNew)
         {
-            if (cts != null)
-            {
-                cts.Cancel();
-                cts.Dispose();
-                cts = null;
-            }
+            var previous = cts;
+            var task = tauntTask;
+            cts = createNew ? new CancellationTokenSource() : null;
             tauntTask = null;
-            if (createNew)
-                cts = new CancellationTokenSource();
+            if (previous == null) return;
+            previous.Cancel();
+            _ = (task ?? Task.CompletedTask).ContinueWith(t => previous.Dispose(), TaskScheduler.Default);
         }
         private async Task cycleTaunt(int cycle = 2, string mon = "*", int second = 12, int count = -1)
         {
@@ -644,12 +672,16 @@ namespace Grimoire.UI.Maid
             {
                 count = cmbGotoUsername.Items.IndexOf(Player.Username.ToLower());
             }
+            if (cycle <= 0) return;
             if (count > cycle)
             {
                 count %= cycle;
             }
             debug($"Executing tauntcycle with Cycle = {cycle}, Every {second}s, initial taunt at {second / cycle * count}s");
-            while (World.IsMonsterAvailable(mon) && !cts.IsCancellationRequested)
+            var active = cts;
+            if (active == null) return;
+            var token = active.Token;
+            while (active == cts && !token.IsCancellationRequested && World.IsMonsterAvailable(mon))
             {
                 if (count <= 0)
                 {
@@ -661,37 +693,18 @@ namespace Grimoire.UI.Maid
                 else
                     debug($"Count = {count}");
                 count--;
-                await Task.Delay(second / cycle * 1000);
+                try { await Task.Delay((int)Math.Max(100, Math.Min(int.MaxValue, (long)second * 1000 / cycle)), token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             }
+            if (active != cts) return;
             debug($"Monster no longer detected, stopping taunt cycle");
-            ResetToken(true);
+            ResetToken(false);
         }
         #endregion
-        private Grimoire.Networking.Message CreateMessage(string raw)
+        private void AnimsMsgHandler(Grimoire.Networking.Message message)
         {
-            if (raw != null && raw.Length > 0)
-            {
-                switch (raw.Trim()[0])
-                {
-                    case '%':
-                        return new XtMessage(raw);
-                    case '<':
-                        return new XmlMessage(raw);
-                    case '{':
-                        return new JsonMessage(raw);
-                }
-            }
-
-            return null;
-        }
-
-
-        private void AnimsMsgHandler(string function, params object[] args)
-        {
-            if (function != "packetFromServer") return;
             try
             {
-                Networking.Message message = CreateMessage((string)args[0]);
                 if (message is JsonMessage)
                 {
                     JsonMessage jsonMessage = message as JsonMessage;
@@ -716,7 +729,7 @@ namespace Grimoire.UI.Maid
                                     Configuration.LastAnimationMessage = msg;
                                     Configuration.AnimationTriggered = true;
 
-                                    string[] inputMsg = tbSpecialMsg.Text?.ToLower().Split(',');
+                                    string[] inputMsg = _specialMessages.ToLowerInvariant().Split(',');
                                     foreach (string m in inputMsg)
                                     {
                                         string specialMsg = m.Trim();
@@ -742,14 +755,26 @@ namespace Grimoire.UI.Maid
             }
         }
 
-        private bool counterAttack = false;
-
-        private void AntiCounterHandler(string function, params object[] args)
+        private volatile bool counterAttack;
+        private void SetStopAttack(bool stop)
         {
-            if (function != "packetFromServer") return;
+            if (IsDisposed || Disposing || !IsHandleCreated) return;
+            int version = _loopVersion;
             try
             {
-                Grimoire.Networking.Message message = CreateMessage((string)args[0]);
+                BeginInvoke((Action)(() =>
+                {
+                    if (!IsDisposed && !Disposing && version == _loopVersion)
+                        cbStopAttack.Checked = stop;
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
+
+        private void AntiCounterHandler(Grimoire.Networking.Message message)
+        {
+            try
+            {
                 JsonMessage jsonMessage = message as JsonMessage;
                 if (jsonMessage != null)
                 {
@@ -770,11 +795,11 @@ namespace Grimoire.UI.Maid
                                         {
                                             await Task.Delay(1500);
                                             counterAttack = true;
-                                            cbStopAttack.Checked = true;
+                                            SetStopAttack(true);
                                             await Task.Delay(6000);
                                             //This function will auto exit Counter/Stop Atk
                                             counterAttack = false;
-                                            cbStopAttack.Checked = false;
+                                            SetStopAttack(false);
                                         });
                                     }
                                 }
@@ -787,16 +812,16 @@ namespace Grimoire.UI.Maid
                         if (actions != null)
                         {
                             if (Player.GetAuras(true, "Sun's Heat") > 0 || counterAttack)
-                                cbStopAttack.Checked = true;
+                                SetStopAttack(true);
                             else if (Player.Map == "ascendedeclipse") //changed to avoid force uncheck
-                                cbStopAttack.Checked = false;
+                                SetStopAttack(false);
                             foreach (JObject action in actions)
                             {
                                 JObject aura = (JObject)action["aura"];
                                 if (aura?["nam"]?.ToString() == "Counter Attack" && action.GetValue("cmd")?.ToString() == "aura--")
                                 {
                                     counterAttack = false;
-                                    cbStopAttack.Checked = false;
+                                    SetStopAttack(false);
                                     //debug("Counter Attack: fades");
                                     break;
                                 } //Commented Old Counter handling
@@ -892,12 +917,6 @@ namespace Grimoire.UI.Maid
             return false;
         }
 
-        private bool isHealthUnder(int percentage)
-        {
-            int healthBoundary = Player.HealthMax * percentage / 100;
-            return Player.Health <= healthBoundary ? true : false;
-        }
-
         private async Task gotoTarget(string targetUsername)
         {
             if (string.IsNullOrWhiteSpace(targetUsername) || !Player.IsAlive) return;
@@ -950,10 +969,8 @@ namespace Grimoire.UI.Maid
             Proxy.Instance.UnregisterHandler(CJHandler);
             Proxy.Instance.UnregisterHandler(JoinMapHandler);
             Proxy.Instance.UnregisterHandler(CopyWalkHandler);
-            if (cbSpecialAnims.Checked)
-                Flash.FlashCall2 -= AnimsMsgHandler;
-            if (cbAntiCounter.Checked)
-                Flash.FlashCall2 -= AntiCounterHandler;
+            Proxy.Instance.ReceivedFromServer -= AnimsMsgHandler;
+            Proxy.Instance.ReceivedFromServer -= AntiCounterHandler;
 
             cbSpecialAnims.Enabled = true;
             tbSpecialMsg.Enabled = true;
@@ -968,7 +985,7 @@ namespace Grimoire.UI.Maid
             cbEnablePlugin.Checked = false;
             cbUnfollow.Checked = false;
             onPause = false;
-            ResetToken(true);
+            ResetToken(false);
             if (!string.IsNullOrWhiteSpace(msgTemp))
             {
                 tbSpecialMsg.Text = msgTemp;
@@ -1584,9 +1601,9 @@ namespace Grimoire.UI.Maid
         }
         private void antiCounter()
         {
-            Flash.FlashCall2 -= AntiCounterHandler;
+            Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= AntiCounterHandler;
             if (cbAntiCounter.Checked)
-                Flash.FlashCall2 += AntiCounterHandler;
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer += AntiCounterHandler;
         }
         private void cbSpecialAnims_CheckedChanged(object sender, EventArgs e)
         {

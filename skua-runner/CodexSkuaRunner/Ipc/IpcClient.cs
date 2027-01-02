@@ -192,9 +192,11 @@ namespace CodexSkuaRunner.Ipc
 			{
 				return;
 			}
-			Task.Run(async () =>
-			{
-				_ = 1;
+            _ = WriteNotificationAsync(method, parameters);
+        }
+
+        private async Task WriteNotificationAsync(string method, object? parameters)
+        {
 				try
 				{
 					string payload = JsonConvert.SerializeObject(new
@@ -203,7 +205,7 @@ namespace CodexSkuaRunner.Ipc
 						method = method,
 						@params = parameters
 					}, Formatting.None);
-					await _writeLock.WaitAsync(1000).ConfigureAwait(continueOnCapturedContext: false);
+					if (!await _writeLock.WaitAsync(1000).ConfigureAwait(false)) return;
 					try
 					{
 						if (_writer != null && IsConnected)
@@ -219,7 +221,6 @@ namespace CodexSkuaRunner.Ipc
 				catch
 				{
 				}
-			});
 		}
 
 		public async Task<JToken?> CallAsync(string method, object? parameters = null, int timeoutMs = 15000)

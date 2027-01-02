@@ -26,10 +26,14 @@ namespace Grimoire.Tools.AutoAttackRules
                 TargetAurasAvailable = false
             };
 
+            // Older loaders expose only the individual field callbacks.
+            JObject batch = Flash.Call<JObject>("RuntimeSnapshot", Array.Empty<string>());
+            if (!(batch?["actions"] is JArray)) batch = null;
+
             // 1. Self stats
             try
             {
-                var selfLeaf = ReadJObject("world.myAvatar.dataLeaf");
+                var selfLeaf = batch == null ? ReadJObject("world.myAvatar.dataLeaf") : batch["self"] as JObject;
                 if (selfLeaf != null)
                 {
                     snap.SelfKnown = true;
@@ -61,10 +65,10 @@ namespace Grimoire.Tools.AutoAttackRules
             // Merge hudAuras fallback (stacks/dur) if present without claiming missing data as active.
             try
             {
-                string user = Player.Username;
-                if (!string.IsNullOrWhiteSpace(user))
+                string user = batch == null ? Player.Username : null;
+                if (batch != null || !string.IsNullOrWhiteSpace(user))
                 {
-                    var hudSelf = ReadJObject($"world.uoTree['{user.ToLowerInvariant()}'].hudAuras");
+                    var hudSelf = batch != null ? batch["selfHud"] as JObject : ReadJObject($"world.uoTree['{user.ToLowerInvariant()}'].hudAuras");
                     if (hudSelf != null)
                     {
                         snap.SelfAurasAvailable = true;
@@ -77,14 +81,14 @@ namespace Grimoire.Tools.AutoAttackRules
             // 2. Target stats & auras
             try
             {
-                bool hasTarget = Player.HasTarget;
+                bool hasTarget = batch == null ? Player.HasTarget : batch.Value<bool>("hasTarget");
                 snap.TargetAvailable = hasTarget;
                 snap.TargetKnown = true;
 
                 if (hasTarget)
                 {
-                    var tgtLeaf = ReadJObject("world.myAvatar.target.dataLeaf");
-                    var tgtObj = ReadJObject("world.myAvatar.target.objData");
+                    var tgtLeaf = batch == null ? ReadJObject("world.myAvatar.target.dataLeaf") : batch["target"] as JObject;
+                    var tgtObj = batch == null ? ReadJObject("world.myAvatar.target.objData") : batch["info"] as JObject;
                     if (tgtLeaf != null)
                     {
                         snap.TargetHp = ReadDouble(tgtLeaf, "intHP");
@@ -111,7 +115,7 @@ namespace Grimoire.Tools.AutoAttackRules
                         snap.TargetId = tgtLeaf["MonMapID"]?.ToString() ?? tgtLeaf["entID"]?.ToString() ?? string.Empty;
                     }
 
-                    var hudTgt = ReadJObject("world.myAvatar.target.dataLeaf.hudAuras");
+                    var hudTgt = batch == null ? ReadJObject("world.myAvatar.target.dataLeaf.hudAuras") : batch["targetHud"] as JObject;
                     if (hudTgt != null)
                     {
                         snap.TargetAurasAvailable = true;
@@ -128,10 +132,14 @@ namespace Grimoire.Tools.AutoAttackRules
             // 3. Active skill slots 1..6 -> world.actions.active[0..5]
             try
             {
-                string rawActions = Flash.GetGameObject("world.actions.active");
-                if (!string.IsNullOrWhiteSpace(rawActions) && rawActions != "null")
+                var arr = batch?["actions"] as JArray;
+                if (batch == null)
                 {
-                    var arr = JArray.Parse(rawActions);
+                    string raw = Flash.GetGameObject("world.actions.active");
+                    if (!string.IsNullOrWhiteSpace(raw) && raw != "null") arr = JArray.Parse(raw);
+                }
+                if (arr != null)
+                {
                     for (int idx = 0; idx <= 5; idx++)
                     {
                         int slotNum = idx + 1;
@@ -145,7 +153,7 @@ namespace Grimoire.Tools.AutoAttackRules
                         bool ready = true;
                         try
                         {
-                            cdRemaining = Player.SkillAvailable(idx.ToString());
+                            cdRemaining = batch == null ? Player.SkillAvailable(idx.ToString()) : sk.Value<int>("remaining");
                             ready = cdRemaining <= 0;
                         }
                         catch
@@ -192,8 +200,7 @@ namespace Grimoire.Tools.AutoAttackRules
             if (s != null && s.TargetType != "s" && s.TargetType != "f" && !Player.HasTarget)
                 return CastAttemptResult.Fail("tidak ada target aktif");
 
-            long beforeTs = ReadSkillTimestamp(idxStr);
-            long beforeGcdTs = ReadGcdTimestamp();
+            ReadCastTimes(idxStr, out long beforeTs, out long beforeGcdTs);
 
             try
             {
@@ -210,13 +217,15 @@ namespace Grimoire.Tools.AutoAttackRules
 
             // Confirm cast via skill `ts` or `GCDTS` advancement (works reliably for live AQW Flash).
             int timeoutMs = Math.Max(150, _options.CastConfirmTimeoutMs);
-            int waited = 0;
-            while (waited < timeoutMs)
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            int delay = 40;
+            while (elapsed.ElapsedMilliseconds < timeoutMs)
             {
-                Thread.Sleep(50);
-                waited += 50;
-                long afterTs = ReadSkillTimestamp(idxStr);
-                long afterGcdTs = ReadGcdTimestamp();
+                int remaining = timeoutMs - (int)elapsed.ElapsedMilliseconds;
+                if (remaining <= 0) break;
+                Thread.Sleep(Math.Min(delay, remaining));
+                delay = Math.Min(delay + 20, 120);
+                ReadCastTimes(idxStr, out long afterTs, out long afterGcdTs);
                 if ((beforeTs >= 0 && afterTs > beforeTs) || (beforeGcdTs >= 0 && afterGcdTs > beforeGcdTs))
                     return CastAttemptResult.Ok();
             }
@@ -291,6 +300,19 @@ namespace Grimoire.Tools.AutoAttackRules
                     };
                 }
             }
+        }
+
+        private static void ReadCastTimes(string index, out long skill, out long gcd)
+        {
+            var times = Flash.Call<long[]>("CastTimes", new[] { index });
+            if (times != null && times.Length == 2)
+            {
+                skill = times[0];
+                gcd = times[1];
+                return;
+            }
+            skill = ReadSkillTimestamp(index);
+            gcd = ReadGcdTimestamp();
         }
 
         private static long ReadSkillTimestamp(string activeIdx)

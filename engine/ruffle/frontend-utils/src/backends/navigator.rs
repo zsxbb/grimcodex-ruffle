@@ -226,7 +226,15 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
             }
             _ => Box::pin(async move {
                 if request.method() == NavigationMethod::Get
-                    && let Some((_local_path, bytes)) = mods::resolve_swf_override(&processed_url)
+                    && let Some((_local_path, bytes)) = {
+                        let url = processed_url.clone();
+                        spawn_tokio(async move {
+                            tokio::task::spawn_blocking(move || mods::resolve_swf_override(&url))
+                                .await
+                                .unwrap_or_default()
+                        })
+                        .await
+                    }
                 {
                     let response: Box<dyn SuccessResponse> = Box::new(Response {
                         url: processed_url.to_string(),

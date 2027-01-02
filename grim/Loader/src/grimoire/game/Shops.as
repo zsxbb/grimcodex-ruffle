@@ -24,6 +24,14 @@ package grimoire.game
             _loc2_.items.push(param1.items[_loc3_]);
             _loc3_++;
          }
+         for(var i:int = 0; i < LoadedShops.length; ++i)
+         {
+            if(LoadedShops[i].ShopID == _loc2_.ShopID)
+            {
+               LoadedShops[i] = _loc2_;
+               return;
+            }
+         }
          LoadedShops.push(_loc2_);
       }
       
@@ -112,6 +120,8 @@ package grimoire.game
       
       public static function GetShops() : String
       {
+         if(Root.Game != null && Root.Game.world != null && Root.Game.world.shopinfo != null &&
+            Root.Game.world.shopinfo.items != null) OnShopLoaded(Root.Game.world.shopinfo);
          return JSON.stringify(LoadedShops);
       }
       

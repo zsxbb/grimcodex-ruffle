@@ -19,13 +19,40 @@ namespace Grimoire.Networking
 
 		public event Receive ReceivedFromClient;
 
-		public event Receive ReceivedFromServer;
+        // Only subscription changes allocate. A callback may unsubscribe while we dispatch.
+        private Receive _receivedFromServer;
+        private volatile Delegate[] _serverSubscribers = Array.Empty<Delegate>();
+        public event Receive ReceivedFromServer
+        {
+            add
+            {
+                lock (_handlersLock)
+                {
+                    _receivedFromServer += value;
+                    _serverSubscribers = _receivedFromServer?.GetInvocationList() ?? Array.Empty<Delegate>();
+                }
+            }
+            remove
+            {
+                lock (_handlersLock)
+                {
+                    _receivedFromServer -= value;
+                    _serverSubscribers = _receivedFromServer?.GetInvocationList() ?? Array.Empty<Delegate>();
+                }
+            }
+        }
 
 		public int ListenerPort { get; set; }
 		public string ServerAddress { get; private set; } = "";
 		public int ServerPort { get; private set; } = 0;
 
 		private static readonly CancellationTokenSource AppClosingToken = new CancellationTokenSource();
+
+		private IXtMessageHandler[] _xtSnapshot;
+
+		private IJsonMessageHandler[] _jsonSnapshot;
+
+		private IXmlMessageHandler[] _xmlSnapshot;
 
 		private Proxy()
 		{
@@ -41,7 +68,10 @@ namespace Grimoire.Networking
 			lock (_handlersLock)
 			{
 				if (!this._handlersJson.Contains(handler))
+				{
 					this._handlersJson.Add(handler);
+					_jsonSnapshot = null;
+				}
 			}
 		}
 
@@ -59,7 +89,10 @@ namespace Grimoire.Networking
 			lock (_handlersLock)
 			{
 				if (!this._handlersXml.Contains(handler))
+				{
 					this._handlersXml.Add(handler);
+					_xmlSnapshot = null;
+				}
 			}
 		}
 
@@ -69,7 +102,10 @@ namespace Grimoire.Networking
 			lock (_handlersLock)
 			{
 				if (!this._handlersXt.Contains(handler))
+				{
 					this._handlersXt.Add(handler);
+					_xtSnapshot = null;
+				}
 			}
 		}
 
@@ -77,7 +113,7 @@ namespace Grimoire.Networking
 		{
 			lock (_handlersLock)
 			{
-				this._handlersJson.Remove(handler);
+				if (this._handlersJson.Remove(handler)) _jsonSnapshot = null;
 			}
 		}
 
@@ -85,7 +121,7 @@ namespace Grimoire.Networking
 		{
 			lock (_handlersLock)
 			{
-				this._handlersXml.Remove(handler);
+				if (this._handlersXml.Remove(handler)) _xmlSnapshot = null;
 			}
 		}
 
@@ -93,7 +129,7 @@ namespace Grimoire.Networking
 		{
 			lock (_handlersLock)
 			{
-				this._handlersXt.Remove(handler);
+				if (this._handlersXt.Remove(handler)) _xtSnapshot = null;
 			}
 		}
 
@@ -106,10 +142,9 @@ namespace Grimoire.Networking
 
 		public void Stop(bool appClosing)
 		{
-			if (this._listener == null) return;
 			if (appClosing)
 				AppClosingToken.Cancel();
-			this._listener.Stop();
+			this._listener?.Stop();
 			GrimoireClient server = this._server;
 			if (server != null)
 			{
@@ -203,8 +238,12 @@ namespace Grimoire.Networking
 		public Message DispatchServerMessage(string message)
 		{
 			if (AppClosingToken.IsCancellationRequested) return null;
-			Message parsed = this.CreateMessage(message);
-			ReceivedFromServer?.Invoke(parsed);
+			Message parsed = this.CreateMessage(message?.TrimStart());
+            foreach (Receive subscriber in _serverSubscribers)
+            {
+                try { subscriber(parsed); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
 			return parsed;
 		}
 
@@ -218,12 +257,16 @@ namespace Grimoire.Networking
 						IXtMessageHandler[] xtSnapshot;
 						lock (_handlersLock)
 						{
-							xtSnapshot = _handlersXt.ToArray();
+							xtSnapshot = _xtSnapshot ?? (_xtSnapshot = _handlersXt.ToArray());
 						}
 						foreach (IXtMessageHandler item in xtSnapshot)
 						{
-							if (item.HandledCommands != null && item.HandledCommands.Contains(xtMessage.Command))
-								item.Handle(xtMessage);
+							try
+							{
+								if (item.HandledCommands != null && item.HandledCommands.Contains(xtMessage.Command))
+									item.Handle(xtMessage);
+							}
+							catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 						}
 						break;
 
@@ -231,12 +274,16 @@ namespace Grimoire.Networking
 						IJsonMessageHandler[] jsonSnapshot;
 						lock (_handlersLock)
 						{
-							jsonSnapshot = _handlersJson.ToArray();
+							jsonSnapshot = _jsonSnapshot ?? (_jsonSnapshot = _handlersJson.ToArray());
 						}
 						foreach (IJsonMessageHandler item in jsonSnapshot)
 						{
-							if (item.HandledCommands != null && item.HandledCommands.Contains(jsonMessage.Command))
-								item.Handle(jsonMessage);
+							try
+							{
+								if (item.HandledCommands != null && item.HandledCommands.Contains(jsonMessage.Command))
+									item.Handle(jsonMessage);
+							}
+							catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 						}
 						break;
 
@@ -244,12 +291,16 @@ namespace Grimoire.Networking
 						IXmlMessageHandler[] xmlSnapshot;
 						lock (_handlersLock)
 						{
-							xmlSnapshot = _handlersXml.ToArray();
+							xmlSnapshot = _xmlSnapshot ?? (_xmlSnapshot = _handlersXml.ToArray());
 						}
 						foreach (IXmlMessageHandler item in xmlSnapshot)
 						{
-							if (item.HandledCommands != null && item.HandledCommands.Contains(xmlMessage.Command))
-								item.Handle(xmlMessage);
+							try
+							{
+								if (item.HandledCommands != null && item.HandledCommands.Contains(xmlMessage.Command))
+									item.Handle(xmlMessage);
+							}
+							catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 						}
 						break;
 				}

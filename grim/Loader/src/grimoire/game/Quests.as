@@ -117,6 +117,87 @@ package grimoire.game
          }
          return JSON.stringify(result);
       }
+
+      public static function GetActiveQuests() : String
+      {
+         var result:Array = [];
+         if(Root.Game == null || Root.Game.world == null || Root.Game.world.questTree == null)
+         {
+            return "[]";
+         }
+         var invQty:Object = {};
+         var tempQty:Object = {};
+         var av:Object = Root.Game.world.myAvatar;
+         if(av != null)
+         {
+            if(av.items != null)
+            {
+               for each(var ii:Object in av.items)
+               {
+                  if(ii != null && ii.ItemID != null)
+                  {
+                     invQty[ii.ItemID] = int(ii.iQty);
+                  }
+               }
+            }
+            if(av.tempitems != null)
+            {
+               for each(var ti:Object in av.tempitems)
+               {
+                  if(ti != null && ti.ItemID != null)
+                  {
+                     tempQty[ti.ItemID] = int(ti.iQty);
+                  }
+               }
+            }
+         }
+         var qt:Object = Root.Game.world.questTree;
+         for each(var q:Object in qt)
+         {
+            if(q == null || q.QuestID == null)
+            {
+               continue;
+            }
+            var qid:int = int(q.QuestID);
+            if(!Root.Game.world.isQuestInProgress(qid))
+            {
+               continue;
+            }
+            var entry:Object = {};
+            entry.QuestID = qid;
+            entry.sName = q.sName != null ? String(q.sName) : ("Quest " + qid);
+            entry.canComplete = Boolean(Root.Game.world.canTurnInQuest(qid));
+            var reqs:Array = [];
+            if(q.turnin != null && q.oItems != null)
+            {
+               for each(var turn:Object in q.turnin)
+               {
+                  if(turn == null || turn.ItemID == null)
+                  {
+                     continue;
+                  }
+                  var itemObj:* = q.oItems[turn.ItemID];
+                  if(itemObj == null)
+                  {
+                     continue;
+                  }
+                  var isTemp:Boolean = itemObj.bTemp == 1 || itemObj.bTemp == "1" || itemObj.bTemp == true;
+                  var owned:int = isTemp ? (tempQty[turn.ItemID] != null ? int(tempQty[turn.ItemID]) : 0) : (invQty[turn.ItemID] != null ? int(invQty[turn.ItemID]) : 0);
+                  reqs.push({
+                     ItemID:int(turn.ItemID),
+                     sName:itemObj.sName != null ? String(itemObj.sName) : ("Item " + turn.ItemID),
+                     bTemp:isTemp,
+                     iQty:int(turn.iQty),
+                     owned:owned
+                  });
+               }
+            }
+            entry.RequiredItems = reqs;
+            result.push(entry);
+         }
+         result.sortOn("QuestID", Array.NUMERIC);
+         return JSON.stringify(result);
+      }
       
       public static function HasRequiredItemsForQuest(param1:Object) : Boolean
       {

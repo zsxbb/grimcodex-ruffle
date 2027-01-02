@@ -13,6 +13,16 @@ namespace Grimoire.Botting.Commands.Misc
 {
     public class CmdLog : IBotCommand
     {
+        private static readonly Regex ItemPattern = new Regex("{ITEM:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex ItemMaxPattern = new Regex("{ITEM MAX:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex RepXpPattern = new Regex("{REP XP:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex RepCurrentPattern = new Regex("{REP CURRENT:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex RepRemainingPattern = new Regex("{REP REMAINING:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex RepRequiredPattern = new Regex("{REP REQUIRED:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex RepRankPattern = new Regex("{REP RANK:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex RepTotalPattern = new Regex("{REP TOTAL:\\s*(.*?)}", RegexOptions.IgnoreCase);
+        private static readonly Regex IntValuePattern = new Regex("{INT VALUE:\\s*(.*?)}", RegexOptions.IgnoreCase);
+
         public string Text
         {
             get;
@@ -39,52 +49,47 @@ namespace Grimoire.Botting.Commands.Misc
 
         public Task Execute(IBotEngine instance)
         {
-            string filteredText = Text;
-            filteredText = filteredText.Replace("{USERNAME}", Player.Username);
-            filteredText = filteredText.Replace("{MAP}", Player.Map).Replace("{ROOM_ID}", World.RoomId.ToString()).Replace("{ROOM_NUM}", World.RoomNumber.ToString());
-            filteredText = filteredText.Replace("{GOLD}", Player.Gold.ToString());
-            filteredText = filteredText.Replace("{LEVEL}", Player.Level.ToString());
-            filteredText = filteredText.Replace("{CELL}", Player.Cell).Replace("{PAD}", Player.Pad);
-            filteredText = filteredText.Replace("{HEALTH}", Player.Health.ToString()).Replace("{MANA}", Player.Mana.ToString());
+            string filteredText = Text ?? string.Empty;
+            if (filteredText.Contains("{USERNAME}")) filteredText = filteredText.Replace("{USERNAME}", Player.Username);
+            if (filteredText.Contains("{MAP}")) filteredText = filteredText.Replace("{MAP}", Player.Map);
+            if (filteredText.Contains("{ROOM_ID}")) filteredText = filteredText.Replace("{ROOM_ID}", World.RoomId.ToString());
+            if (filteredText.Contains("{ROOM_NUM}")) filteredText = filteredText.Replace("{ROOM_NUM}", World.RoomNumber.ToString());
+            if (filteredText.Contains("{GOLD}")) filteredText = filteredText.Replace("{GOLD}", Player.Gold.ToString());
+            if (filteredText.Contains("{LEVEL}")) filteredText = filteredText.Replace("{LEVEL}", Player.Level.ToString());
+            if (filteredText.Contains("{CELL}")) filteredText = filteredText.Replace("{CELL}", Player.Cell);
+            if (filteredText.Contains("{PAD}")) filteredText = filteredText.Replace("{PAD}", Player.Pad);
+            if (filteredText.Contains("{HEALTH}")) filteredText = filteredText.Replace("{HEALTH}", Player.Health.ToString());
+            if (filteredText.Contains("{MANA}")) filteredText = filteredText.Replace("{MANA}", Player.Mana.ToString());
             filteredText = filteredText.Replace("{TIME}", $"{DateTime.Now:HH:mm:ss}");
             filteredText = filteredText.Replace("{TIME: 12}", $"{DateTime.Now:hh:mm:ss tt}");
             filteredText = filteredText.Replace("{TIME: 24}", $"{DateTime.Now:HH:mm:ss}");
 
-            filteredText = new Regex(
-                "{ITEM:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = ItemPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Inventory.Items.Find((InventoryItem x) => x.Name == m.Groups[1].Value) ?? new InventoryItem()).Quantity}");
 
-            filteredText = new Regex(
-                "{ITEM MAX:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = ItemMaxPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Inventory.Items.Find((InventoryItem x) => x.Name == m.Groups[1].Value) ?? new InventoryItem()).MaxStack}");
 
-            filteredText = new Regex(
-                "{REP XP:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = RepXpPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).Rep}/" +
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).RequiredRep}");
 
-            filteredText = new Regex(
-                "{REP CURRENT:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = RepCurrentPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).Rep}");
 
-            filteredText = new Regex(
-                "{REP REMAINING:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = RepRemainingPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).RemainingRep}");
 
-            filteredText = new Regex(
-                "{REP REQUIRED:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = RepRequiredPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).RequiredRep}");
 
-            filteredText = new Regex(
-                "{REP RANK:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = RepRankPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).Rank}");
 
-            filteredText = new Regex(
-                "{REP TOTAL:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = RepTotalPattern.Replace(filteredText, (Match m) =>
                 $"{(Player.Factions.Find((Faction x) => x.Name == m.Groups[1].Value) ?? new Faction()).TotalRep}");
 
-            filteredText = new Regex(
-                "{INT VALUE:\\s*(.*?)}", RegexOptions.IgnoreCase).Replace(filteredText, (Match m) =>
+            filteredText = IntValuePattern.Replace(filteredText, (Match m) =>
                 $"{Configuration.Tempvalues[m.Groups[1].Value]}");
 
             string[] parts = filteredText.Split('\\');

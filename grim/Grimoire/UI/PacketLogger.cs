@@ -1,6 +1,5 @@
 using DarkUI.Controls;
 using DarkUI.Forms;
-using Grimoire.FlashTools;
 using Grimoire.Networking;
 using Grimoire.Tools;
 using System;
@@ -84,10 +83,16 @@ namespace Grimoire.UI
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
+            Flash.FlashCall -= FlashUtil_FlashCall;
+            if (Visible && btnStart?.Enabled == false && !Disposing)
+                Flash.FlashCall += FlashUtil_FlashCall;
             if (Visible && IsHandleCreated)
                 FlushPendingPackets();
             else if (!Visible && _flushTimer != null)
+            {
                 _flushTimer.Stop();
+                System.Threading.Interlocked.Exchange(ref _flushScheduled, 0);
+            }
         }
 
         private const int MaxPacketTextLength = 200000;
@@ -464,7 +469,10 @@ namespace Grimoire.UI
 
         }
 
-        private async void btnSendOnce_Click(object sender, EventArgs e)
+        private void btnSendOnce_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSendOnce_ClickAsync(sender, e), nameof(btnSendOnce_Click));
+
+        private async System.Threading.Tasks.Task btnSendOnce_ClickAsync(object sender, EventArgs e)
         {
             if (textToSend.TextLength > 0)
             {
@@ -475,7 +483,10 @@ namespace Grimoire.UI
         }
 
 		private bool usingSpammer = true;
-        private async void btnSpam_Click(object sender, EventArgs e)
+        private void btnSpam_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnSpam_ClickAsync(sender, e), nameof(btnSpam_Click));
+
+        private async System.Threading.Tasks.Task btnSpam_ClickAsync(object sender, EventArgs e)
         {
             if (btnSpam.Text.Equals("Spam"))
 			{

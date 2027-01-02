@@ -604,7 +604,10 @@ namespace Grimoire.UI
             catch { }
         }
 
-        private async void btnForceAccept_Click_1(object sender, EventArgs e)
+        private void btnForceAccept_Click_1(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnForceAccept_Click_1Async(sender, e), nameof(btnForceAccept_Click_1));
+
+        private async System.Threading.Tasks.Task btnForceAccept_Click_1Async(object sender, EventArgs e)
         {
             btnForceAccept.Enabled = false;
             if (txtLoaders.Text == null) return;

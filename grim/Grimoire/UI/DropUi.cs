@@ -506,7 +506,10 @@ namespace Grimoire.UI
             ScheduleDropFlush();
         }
 
-        private async void btnTakeDrop_Click(object sender, EventArgs e)
+        private void btnTakeDrop_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnTakeDrop_ClickAsync(sender, e), nameof(btnTakeDrop_Click));
+
+        private async System.Threading.Tasks.Task btnTakeDrop_ClickAsync(object sender, EventArgs e)
         {
             if (_isTakingDrops)
                 return;
@@ -543,7 +546,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnTakeAcDrop_Click(object sender, EventArgs e)
+        private void btnTakeAcDrop_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnTakeAcDrop_ClickAsync(sender, e), nameof(btnTakeAcDrop_Click));
+
+        private async System.Threading.Tasks.Task btnTakeAcDrop_ClickAsync(object sender, EventArgs e)
         {
             if (_isTakingDrops)
                 return;

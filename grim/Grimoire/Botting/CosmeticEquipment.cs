@@ -72,6 +72,13 @@ namespace Grimoire.Botting
 
         private static readonly Dictionary<string, List<CosmeticEquipment>> _cache = new Dictionary<string, List<CosmeticEquipment>>(StringComparer.OrdinalIgnoreCase);
 
+        private static readonly Queue<string> CacheOrder = new Queue<string>();
+
+        internal static void ResetCache()
+        {
+            lock (_cache) { _cache.Clear(); CacheOrder.Clear(); }
+        }
+
         public static void StoreInCache(string key, List<CosmeticEquipment> equips)
         {
             if (string.IsNullOrWhiteSpace(key) || equips == null || equips.Count == 0)
@@ -79,7 +86,13 @@ namespace Grimoire.Botting
 
             lock (_cache)
             {
-                _cache[key.Trim().ToLower()] = equips;
+                key = key.Trim();
+                if (!_cache.ContainsKey(key))
+                {
+                    if (CacheOrder.Count >= 512) _cache.Remove(CacheOrder.Dequeue());
+                    CacheOrder.Enqueue(key);
+                }
+                _cache[key] = equips;
             }
         }
 

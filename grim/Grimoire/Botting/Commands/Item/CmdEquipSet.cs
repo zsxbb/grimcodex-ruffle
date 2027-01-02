@@ -21,6 +21,7 @@ namespace Grimoire.Botting.Commands.Item
         {
             DefaultValueHandling = DefaultValueHandling.Include,
             //NullValueHandling = NullValueHandling.Ignore,
+            SerializationBinder = Grimoire.Tools.GrimoireSerializationBinder.Instance,
             TypeNameHandling = TypeNameHandling.All
         };
 

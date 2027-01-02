@@ -109,7 +109,7 @@ fn capture() -> Stack {
 
 #[inline]
 pub fn on_alloc(ptr: *mut u8, size: usize) {
-    if size < min_size() || ptr.is_null() || !enabled() {
+    if !enabled() || ptr.is_null() || size < min_size() {
         return;
     }
     guarded(|| {

@@ -13,7 +13,10 @@ namespace Grimoire.Networking.Handlers.Maid
 	{
 		public string[] HandledCommands { get; } = { "pi" };
 
-		public async void Handle(JsonMessage message)
+		public void Handle(JsonMessage message) =>
+		    _ = Grimoire.UI.UiTasks.Observe(HandleAsync(message), nameof(Handle));
+
+		private async System.Threading.Tasks.Task HandleAsync(JsonMessage message)
 		{
 			try
 			{

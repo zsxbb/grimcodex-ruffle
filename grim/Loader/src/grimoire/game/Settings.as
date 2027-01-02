@@ -52,6 +52,8 @@ package grimoire.game
          }
       }
 
+      public static var lagKillerActive:Boolean = false;
+
       public static function SetLagKiller(param1:String) : void
       {
          if(Root.Game == null || Root.Game.world == null)
@@ -59,6 +61,7 @@ package grimoire.game
             return;
          }
          var enable:Boolean = param1 != "False";
+         lagKillerActive = enable;
          Root.Game.world.visible = !enable;
          if(Root.Instance != null)
          {

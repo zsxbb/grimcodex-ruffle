@@ -42,14 +42,19 @@ impl DeathOverlay {
     }
 
     pub fn has_visible_content(&self, low_resource: bool) -> bool {
-        if low_resource || !ruffle_core::frame_interpolation::enabled() {
+        if low_resource
+            || !ruffle_core::aqw_death::enabled()
+            || !ruffle_core::frame_interpolation::enabled()
+        {
             return false;
         }
         ruffle_core::aqw_death::is_active() || self.active || self.fade_alpha > 0.001
     }
 
     pub fn needs_egui_pass(&self, low_resource: bool) -> bool {
-        !low_resource && (ruffle_core::aqw_death::is_active() || self.active || self.fade_alpha > 0.001)
+        !low_resource
+            && ruffle_core::aqw_death::enabled()
+            && (ruffle_core::aqw_death::is_active() || self.active || self.fade_alpha > 0.001)
     }
 
     pub fn show(&mut self, egui_ctx: &egui::Context, low_resource: bool) {
@@ -60,7 +65,7 @@ impl DeathOverlay {
             .clamp(0.0, 0.1);
         self.last_frame_at = now;
 
-        if low_resource {
+        if low_resource || !ruffle_core::aqw_death::enabled() {
             self.active = false;
             self.fade_alpha = 0.0;
             return;
@@ -103,7 +108,7 @@ impl DeathOverlay {
         // When Smooth Motion is ON, request continuous frames for 60Hz+ bar/fade smoothness.
         // When Smooth Motion is OFF, animate cleanly in lockstep with AQW's native 24 FPS cadence.
         if ruffle_core::frame_interpolation::enabled() {
-            egui_ctx.request_repaint();
+            egui_ctx.request_repaint_after(Duration::from_millis(16));
         }
 
         let eased = ease_out_cubic(self.fade_alpha);
@@ -185,42 +190,12 @@ impl DeathOverlay {
             Color32::from_rgba_unmultiplied(218, 182, 114, (250.0 * eased).round() as u8);
 
         // Soft warm gold halo + crisp shadow + primary burnished gold glyphs.
-        paint_tracked_text(
-            &painter,
-            pos2(cx, title_y),
-            "YOU DIED",
-            &title_font,
-            tracking,
-            glow_color,
-            vec2(-1.4, 0.0),
-        );
-        paint_tracked_text(
-            &painter,
-            pos2(cx, title_y),
-            "YOU DIED",
-            &title_font,
-            tracking,
-            glow_color,
-            vec2(1.4, 0.0),
-        );
-        paint_tracked_text(
-            &painter,
-            pos2(cx, title_y),
-            "YOU DIED",
-            &title_font,
-            tracking,
-            shadow_color,
-            vec2(0.0, 2.0),
-        );
-        paint_tracked_text(
-            &painter,
-            pos2(cx, title_y),
-            "YOU DIED",
-            &title_font,
-            tracking,
-            gold_color,
-            vec2(0.0, 0.0),
-        );
+        paint_title(&painter, pos2(cx, title_y), title_font, tracking, [
+            (glow_color, vec2(-1.4, 0.0)),
+            (glow_color, vec2(1.4, 0.0)),
+            (shadow_color, vec2(0.0, 2.0)),
+            (gold_color, vec2(0.0, 0.0)),
+        ]);
 
         // 5. Minimalist respawn progress bar & countdown text.
         let progress = self.last_progress;
@@ -316,56 +291,30 @@ fn paint_tapered_rule(
     paint_horizontal_gradient(painter, right_rect, center_color, edge_color);
 }
 
-fn paint_tracked_text(
+fn paint_title(
     painter: &Painter,
     center: Pos2,
-    text: &str,
-    font: &FontId,
+    font: FontId,
     tracking: f32,
-    color: Color32,
-    offset: egui::Vec2,
+    layers: [(Color32, egui::Vec2); 4],
 ) {
-    // Measure each glyph once so total width is centered precisely with custom tracking.
-    let mut buf = [0u8; 4];
-    let mut total_w = 0.0f32;
-    let char_count = text.chars().count();
-    if char_count == 0 {
-        return;
-    }
-
-    let mut widths = [0.0f32; 16];
-    for (idx, ch) in text.chars().enumerate().take(widths.len()) {
-        let w = if ch == ' ' {
-            font.size * 0.42
-        } else {
-            let s = ch.encode_utf8(&mut buf);
-            painter
-                .layout_no_wrap(s.to_string(), font.clone(), color)
-                .size()
-                .x
-        };
-        widths[idx] = w;
-        total_w += w;
-        if idx + 1 < char_count {
-            total_w += tracking;
+    // One layout per visible character, shared by the two glows, shadow and fill.
+    let glyphs = ["Y", "O", "U", "", "D", "I", "E", "D"].map(|s| {
+        let galley = (!s.is_empty()).then(|| {
+            painter.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE)
+        });
+        let width = galley.as_ref().map_or(font.size * 0.42, |g| g.size().x);
+        (galley, width)
+    });
+    let width = glyphs.iter().map(|(_, w)| *w).sum::<f32>() + tracking * 7.0;
+    for (color, offset) in layers {
+        let mut x = center.x - width * 0.5 + offset.x;
+        for (galley, advance) in &glyphs {
+            if let Some(g) = galley {
+                let y = center.y + offset.y - g.size().y * 0.5;
+                painter.galley_with_override_text_color(pos2(x, y), g.clone(), color);
+            }
+            x += advance + tracking;
         }
-    }
-
-    let mut cursor_x = center.x - total_w * 0.5 + offset.x;
-    let y = center.y + offset.y;
-    for (idx, ch) in text.chars().enumerate().take(widths.len()) {
-        let w = widths[idx];
-        if ch != ' ' {
-            let s = ch.encode_utf8(&mut buf);
-            painter.text(
-                pos2(cursor_x + w * 0.5, y),
-                Align2::CENTER_CENTER,
-                s,
-                font.clone(),
-                color,
-            );
-        }
-        cursor_x += w + tracking;
     }
 }
-

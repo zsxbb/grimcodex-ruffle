@@ -18,23 +18,20 @@ namespace Grimoire.Networking.Handlers
         public void Handle(XtMessage message)
         {
             //% xt % uotls % -1 % jeazt % afk:true %
-            if (OptionsManager.AFK && 
-                message.Arguments[4] == Player.Username &&
-                message.Arguments[5] == "afk:true" && 
-                Root.Instance.chkStartBot.Checked)
+            var args = message.Arguments;
+            if (args == null || args.Length < 6 || args[5] != "afk:true" || args[4] != Player.Username)
+                return;
+
+            if (OptionsManager.AFK && Root.Instance.chkStartBot.Checked)
             {
                 Player.Logout();
                 LogForm.Instance.AppendDebug($"[{DateTime.Now:HH:mm:ss}] Logout on AFK.");
             }
-            if (message.Arguments[4] == Player.Username &&
-                message.Arguments[5] == "afk:true")
+            var bm = BotManager.ExistingInstance;
+            if (bm != null && bm.chkRestartAFK.Checked && bm.chkEnable.Checked)
             {
-                var bm = BotManager.ExistingInstance;
-                if (bm != null && bm.chkRestartAFK.Checked && bm.chkEnable.Checked)
-                {
-                    Player.MoveToCell(Player.Cell, Player.Pad);
-                    bm.ActiveBotEngine.Index = 0;
-                }
+                Player.MoveToCell(Player.Cell, Player.Pad);
+                bm.ActiveBotEngine.Index = 0;
             }
         }
     }

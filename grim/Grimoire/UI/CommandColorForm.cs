@@ -27,9 +27,7 @@ namespace Grimoire.UI
                 string x = comboBox1.SelectedItem.ToString().Replace("Cmd", "") + "Color";
                 c.Set(x, colorDialog1.Color.ToArgb().ToString("X"));
                 c.Save();
-                Dictionary<string, Color> allColors = BotManager.Instance.CurrentColors;
-                if (allColors.ContainsKey(x))
-                    allColors[x] = colorDialog1.Color;
+                BotManager.Instance.ReloadCommandStyle(c);
             }
         }
 
@@ -142,8 +140,8 @@ namespace Grimoire.UI
             try
             {
                 e.DrawBackground();
-                SolidBrush color = new SolidBrush(BotManager.Instance.GetCurrentColor(comboBox1.Items[Index].ToString().Replace("Cmd", "") + "Color"));
-                e.Graphics.DrawString(comboBox1.Items[Index].ToString(), this.Font, color, e.Bounds);
+                using (var color = new SolidBrush(BotManager.Instance.GetCurrentColor(comboBox1.Items[Index].ToString().Replace("Cmd", ""))))
+                    e.Graphics.DrawString(comboBox1.Items[Index].ToString(), this.Font, color, e.Bounds);
             }
             catch
             {
@@ -169,9 +167,7 @@ namespace Grimoire.UI
             string x = comboBox1.SelectedItem.ToString().Replace("Cmd", "") + "Centered";
             c.Set(x, ((CheckBox)sender).Checked.ToString());
             c.Save();
-            Dictionary<string, bool> allCentered = BotManager.Instance.CurrentCentered;
-            if (allCentered.ContainsKey(x))
-                allCentered[x] = ((CheckBox)sender).Checked;
+            BotManager.Instance.ReloadCommandStyle(c);
         }
 
         private void trackBar1_Scroll(object sender, EventArgs e)
@@ -276,8 +272,7 @@ namespace Grimoire.UI
 
         private void btnReloadColors_Click(object sender, EventArgs e)
         {
-            BotManager.Instance.CurrentCentered.Clear();
-            BotManager.Instance.CurrentColors.Clear();
+            BotManager.Instance.ReloadCommandStyle();
         }
     }
 }

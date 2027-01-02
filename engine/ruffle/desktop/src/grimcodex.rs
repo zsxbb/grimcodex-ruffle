@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-pub const VERSION: &str = "1.5.9";
+pub const VERSION: &str = "1.6.0";
 
 // --- Window title -------------------------------------------------------------------------
 
@@ -598,7 +598,7 @@ pub fn process_memory_mb() -> (u64, u64) {
         unsafe extern "system" {
             fn K32GetProcessMemoryInfo(
                 process: *mut std::ffi::c_void,
-                counters: *mut CountersEx,
+                counters: *mut std::ffi::c_void,
                 cb: u32,
             ) -> i32;
             fn GetCurrentProcess() -> *mut std::ffi::c_void;
@@ -608,7 +608,7 @@ pub fn process_memory_mb() -> (u64, u64) {
             ..Default::default()
         };
         let ok = unsafe {
-            K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) != 0
+            K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut counters).cast(), counters.cb) != 0
         };
         if ok {
             let ws = (counters.working_set_size as u64) >> 20;
@@ -648,7 +648,7 @@ pub fn task_manager_mb() -> u64 {
         unsafe extern "system" {
             fn K32GetProcessMemoryInfo(
                 process: *mut std::ffi::c_void,
-                counters: *mut Counters,
+                counters: *mut std::ffi::c_void,
                 cb: u32,
             ) -> i32;
             fn GetCurrentProcess() -> *mut std::ffi::c_void;
@@ -660,7 +660,7 @@ pub fn task_manager_mb() -> u64 {
         // SAFETY: `counters` is a valid, writable structure of the size given; the handle is
         // the pseudo-handle of this process.
         let read = unsafe {
-            K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) != 0
+            K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut counters).cast(), counters.cb) != 0
         };
         if read && counters.private_working_set_size > 0 {
             return (counters.private_working_set_size as u64) >> 20;
@@ -1557,9 +1557,12 @@ pub fn video_memory() -> Option<(u64, u64)> {
 /// A smaller graphics memory budget to test the memory watch with on a big card: a file
 /// `test-vram-mb.txt` next to the exe with a number of MB.
 pub fn test_video_budget() -> Option<u64> {
-    let exe = std::env::current_exe().ok()?;
-    let text = std::fs::read_to_string(exe.parent()?.join("test-vram-mb.txt")).ok()?;
-    Some(text.trim().parse::<u64>().ok()? << 20)
+    static BUDGET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        let text = std::fs::read_to_string(exe.parent()?.join("test-vram-mb.txt")).ok()?;
+        text.trim().parse::<u64>().ok()?.checked_mul(1 << 20)
+    })
 }
 
 // --- "Quality Low" tip on built-in graphics -----------------------------------------------

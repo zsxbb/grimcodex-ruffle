@@ -2,8 +2,8 @@
 //!
 //! - Runs strictly AFTER local SWF overrides (`mods::resolve_swf_override`) so modded assets win.
 //! - Disabled automatically if `no-http-cache` (or `no-http-cache.txt`) exists next to the exe.
-//! - Stores validated entries under `%LOCALAPPDATA%\ruffle\swf-cache` with a 256 MB cap (prunes
-//!   oldest entries down to 200 MB as soon as the tracked size exceeds the cap or on periodic
+//! - Stores validated entries under `%LOCALAPPDATA%\ruffle\swf-cache` with a 128 MB cap (prunes
+//!   oldest entries down to 100 MB as soon as the tracked size exceeds the cap or on periodic
 //!   64-write consistency checks) and conditional `ETag` / `If-Modified-Since` revalidation
 //!   (`304 Not Modified`).
 //! - Uses a single bounded background I/O worker thread for all writes, metadata refreshes, and
@@ -18,8 +18,8 @@ use std::sync::mpsc::{self, SyncSender};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
-const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
-const PRUNE_TARGET_BYTES: u64 = 200 * 1024 * 1024;
+const MAX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+const PRUNE_TARGET_BYTES: u64 = 100 * 1024 * 1024;
 const PRUNE_CHECK_INTERVAL_WRITES: u32 = 64;
 const MAX_SINGLE_ENTRY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_QUEUED_WRITES: usize = 64;

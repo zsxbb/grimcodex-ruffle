@@ -8,7 +8,7 @@ namespace CodexSkuaRunner.Bridge
 {
 	public sealed class ScriptSelfAurasImpl(ScriptInterfaceImpl bot) : IScriptSelfAuras, IScriptAuras
 	{
-		public List<Aura> Auras => JsonHelper.DeserializeList<Aura>(bot.Flash.GetGameObject("world.myAvatar.dataLeaf.sta"));
+		public List<Aura> Auras => JsonHelper.DeserializeList<Aura>(bot.Flash.GetGameObject("world.myAvatar.dataLeaf.auras"));
 
 		public List<AuraSnapshot> Snapshots => new List<AuraSnapshot>();
 

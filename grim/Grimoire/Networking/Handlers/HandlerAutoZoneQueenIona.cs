@@ -8,7 +8,10 @@ namespace Grimoire.Networking.Handlers
 	{
 		public string[] HandledCommands { get; } = { "event" };
 
-		public async void Handle(JsonMessage message)
+		public void Handle(JsonMessage message) =>
+		    _ = Grimoire.UI.UiTasks.Observe(HandleAsync(message), nameof(Handle));
+
+		private async System.Threading.Tasks.Task HandleAsync(JsonMessage message)
 		{
 			await Task.Delay(500);
 			try

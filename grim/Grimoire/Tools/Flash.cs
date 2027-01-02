@@ -152,11 +152,12 @@ namespace Grimoire.Tools
             {
                 if (Bridge == null)
                     return default;
-                string result = Bridge.CallFunction(function, args);
-                if (string.IsNullOrEmpty(result))
-                    return default;
-                XElement el = XElement.Parse(result);
-                return el == null || el.FirstNode == null ? default : Convert.ChangeType(el.FirstNode.ToString(), type);
+                string result = Bridge.CallFunctionJson(function, args);
+                if (string.IsNullOrEmpty(result)) return default;
+                var token = JToken.Parse(result);
+                if (token.Type == JTokenType.Null || token.Type == JTokenType.Undefined) return default;
+                var value = token is JValue scalar ? scalar.Value : token.ToString(Newtonsoft.Json.Formatting.None);
+                return Convert.ChangeType(value, type);
             }
             catch (Exception e)
             {
@@ -207,8 +208,7 @@ namespace Grimoire.Tools
                 catch { }
             }
 
-            string rawXml = Bridge.CallFunction(function, objArgs);
-            return TryDeserialize<T>(DecodeFlashXmlResponse(rawXml));
+            return default;
         }
 
         public static void Call(string function, params string[] args)
@@ -537,7 +537,10 @@ namespace Grimoire.Tools
                     FlashCall?.Invoke(Bridge, name, args[0]);
                     break;
 
+                case "serverPacketV2":
                 case "packetFromServer":
+                    bool unified = name == "serverPacketV2";
+                    name = "packetFromServer";
                     string serverRaw = TryDecompressBase64(args[0]?.ToString() ?? "");
                     Message serverMsg = Proxy.Instance.DispatchServerMessage(serverRaw);
                     if (OptionsManager.HidePlayers
@@ -545,6 +548,11 @@ namespace Grimoire.Tools
                         && (serverXt.Command == "retrieveUserData" || serverXt.Command == "retrieveUserDatas"))
                     {
                         OptionsManager.NotifyPlayersChanged();
+                    }
+                    if (unified && serverMsg is JsonMessage jsonPacket && jsonPacket.DataObject is JObject dataObject)
+                    {
+                        try { ProcessExtensionData(dataObject); }
+                        catch (Exception ex) { Debug.WriteLine(ex); }
                     }
                     args[0] = ProcessPacketFromServer(serverRaw, serverMsg as JsonMessage);
                     FlashCall2?.Invoke(name, args[0]);
@@ -825,13 +833,19 @@ namespace Grimoire.Tools
                 return text;
             string type = (string)p["type"];
             JObject data = p["dataObj"] as JObject;
-            if (type == "json" && data != null)
-            {
+            if (type == "json" && data != null) ProcessExtensionData(data);
+            return text;
+        }
+
+        private static void ProcessExtensionData(JObject data)
+        {
                 string cmd = (string)data["cmd"];
                 switch (cmd)
                 {
                     case "initUserDatas":
                         Flash.setPreVars();
+                        var initialized = BotManager.ExistingInstance;
+                        initialized?.PostUi(initialized.ApplyWalkSpeedIfEnabled);
                         break;
 
                     case "loadInventoryBig":
@@ -841,8 +855,17 @@ namespace Grimoire.Tools
                     case "moveToArea":
                         Interlocked.Increment(ref _areaChangeSeq);
                         World.realmap = data["areaName"]?.ToString() ?? string.Empty;
-                        if (BotManager.Instance.chkMapSpoofer.Checked)
-                            World.spoofMap(data: data);
+                        var manager = BotManager.ExistingInstance;
+                        manager?.PostUi(manager.ApplyWalkSpeedIfEnabled);
+                        if (manager != null && manager.IsHandleCreated && !manager.IsDisposed)
+                        {
+                            var area = (JObject)data.DeepClone();
+                            manager.BeginInvoke((Action)(() =>
+                            {
+                                if (!manager.IsDisposed && manager.chkMapSpoofer.Checked)
+                                    World.spoofMap(data: area);
+                            }));
+                        }
 
                         AuraManager.SelfAura.Update();
                         AuraManager.resetMonsterAura();
@@ -874,11 +897,7 @@ namespace Grimoire.Tools
                             OptionsManager.SetInfiniteRange();
                         break;
 
-                    default:
-                        return text;
                 }
-            }
-            return text;
         }
 
         public static void HandleDropItemData(JObject data)

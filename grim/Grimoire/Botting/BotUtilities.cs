@@ -22,10 +22,12 @@ namespace Grimoire.Botting
 
         public static async Task WaitUntil(this IBotEngine instance, Func<bool> condition, Func<bool> prerequisite = null, int timeout = 15, int interval = 1000)
         {
+            var token = (instance as Bot.SessionView)?.Token ?? System.Threading.CancellationToken.None;
+            token.ThrowIfCancellationRequested();
             int iterations = 0;
             while ((prerequisite ?? (() => instance.IsRunning && Player.IsLoggedIn && Player.IsAlive))() && !condition() && (iterations < timeout || timeout == -1))
             {
-                await Task.Delay(interval);
+                await Task.Delay(interval, token);
                 iterations++;
             }
         }
@@ -80,29 +82,30 @@ namespace Grimoire.Botting
             foreach (var q in instance.Configuration.Quests)
                 AddUnique(q.Id);
             // list.AddRange(instance.Configuration.Quests.Select((Quest q) => q.Id));
-            async void batchQuest() 
+            async Task BatchQuest()
             {
                 instance.paused = true;
-                await Task.Delay(100);
-                const int batchSize = 30; //max GetQuest
-                for (int i = 0; i < list.Count; i += batchSize)
+                try
                 {
-                    int take = Math.Min(batchSize, list.Count - i);
-                    var batch = list.GetRange(i, take);
-                    Player.Quests.GetQuests(batch);
-                    await Task.Delay(600);
+                    await Task.Delay(100);
+                    const int batchSize = 30;
+                    for (int i = 0; i < list.Count && instance.IsRunning; i += batchSize)
+                    {
+                        Player.Quests.GetQuests(list.GetRange(i, Math.Min(batchSize, list.Count - i)));
+                        await Task.Delay(600);
+                    }
+                    await WaitUntil(() => !instance.IsRunning || Player.Quests.HasQuest(list[list.Count - 1]), interval: 100);
                 }
-                await WaitUntil(() => Player.Quests.HasQuest(list[list.Count - 1]), interval: 100);
-                instance.paused = false;
-            };
-            if (list.Count > 0)
-            {
-                batchQuest();
+                finally { instance.paused = false; }
             }
+            if (list.Count > 0)
+                _ = Grimoire.UI.UiTasks.Observe(BatchQuest(), nameof(BatchQuest));
         }
 
+        public static void StopCommands(this IBotEngine instance) =>
+            _ = Grimoire.UI.UiTasks.Observe(instance.StopCommandsAsync(), nameof(StopCommands));
 
-        public static async void StopCommands(this IBotEngine instance)
+        internal static async Task StopCommandsAsync(this IBotEngine instance)
         {
             foreach (IBotCommand command in instance.Configuration.Commands)
             {

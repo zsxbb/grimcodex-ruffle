@@ -22,9 +22,7 @@ package grimoire.game
       
       public static function CheckPlayerInMyCell(param1:String) : String
       {
-         var _loc2_:* = Root.Game.world.uoTree;
-         var _loc3_:* = Root.Game.world.strFrame;
-         return JSON.stringify(_loc2_) + "  " + JSON.stringify(_loc3_);
+         return World.GetCellPlayers(param1);
       }
       
       public static function GetFactions() : String
@@ -82,6 +80,69 @@ package grimoire.game
          return Root.Game.world.myAvatar.objData.intGold;
       }
       
+      public static function CastTimes(index:String) : String
+      {
+         var w:* = Root.Game.world;
+         var skill:* = w.actions.active[int(index)];
+         return JSON.stringify([skill == null || skill.ts == null ? -1 : Number(skill.ts),
+            w.GCDTS == null ? -1 : Number(w.GCDTS)]);
+      }
+
+      public static function CombatStatus() : String
+      {
+         if(IsLoggedIn() != Root.TrueString) return JSON.stringify({loggedIn:false});
+         var w:* = Root.Game.world;
+         var av:* = w.myAvatar;
+         if(av == null || av.dataLeaf == null) return JSON.stringify({loggedIn:true, loading:true, hp:0});
+         var obj:* = av.target == null ? null : av.target.objData;
+         return JSON.stringify({loggedIn:true, loading:World.MapLoadComplete() != Root.TrueString, hp:Health(), maxHp:HealthMax(),
+            target:obj == null ? null : obj.strMonName, targetHp:obj == null ? null : obj.intHP,
+            targetMax:obj == null ? null : obj.intHPMax});
+      }
+
+      public static function SkuaState() : String
+      {
+         if(IsLoggedIn() != Root.TrueString) return JSON.stringify({loggedIn:false});
+         var w:* = Root.Game.world;
+         var target:* = w.myAvatar.target;
+         var active:Boolean = target != null && target.dataLeaf != null && target.dataLeaf.intHP > 0;
+         return JSON.stringify({loggedIn:true, hp:Health(), maxHp:HealthMax(), mp:Mana(), maxMp:ManaMax(),
+            state:State(), cell:w.strFrame, pad:w.strPad, map:w.strMapName, hasTarget:active,
+            targetId:active && target.objData != null ? int(target.objData.MonMapID) : 0});
+      }
+
+      public static function RuntimeSnapshot() : String
+      {
+         var w:* = Root.Game.world;
+         var av:* = w.myAvatar;
+         var target:* = av.target;
+         var leaf:* = target == null ? null : target.dataLeaf;
+         var user:* = Root.Username == null ? null : w.uoTree[Root.Username.toLowerCase()];
+         var result:Object = {self:combatLeaf(av.dataLeaf), selfHud:user == null ? null : user.hudAuras,
+            hasTarget:leaf != null && leaf.intHP > 0, target:combatLeaf(leaf),
+            targetHud:leaf == null ? null : leaf.hudAuras, actions:[]};
+         if(target != null && target.objData != null)
+         {
+            var data:* = target.objData;
+            result.info = {MonMapID:data.MonMapID, entID:data.entID, strMonName:data.strMonName, strUsername:data.strUsername};
+         }
+         for(var i:int = 0; i < 6; ++i)
+         {
+            var sk:* = w.actions.active[i];
+            if(sk == null) result.actions.push(null);
+            else result.actions.push({nam:sk.nam, tgt:sk.tgt, mp:sk.mp, isOK:sk.isOK,
+               skillLock:sk.skillLock, remaining:IsSkillReady(sk)});
+         }
+         return JSON.stringify(result);
+      }
+
+      private static function combatLeaf(leaf:*) : Object
+      {
+         if(leaf == null) return null;
+         return {intHP:leaf.intHP, intHPMax:leaf.intHPMax, intMP:leaf.intMP, intMPMax:leaf.intMPMax,
+            intState:leaf.intState, auras:leaf.auras, MonMapID:leaf.MonMapID, entID:leaf.entID};
+      }
+
       public static function HasTarget() : String
       {
          return Root.Game.world.myAvatar.target != null && Root.Game.world.myAvatar.target.dataLeaf.intHP > 0 ? Root.TrueString : Root.FalseString;
@@ -160,7 +221,6 @@ package grimoire.game
       
       public static function CancelTarget() : void
       {
-         Root.Game.world.cancelTarget();
          Root.Game.world.cancelTarget();
       }
       

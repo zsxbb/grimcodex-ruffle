@@ -36,6 +36,10 @@ namespace Grimoire.UI
         private CodexSkillForm()
         {
             InitializeComponent();
+            Disposed += (s, e) =>
+            {
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= SkillMomentAnimsHandler;
+            };
             this.TopMost = true;
             this.timerUpdate.Enabled = false;
         }
@@ -98,11 +102,11 @@ namespace Grimoire.UI
         private void chkEnableSkillMoment_CheckedChanged(object sender, EventArgs e)
         {
             _isEnabled = chkEnableSkillMoment.Checked;
-            Flash.FlashCall2 -= SkillMomentAnimsHandler;
+            Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= SkillMomentAnimsHandler;
             if (_isEnabled)
             {
                 ResetAllRuleStates();
-                Flash.FlashCall2 += SkillMomentAnimsHandler;
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer += SkillMomentAnimsHandler;
             }
             SyncTimerState();
         }
@@ -298,22 +302,34 @@ namespace Grimoire.UI
             }
         }
 
-        private void timerUpdate_Tick(object sender, EventArgs e)
-        {
-            if (!this.Visible && !_isEnabled)
-            {
-                timerUpdate.Enabled = false;
-                return;
-            }
+        private bool _polling;
 
-            if (!Player.IsLoggedIn)
+        private void timerUpdate_Tick(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(timerUpdate_TickAsync(sender, e), nameof(timerUpdate_Tick));
+
+        private async System.Threading.Tasks.Task timerUpdate_TickAsync(object sender, EventArgs e)
+        {
+            if (_polling || IsDisposed || Disposing || (!Visible && !_isEnabled)) return;
+            _polling = true;
+            try
+            {
+                var live = await Task.Run(Player.CombatStatus);
+                if (!IsDisposed && !Disposing && (Visible || _isEnabled)) ApplyCombatStatus(live);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            finally { _polling = false; }
+        }
+
+        private void ApplyCombatStatus(JObject live)
+        {
+            if (!live.Value<bool>("loggedIn"))
             {
                 if (this.Visible)
                     lblCurrentTarget.Text = "Target: None";
                 return;
             }
 
-            if (!Player.IsAlive)
+            if (live.Value<int>("hp") <= 0)
             {
                 if (this.Visible)
                     lblCurrentTarget.Text = "Target: None";
@@ -321,7 +337,7 @@ namespace Grimoire.UI
                 return;
             }
 
-            string rawTargetName = Player.GetTargetName;
+            string rawTargetName = live.Value<string>("target");
             if (this.Visible)
             {
                 if (string.IsNullOrEmpty(rawTargetName) || rawTargetName == "null")
@@ -351,12 +367,14 @@ namespace Grimoire.UI
                 int currentMaxHp = 0;
                 try
                 {
-                    string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
+                    string maxHpStr = live["targetMax"]?.ToString();
                     if (!string.IsNullOrEmpty(maxHpStr))
                         LenientIntConverter.TryParse(maxHpStr, out currentMaxHp);
                 }
                 catch { }
 
+                if (!LenientIntConverter.TryParse(live["targetHp"]?.ToString(), out int currentHp)) return;
+                int percentage = currentMaxHp > 0 ? (int)(100.0 * currentHp / currentMaxHp) : -1;
                 string currentTargetKey = $"{currentTargetName}_{currentMaxHp}";
 
                 foreach (var rule in hpRules)
@@ -370,7 +388,7 @@ namespace Grimoire.UI
                             rule.TriggeredThresholds.Clear();
                     }
 
-                    int currentHpVal = (rule.HpType == "Percentage (%)") ? GetTargetHealthPercent() : GetTargetHealthActual();
+                    int currentHpVal = (rule.HpType == "Percentage (%)") ? percentage : currentHp;
                     if (currentHpVal < 0) continue;
 
                     // Remove any triggered thresholds that the monster's HP has now exceeded (e.g., due to reset or heal)
@@ -424,41 +442,6 @@ namespace Grimoire.UI
                 }
             }
             catch { }
-        }
-
-        private int GetTargetHealthPercent()
-        {
-            try
-            {
-                string hpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHP");
-                string maxHpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHPMax");
-                if (!string.IsNullOrEmpty(hpStr) && !string.IsNullOrEmpty(maxHpStr))
-                {
-                    if (LenientIntConverter.TryParse(hpStr, out int hp) &&
-                        LenientIntConverter.TryParse(maxHpStr, out int maxHp) &&
-                        maxHp > 0)
-                    {
-                        return (int)(((double)hp / maxHp) * 100);
-                    }
-                }
-            }
-            catch { }
-            return -1;
-        }
-
-        private int GetTargetHealthActual()
-        {
-            try
-            {
-                string hpStr = Flash.GetGameObject("world.myAvatar.target.objData.intHP");
-                if (!string.IsNullOrEmpty(hpStr) &&
-                    LenientIntConverter.TryParse(hpStr, out int hp))
-                {
-                    return hp;
-                }
-            }
-            catch { }
-            return -1;
         }
 
         private async Task<bool> ExecuteSkillWithWait(string index, int delaySeconds)
@@ -543,7 +526,7 @@ namespace Grimoire.UI
             return false;
         }
 
-        private static List<string> ExtractServerMessages(string rawPacket)
+        private static List<string> ExtractServerMessages(Grimoire.Networking.Message packet)
         {
             var messages = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -557,14 +540,8 @@ namespace Grimoire.UI
                     messages.Add(normalized);
             }
 
-            string trimmed = rawPacket.TrimStart();
-            if (trimmed.StartsWith("{"))
+            if (packet is Grimoire.Networking.JsonMessage json && json.DataObject is JObject bigObj)
             {
-                JObject json = JObject.Parse(trimmed);
-                JObject bigObj = json["b"]?["o"] as JObject;
-                if (bigObj == null)
-                    return messages;
-
                 if (bigObj["anims"] is JArray anims)
                 {
                     foreach (JToken animToken in anims)
@@ -597,11 +574,9 @@ namespace Grimoire.UI
                     }
                 }
             }
-            else if (trimmed.StartsWith("%xt%warning%", StringComparison.OrdinalIgnoreCase))
+            else if (packet is Grimoire.Networking.XtMessage xt && xt.Arguments.Length > 4)
             {
-                string[] parts = trimmed.Split('%');
-                if (parts.Length > 4)
-                    AddUnique(parts[4]);
+                AddUnique(xt.Arguments[4]);
             }
 
             return messages;
@@ -625,15 +600,18 @@ namespace Grimoire.UI
             return false;
         }
 
-        private void SkillMomentAnimsHandler(string function, params object[] args)
+        private void SkillMomentAnimsHandler(Grimoire.Networking.Message message)
         {
-            if (function != "packetFromServer" || !_isEnabled) return;
-            if (args == null || args.Length == 0 || !(args[0] is string rawPacket) || string.IsNullOrEmpty(rawPacket))
-                return;
-
+            if (!_isEnabled || message == null) return;
             try
             {
-                List<string> messages = ExtractServerMessages(rawPacket);
+                if (message is Grimoire.Networking.JsonMessage json)
+                {
+                    if (!(json.DataObject is JObject data) || (data["anims"] == null && data["a"] == null)) return;
+                }
+                else if (!string.Equals(message.Command, "warning", StringComparison.OrdinalIgnoreCase)) return;
+
+                List<string> messages = ExtractServerMessages(message);
                 if (messages.Count == 0)
                     return;
 

@@ -365,7 +365,8 @@ namespace Grimoire.Tools
 
         private object Snapshot()
         {
-            if (!Player.IsLoggedIn)
+            var live = Flash.Call<JObject>("SkuaState", Array.Empty<string>());
+            if (!(live?.Value<bool?>("loggedIn") ?? Player.IsLoggedIn))
             {
                 InvalidateRoom();
                 profileUntil = 0;
@@ -381,27 +382,27 @@ namespace Grimoire.Tools
                 int.TryParse(Flash.GetGameObject("world.myAvatar.objData.intCoins")?.Trim('"'), out coins);
                 profileUntil = now + 1000;
             }
-            bool hasTarget = Player.HasTarget;
-            int targetId = 0;
-            if (hasTarget) int.TryParse(Flash.GetGameObject("world.myAvatar.target.objData.MonMapID")?.Trim('"'), out targetId);
-            string map = Player.Map;
+            bool hasTarget = live?.Value<bool?>("hasTarget") ?? Player.HasTarget;
+            int targetId = live?.Value<int?>("targetId") ?? 0;
+            if (live == null && hasTarget) int.TryParse(Flash.GetGameObject("world.myAvatar.target.objData.MonMapID")?.Trim('"'), out targetId);
+            string map = live?.Value<string>("map") ?? Player.Map;
             bool loaded = !World.IsMapLoading;
             int seq = Flash.AreaChangeSeq;
             if (!loaded || seq != roomSeq || map != roomMap) InvalidateRoom();
-            if (loaded && (now >= roomUntil || cells == null || cells.Length == 0 || areaId <= 0))
+            if (loaded && now >= roomUntil)
             {
                 roomSeq = seq;
                 roomMap = map;
                 number = World.RoomNumber;
                 areaId = World.RoomId;
                 cells = World.Cells;
-                roomUntil = now + 3000;
+                roomUntil = now + (cells == null || cells.Length == 0 || areaId <= 0 ? 500 : 3000);
             }
             return new {
                 loggedIn = true, username, playerId = Player.UserID, level, isMember = member, gold, coins,
-                hp = Player.Health, maxHp = Player.HealthMax, mp = Player.Mana, maxMp = Player.ManaMax,
-                state = (int)Player.CurrentState, hasTarget, targetId, map, fullMap = loaded ? map + "-" + number : map,
-                mapLoaded = loaded, areaId = loaded ? areaId : 0, cell = Player.Cell, pad = Player.Pad,
+                hp = live?.Value<int?>("hp") ?? Player.Health, maxHp = live?.Value<int?>("maxHp") ?? Player.HealthMax, mp = live?.Value<int?>("mp") ?? Player.Mana, maxMp = live?.Value<int?>("maxMp") ?? Player.ManaMax,
+                state = live?.Value<int?>("state") ?? (int)Player.CurrentState, hasTarget, targetId, map, fullMap = loaded ? map + "-" + number : map,
+                mapLoaded = loaded, areaId = loaded ? areaId : 0, cell = live?.Value<string>("cell") ?? Player.Cell, pad = live?.Value<string>("pad") ?? Player.Pad,
                 cells = cells ?? Array.Empty<string>()
             };
         }
@@ -437,7 +438,7 @@ namespace Grimoire.Tools
             string current = Player.Cell;
             if (monsters != null && monsterCell == current && clock.ElapsedMilliseconds < monstersUntil) return monsters;
             // Refresh the active cell frequently. Only rescan distant cells periodically.
-            bool fullScan = monsters == null || monsters.Count == 0 || clock.ElapsedMilliseconds >= remoteUntil;
+            bool fullScan = monsters == null || clock.ElapsedMilliseconds >= remoteUntil;
             var result = new JArray();
             if (!fullScan)
                 foreach (var row in monsters.OfType<JObject>())
@@ -470,6 +471,7 @@ namespace Grimoire.Tools
         }
 
         private string activeTarget;
+        private bool customSkills;
         // Passive quest scans from CoreBots must not replace the current action in the UI.
         private readonly System.Collections.Generic.Dictionary<int, bool> pendingQuests =
             new System.Collections.Generic.Dictionary<int, bool>();
@@ -600,8 +602,22 @@ namespace Grimoire.Tools
                         case "canComplete": return Flash.Call<bool>("CanComplete", arg);
                         case "getGameObjectKey": return ReadGame("getGameObject", arg + "." + args.ElementAtOrDefault(1));
                         case "getMapMonsters": return MapMonsters(token);
+                        case "globalCooldownRemaining":
+                            var duration = ReadGame("getGameObject", "world.GCD");
+                            var stamp = ReadGame("getGameObject", "world.GCDTS");
+                            if (!long.TryParse(duration?.ToString(), out long gcd) || !long.TryParse(stamp?.ToString(), out long ts)) return 0;
+                            return Math.Max(0L, Math.Min(gcd, ts + gcd - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
                         case "canUseSkill": return Player.SkillAvailable(arg) == 0;
-                        case "useSkill": return await attack(activeTarget ?? "*");
+                        case "castSelectedSkill":
+                            if (!int.TryParse(arg, out int slot) || slot < 0 || slot > 5) return false;
+                            if (!customSkills && !await attack(null)) return false;
+                            customSkills = true;
+                            token.ThrowIfCancellationRequested();
+                            Player.UseSkill(arg);
+                            return true;
+                        case "useSkill":
+                            customSkills = false;
+                            return await attack(activeTarget ?? "*");
                         case "getPlayers": return ReadGame("PlayersInMap");
                         default: return ReadGame(function, args);
                     }
@@ -612,7 +628,7 @@ namespace Grimoire.Tools
                 case "combat.attack":
                     string target = (string)p["name"] ?? (p["id"] != null ? "id:" + p["id"] : "*");
                     if (string.IsNullOrWhiteSpace(target)) target = "*";
-                    if (!await attack(target)) return false;
+                    if (!customSkills && !await attack(target)) return false;
                     token.ThrowIfCancellationRequested();
                     if (activeTarget != target)
                     {
@@ -622,6 +638,7 @@ namespace Grimoire.Tools
                     Stage("Attacking " + target);
                     return true;
                 case "combat.cancel":
+                    customSkills = false;
                     activeTarget = null;
                     await attack(null);
                     Player.CancelAutoAttack();

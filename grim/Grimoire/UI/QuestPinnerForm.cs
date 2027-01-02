@@ -241,7 +241,10 @@ namespace Grimoire.UI
             }
         }
 
-        private async void btnAcceptSelected_Click(object sender, EventArgs e)
+        private void btnAcceptSelected_Click(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(btnAcceptSelected_ClickAsync(sender, e), nameof(btnAcceptSelected_Click));
+
+        private async System.Threading.Tasks.Task btnAcceptSelected_ClickAsync(object sender, EventArgs e)
         {
             try
             {
@@ -369,21 +372,25 @@ namespace Grimoire.UI
             }
         }
 
-        private async void AutoTurnInTimer_Tick(object sender, EventArgs e)
+        private void AutoTurnInTimer_Tick(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(AutoTurnInTimer_TickAsync(sender, e), nameof(AutoTurnInTimer_Tick));
+
+        private async System.Threading.Tasks.Task AutoTurnInTimer_TickAsync(object sender, EventArgs e)
         {
             if (_isProcessingTurnIn) return;
-            if (!Player.IsLoggedIn) return;
             if (_autoTurnInQuestIds == null || _autoTurnInQuestIds.Count == 0) return;
 
             _isProcessingTurnIn = true;
             try
             {
+                if (!await System.Threading.Tasks.Task.Run(() => Player.IsLoggedIn) || IsDisposed) return;
                 foreach (int questId in _autoTurnInQuestIds.ToList())
                 {
                     if (!_isAutoTurnInActive) break;
 
-                    if (Player.Quests.CanComplete(questId))
+                    if (await System.Threading.Tasks.Task.Run(() => Player.Quests.CanComplete(questId)))
                     {
+                        if (IsDisposed || !_isAutoTurnInActive || !_autoTurnInQuestIds.Contains(questId)) continue;
                         Player.Quests.Complete(questId);
                         LogForm.Instance?.AppendDebug($"[Quest Pinner] Auto turned in quest {questId}");
                         await System.Threading.Tasks.Task.Delay(500);

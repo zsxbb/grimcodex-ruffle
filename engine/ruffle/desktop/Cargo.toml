@@ -21,11 +21,8 @@ workspace = true
 
 [dependencies]
 clap = { workspace = true }
-# AQW build: per-thread heaps instead of the contended Windows process heap.
-mimalloc = { version = "0.1", default-features = false }
 # AQW build: readable Rust symbol names in the heap census (see `heap_census`).
 rustc-demangle = "0.1"
-libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 wgpu-core = "30.0.1"
 clap_complete = { workspace = true, optional = true }
 cpal = { workspace = true }
@@ -48,7 +45,6 @@ tracing-appender = "0.2.5"
 winit = "0.30.13"
 webbrowser = "1.2.4"
 # AQW build: GrimCodex's new-version check (already in the program for OpenH264's download).
-reqwest = { workspace = true, features = ["blocking"] }
 serde_json = { workspace = true }
 url = { workspace = true }
 dirs = "6.0"
@@ -97,8 +93,8 @@ ProductName = "GrimCodex Ruffle"
 FileDescription = "GrimCodex Ruffle Engine"
 CompanyName = "GrimCodex"
 LegalCopyright = "GrimCodex Ruffle; based on Ruffle, Copyright © 2018 Ruffle LLC and Ruffle contributors"
-ProductVersion = "1.5.9"
-FileVersion = "1.5.9 (Ruffle 0.8.0-nightly.2026.11.10)"
+ProductVersion = "1.6.0"
+FileVersion = "1.6.0 (Ruffle 0.8.0-nightly.2026.11.10)"
 # InternalName should be the same as the module name
 InternalName = "ruffle_desktop"
 OriginalFilename = "grimcodex_engine.dll"

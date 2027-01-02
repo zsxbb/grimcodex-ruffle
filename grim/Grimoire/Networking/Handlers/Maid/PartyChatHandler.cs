@@ -12,7 +12,10 @@ namespace Grimoire.Networking.Handlers.Maid
 
 		public string targetUsername => UI.Maid.MaidRemake.Instance.cmbGotoUsername.Text.ToLower();
 
-		public async void Handle(XtMessage message)
+		public void Handle(XtMessage message) =>
+		    _ = Grimoire.UI.UiTasks.Observe(HandleAsync(message), nameof(Handle));
+
+		private async System.Threading.Tasks.Task HandleAsync(XtMessage message)
 		{
 			/*  % xt % chatm % 32123 % party~asdasdasdsa % player % 2049 % 32123 % 0 %
 				0 =

@@ -205,10 +205,6 @@ namespace Grimoire.Botting
             set
             {
                 _disableAnimations = value;
-                if (value)
-                    Proxy.Instance.RegisterHandler(HandlerDisableAnimations);
-                else
-                    Proxy.Instance.UnregisterHandler(HandlerDisableAnimations);
             }
         }
 
@@ -352,6 +348,29 @@ namespace Grimoire.Botting
             }
         }
 
+        private static object _joinHold;
+        internal static async Task HoldProvokeDuringJoin(IBotEngine instance, string map)
+        {
+            if (!ProvokeMonsters) return;
+            var token = (instance as Bot.SessionView)?.Token ?? CancellationToken.None;
+            if (token.IsCancellationRequested) return;
+            var hold = new object();
+            Interlocked.Exchange(ref _joinHold, hold);
+            try
+            {
+                for (int i = 0; i < 30 && Volatile.Read(ref _joinHold) == hold; i++)
+                {
+                    if (string.Equals(Player.Map, map, StringComparison.OrdinalIgnoreCase) && !World.IsMapLoading) break;
+                    await Task.Delay(1000, token).ConfigureAwait(false);
+                }
+                await Task.Delay(1500, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (Interlocked.CompareExchange(ref _joinHold, null, hold) == hold) WakeLoop();
+            }
+        }
+
         public static bool RespawnProvoke => IsRunning &&
             RespawnProvokeEnabled &&
             BotData.notBusy && Player.IsAlive;
@@ -367,7 +386,7 @@ namespace Grimoire.Botting
                 BotData.BotState = BotData.State.Combat;
                 while (!ct.IsCancellationRequested && IsRunning)
                 {
-                    bool needsProvokeLoop = ProvokeMonsters && !RespawnProvokeEnabled;
+                    bool needsProvokeLoop = ProvokeMonsters && !RespawnProvokeEnabled && Volatile.Read(ref _joinHold) == null;
                     bool needLagSync = _lastLagKillerState != LagKiller;
                     bool needCutscenes = SkipCutscenes && Volatile.Read(ref _cutscenesDirty) != 0;
                     bool needPlayers = HidePlayers && Volatile.Read(ref _playersDirty) != 0;
@@ -455,21 +474,6 @@ namespace Grimoire.Botting
             }
         }
 
-        private static IJsonMessageHandler HandlerDisableAnimations
-        {
-            get;
-        } = new HandlerAnimations();
-
-        private static IXtMessageHandler HandlerHidePlayers
-        {
-            get;
-        } = new HandlerPlayers();
-
-        //public static IJsonMessageHandler HandlerRange
-        //{
-        //    get;
-        //} = new HandlerSkills();
-
         private static IXtMessageHandler HandlerAFK1
         {
             get;
@@ -477,10 +481,6 @@ namespace Grimoire.Botting
 
         static OptionsManager()
         {
-            HandlerDisableAnimations = new HandlerAnimations();
-            HandlerHidePlayers = new HandlerPlayers();
-            //HandlerRange = new HandlerSkills();
-            HandlerAFK1 = new HandlerAFK();
             WalkSpeed = 8;
         }
 

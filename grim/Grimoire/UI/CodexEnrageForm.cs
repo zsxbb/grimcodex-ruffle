@@ -49,6 +49,10 @@ namespace Grimoire.UI
         private CodexEnrageForm()
         {
             InitializeComponent();
+            Disposed += (s, e) =>
+            {
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= LoopTauntPacketHandler;
+            };
             this.TopMost = true;
             this.timerUpdate.Enabled = false;
             _isTaunt1 = rbTaunt1.Checked;
@@ -99,11 +103,11 @@ namespace Grimoire.UI
         {
             _isTaunt1 = rbTaunt1.Checked;
             _isEnabled = chkEnableLoopEnrage.Checked;
-            Flash.FlashCall2 -= LoopTauntPacketHandler;
+            Grimoire.Networking.Proxy.Instance.ReceivedFromServer -= LoopTauntPacketHandler;
             if (_isEnabled)
             {
                 ResetCycle();
-                Flash.FlashCall2 += LoopTauntPacketHandler;
+                Grimoire.Networking.Proxy.Instance.ReceivedFromServer += LoopTauntPacketHandler;
             }
             else
             {
@@ -143,21 +147,13 @@ namespace Grimoire.UI
             }
         }
 
-        private void LoopTauntPacketHandler(string function, params object[] args)
+        private void LoopTauntPacketHandler(Grimoire.Networking.Message message)
         {
-            if (function != "packetFromServer" || !_isEnabled) return;
-            if (args == null || args.Length == 0 || !(args[0] is string rawPacket) || string.IsNullOrEmpty(rawPacket))
-                return;
-
+            if (!_isEnabled) return;
             try
             {
-                string trimmed = rawPacket.TrimStart();
-                if (trimmed.StartsWith("{"))
+                if (message is Grimoire.Networking.JsonMessage packet && packet.DataObject is JObject bigObj)
                 {
-                    JObject json = JObject.Parse(trimmed);
-                    JObject bigObj = json["b"]?["o"] as JObject;
-                    if (bigObj == null) return;
-
                     if (bigObj["a"] is JArray actions)
                     {
                         foreach (JToken actionToken in actions)
@@ -242,15 +238,27 @@ namespace Grimoire.UI
             }
         }
 
-        private void timerUpdate_Tick(object sender, EventArgs e)
-        {
-            if (!this.Visible && !_isEnabled)
-            {
-                timerUpdate.Enabled = false;
-                return;
-            }
+        private bool _polling;
 
-            if (!Player.IsLoggedIn)
+        private void timerUpdate_Tick(object sender, EventArgs e) =>
+            _ = Grimoire.UI.UiTasks.Observe(timerUpdate_TickAsync(sender, e), nameof(timerUpdate_Tick));
+
+        private async System.Threading.Tasks.Task timerUpdate_TickAsync(object sender, EventArgs e)
+        {
+            if (_polling || IsDisposed || Disposing || (!Visible && !_isEnabled)) return;
+            _polling = true;
+            try
+            {
+                var live = await Task.Run(Player.CombatStatus);
+                if (!IsDisposed && !Disposing && (Visible || _isEnabled)) ApplyCombatStatus(live);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            finally { _polling = false; }
+        }
+
+        private void ApplyCombatStatus(JObject live)
+        {
+            if (!live.Value<bool>("loggedIn"))
             {
                 if (this.Visible)
                 {
@@ -261,7 +269,7 @@ namespace Grimoire.UI
                 return;
             }
 
-            if (!Player.IsAlive)
+            if (live.Value<int>("hp") <= 0)
             {
                 if (this.Visible)
                 {
@@ -273,7 +281,7 @@ namespace Grimoire.UI
 
             if (this.Visible)
             {
-                string rawTargetName = Player.GetTargetName;
+                string rawTargetName = live.Value<string>("target");
                 bool hasTarget = !string.IsNullOrEmpty(rawTargetName) && rawTargetName != "null";
                 lblCurrentTarget.Text = hasTarget
                     ? "Target: " + rawTargetName.Replace("\"", "")

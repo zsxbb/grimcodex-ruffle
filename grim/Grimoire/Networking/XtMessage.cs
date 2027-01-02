@@ -15,7 +15,7 @@ namespace Grimoire.Networking
                 RawContent = raw;
                 if ((Arguments = raw.Split('%')).Length >= 4)
                 {
-                    Command = Arguments[2] != "zm" ? Arguments[2] : (Arguments[3] == "cmd" ? Arguments[5] : Arguments[3]);
+                    Command = Arguments[2] != "zm" ? Arguments[2] : (Arguments[3] == "cmd" && Arguments.Length >= 6 ? Arguments[5] : Arguments[3]);
                 }
             }
         }
