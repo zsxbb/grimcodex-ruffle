@@ -1,7 +1,8 @@
-﻿using Grimoire.Botting.Commands.Map;
+using Grimoire.Botting.Commands.Map;
 using Grimoire.Game;
 using Grimoire.Tools;
 using Grimoire.UI;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,8 +28,12 @@ namespace Grimoire.Botting.Commands.Combat
             string _Items = instance.ResolveVars(ItemName);
             string _Qty = instance.ResolveVars(Quantity);
             string _Map = instance.ResolveVars(Map.ToLower());
+            string mapBase = _Map.Split('-')[0];
             string[] _Cells = instance.ResolveVars(Cell).Split(',');
             string[] _pad = instance.ResolveVars(Pad).Split(',');
+            if (_Cells.Length == 0)
+                return;
+            string firstPad = _pad.Length > 0 && !string.IsNullOrWhiteSpace(_pad[0]) ? _pad[0] : "Left";
 
             if (itemcollected(_Items, _Qty))
                 return;
@@ -37,16 +42,16 @@ namespace Grimoire.Botting.Commands.Combat
             {
                 Map = _Map,
                 Cell = _Cells[0],
-                Pad = _pad[0]
+                Pad = firstPad
             };
-            while (!Player.Map.Equals(_Map.Split('-')[0]) && instance.IsRunning)
+            while (!Player.Map.Equals(mapBase, System.StringComparison.OrdinalIgnoreCase) && instance.IsRunning)
             {
                 if (BlankFirst)
                 {
                     string[] safeCell = ClientConfig.GetValue(ClientConfig.C_SAFE_CELL).Split(',');
-                    Player.MoveToCell(safeCell[0], safeCell[1]);
-                    await instance.WaitUntil(() => Player.CurrentState != Player.State.InCombat, timeout: 3);
-                    await Task.Delay(1000);
+                    Player.MoveToCell(safeCell[0], safeCell.Length > 1 ? safeCell[1] : "Left");
+                    await instance.WaitUntil(() => Player.CurrentState != Player.State.InCombat, timeout: 12, interval: 250);
+                    await Task.Delay(500);
                 }
                 await join.Execute(instance);
             }
@@ -62,15 +67,16 @@ namespace Grimoire.Botting.Commands.Combat
                 AntiCounter = AntiCounter
             };
 
-
+            CancellationTokenSource cts = new CancellationTokenSource();
             bool running = true;
             var monitorTask = Task.Run(async () =>
             {
                 int i = 0;
-                Player.MoveToCell(_Cells[i], _pad[i]);
-                while (running && instance.IsRunning)
+                string initPad = (i < _pad.Length && !string.IsNullOrWhiteSpace(_pad[i])) ? _pad[i] : "Left";
+                Player.MoveToCell(_Cells[i], initPad);
+                while (running && instance.IsRunning && !cts.Token.IsCancellationRequested)
                 {
-                    if (!Player.Map.Equals(_Map.Split('-')[0]))
+                    if (!Player.Map.Equals(mapBase, System.StringComparison.OrdinalIgnoreCase))
                     {
                         LogForm.Instance.devDebug($"Map change detected, Lock cell stopped");
                         return;
@@ -78,40 +84,60 @@ namespace Grimoire.Botting.Commands.Combat
 
                     if (World.IsMonsterAvailable(Monster))
                     {
-                        // while monster is Alive within ur cell
-                        // checks every 100ms up to 15 times then back to top loop
-                        await instance.WaitUntil(() => !World.IsMonsterAvailable(Monster), interval: 50);
+                        await instance.WaitUntil(
+                            () => cts.Token.IsCancellationRequested || !World.IsMonsterAvailable(Monster),
+                            prerequisite: () => running && instance.IsRunning && Player.IsLoggedIn && !cts.Token.IsCancellationRequested,
+                            timeout: 50,
+                            interval: 150);
                         continue;
                     }
 
-                    if (Player.Cell != _Cells[i])
+                    if (!string.Equals(Player.Cell, _Cells[i], System.StringComparison.OrdinalIgnoreCase))
                     {
-                        string pad = (i < _pad.Length) ? _pad[i] : "Left";
+                        string pad = (i < _pad.Length && !string.IsNullOrWhiteSpace(_pad[i])) ? _pad[i] : "Left";
                         Player.MoveToCell(_Cells[i], pad);
-                        //LogForm.Instance.devDebug($"Cell : {_Cells[i]} [{i + 1}/{_Cells.Length}]");
                     }
 
-                    // This loop is needed to wait init monster loaded from clientside
-                    // Otherwise it will keep jumping nonstop
-                    await instance.WaitUntil(() => World.IsMonsterAvailable(Monster), interval: 50);
+                    // Brief wait for client-side monster load before rotating to next cell.
+                    await instance.WaitUntil(
+                        () => cts.Token.IsCancellationRequested || World.IsMonsterAvailable(Monster),
+                        prerequisite: () => running && instance.IsRunning && Player.IsLoggedIn && !cts.Token.IsCancellationRequested,
+                        timeout: 7,
+                        interval: 120);
                     if (++i >= _Cells.Length)
                         i = 0;
                 }
             });
-            CancellationTokenSource cts = new CancellationTokenSource();
-            _ = Task.Run(async () =>
+            var watcherTask = Task.Run(async () =>
             {
-                while (!itemcollected(_Items, _Qty) && instance.IsRunning && Player.IsLoggedIn)
-                    await Task.Delay(500);
-                cts?.Cancel();
-                //LogForm.Instance.devDebug($"Cts Canceled");
+                while (running && !cts.Token.IsCancellationRequested && instance.IsRunning && Player.IsLoggedIn)
+                {
+                    if (itemcollected(_Items, _Qty))
+                    {
+                        cts.Cancel();
+                        return;
+                    }
+                    try
+                    {
+                        await Task.Delay(250, cts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
             });
-            //killFor.setCts(cts);
-            await killFor.Execute(instance,cts.Token);
-            running = false;
-            await monitorTask;
-
-            cts.Dispose();
+            try
+            {
+                await killFor.Execute(instance, cts.Token);
+            }
+            finally
+            {
+                running = false;
+                cts.Cancel();
+                try { await Task.WhenAll(monitorTask, watcherTask); } catch { }
+                cts.Dispose();
+            }
         }
 
         private bool itemcollected(string item, string qty)

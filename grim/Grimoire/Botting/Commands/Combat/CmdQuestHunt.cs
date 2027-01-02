@@ -1,4 +1,4 @@
-﻿using Grimoire.Botting.Commands.Map;
+using Grimoire.Botting.Commands.Map;
 using Grimoire.Game.Data;
 using Grimoire.Game;
 using System.Threading.Tasks;
@@ -136,46 +136,68 @@ namespace Grimoire.Botting.Commands.Combat
                 Monster = target,
             };
             CancellationTokenSource cts = new CancellationTokenSource();
-            _ = Task.Run(async () =>
+            var watcherTask = Task.Run(async () =>
             {
-                while (instance.IsRunning && Player.IsLoggedIn && Player.IsAlive && !itemCollected(item, qty))
-                    await Task.Delay(500);
-                cts?.Cancel();
-                //LogForm.Instance.devDebug($"Cts Canceled");
-            });
-            if (targetCell.Count > 0 && _maxcell > 0)
-            {
-                int i = 0;
-                while (!cts.Token.IsCancellationRequested)
+                while (!cts.Token.IsCancellationRequested && instance.IsRunning && Player.IsLoggedIn && Player.IsAlive)
                 {
-                    //LogForm.Instance.devDebug("is it bugging??");
-                    //Variable is reused but it doesnt matter, im just lazy to create a new one
-                    if (World.MonstersAvailable(_monsters, out target))
+                    if (itemCollected(item, qty))
                     {
-                        kill.Monster = target;
-                        Player.AttackMonster(target);
+                        cts.Cancel();
+                        return;
+                    }
+                    try
+                    {
+                        await Task.Delay(250, cts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
+                cts.Cancel();
+            });
+            try
+            {
+                if (targetCell.Count > 0 && _maxcell > 0)
+                {
+                    int i = 0;
+                    while (!cts.Token.IsCancellationRequested && instance.IsRunning && Player.IsLoggedIn && Player.IsAlive)
+                    {
+                        if (World.MonstersAvailable(_monsters, out string foundMonster))
+                        {
+                            kill.Monster = foundMonster;
+                            await kill.Execute(instance, cts.Token);
+                            continue;
+                        }
+                        if (!string.Equals(Player.Cell, targetCell[i], StringComparison.OrdinalIgnoreCase))
+                        {
+                            Player.MoveToCell(targetCell[i], "Left");
+                            LogForm.Instance.AppendDebug($"Cell : {targetCell[i]} [{i + 1}/{_maxcell}]");
+                        }
+                        await instance.WaitUntil(
+                            () => cts.Token.IsCancellationRequested || World.MonstersAvailable(_monsters, out _),
+                            prerequisite: () => !cts.Token.IsCancellationRequested && instance.IsRunning && Player.IsLoggedIn && Player.IsAlive,
+                            timeout: 7,
+                            interval: 120);
+                        if (++i >= _maxcell)
+                            i = 0;
+                    }
+                }
+                else
+                {
+                    Player.MoveToCell(Cell, Pad);
+                    while (!cts.Token.IsCancellationRequested && instance.IsRunning && Player.IsLoggedIn && Player.IsAlive)
+                    {
                         await kill.Execute(instance, cts.Token);
-                        continue;
                     }
-                    if (Player.Cell != targetCell[i])
-                    {
-                        Player.MoveToCell(targetCell[i], "Left");
-                        LogForm.Instance.AppendDebug($"Cell : {targetCell[i]} [{i + 1}/{_maxcell}]");
-                    }
-                    await instance.WaitUntil(() => World.IsMonsterAvailable("*"), interval: 50);
-                    if (++i >= _maxcell)
-                        i = 0;
                 }
             }
-			else
-			{
-				Player.MoveToCell(Cell, Pad);
-				while (!cts.Token.IsCancellationRequested)
-                {
-					await kill.Execute(instance, cts.Token);
-				}
-			}
-            cts?.Dispose();
+            finally
+            {
+                cts.Cancel();
+                try { await watcherTask; } catch { }
+                cts.Dispose();
+            }
         }
 
         async Task getMap(int mapitemid, string sqty)

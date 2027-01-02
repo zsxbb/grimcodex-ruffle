@@ -55,24 +55,23 @@ namespace Grimoire.Botting.Commands.Combat
 			int id;
 			if (int.TryParse(QuestId, out id))
 			{
-				while (!Player.Quests.IsInProgress(id))
+				while (instance.IsRunning && !token.IsCancellationRequested && !Player.Quests.IsInProgress(id))
 				{
 					Player.Quests.Accept(id);
-					await Task.Delay(1000);
+					if (!await DelaySafe(1000, token)) return;
 				}
 				while (instance.IsRunning && 
 						Player.IsLoggedIn && 
 						Player.IsAlive && 
+						!token.IsCancellationRequested &&
 						!Player.Quests.CanComplete(id))
 				{
 					await kill.Execute(instance, token);
-					await Task.Delay(DelayAfterKill);
+					if (!await DelaySafe(DelayAfterKill, token)) break;
 				}
 			}
 			else
 			{
-				List<string> removedList = new List<string>();
-				
 				string[] itemsName = ItemName.Split(new char[] { ',' });
 
 				string[] quantities = Quantity.Split(new char[] { ',' });
@@ -82,12 +81,11 @@ namespace Grimoire.Botting.Commands.Combat
 					while (instance.IsRunning && 
 						Player.IsLoggedIn && 
 						Player.IsAlive && !token.IsCancellationRequested &&
-						!Enumerable.Range(0, itemsName.Length).All(i => Player.Inventory.ContainsItem(itemsName[i], quantities[i]))
+						!Enumerable.Range(0, itemsName.Length).All(i => Player.Inventory.ContainsItem(itemsName[i], i < quantities.Length ? quantities[i] : "1"))
 						)
 					{
-						//await kill.Execute(instance);
-						await kill.Execute(instance,token);
-						await Task.Delay(DelayAfterKill);
+						await kill.Execute(instance, token);
+						if (!await DelaySafe(DelayAfterKill, token)) break;
 					}
 				}
 				else
@@ -95,15 +93,31 @@ namespace Grimoire.Botting.Commands.Combat
 					while (instance.IsRunning && 
 						Player.IsLoggedIn && 
 						Player.IsAlive && !token.IsCancellationRequested &&
-                        !Player.TempInventory.ContainsItem(ItemName, Quantity))
+						!Player.TempInventory.ContainsItem(ItemName, Quantity))
 					{
-						await kill.Execute(instance,token);
-						await Task.Delay(DelayAfterKill);
+						await kill.Execute(instance, token);
+						if (!await DelaySafe(DelayAfterKill, token)) break;
 					}
 				}
 				if (Player.HasTarget)
 					Player.CancelTarget();
-				await Task.Delay(500);
+			}
+		}
+
+		private static async Task<bool> DelaySafe(int milliseconds, CancellationToken token)
+		{
+			if (token.IsCancellationRequested)
+				return false;
+			if (milliseconds <= 0)
+				return true;
+			try
+			{
+				await Task.Delay(milliseconds, token);
+				return true;
+			}
+			catch (OperationCanceledException)
+			{
+				return false;
 			}
 		}
 

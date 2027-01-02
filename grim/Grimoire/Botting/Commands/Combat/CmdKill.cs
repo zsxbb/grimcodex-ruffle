@@ -34,13 +34,16 @@ namespace Grimoire.Botting.Commands.Combat
 
             string Monster = instance.IsVar(this.Monster) ? Configuration.Tempvariable[instance.GetVar(this.Monster)] : this.Monster;
 
-            //waiting monster to respawn for 3s
-            await instance.WaitUntil(() => World.IsMonsterAvailable(Monster), timeout: 3);
+            // Wait briefly for respawn using a responsive 100 ms poll (up to 3 s max).
+            await instance.WaitUntil(() => token.IsCancellationRequested || World.IsMonsterAvailable(Monster), timeout: 30, interval: 100);
+
+            if (token.IsCancellationRequested || !instance.IsRunning || !Player.IsAlive || !Player.IsLoggedIn)
+                return;
 
             if (instance.Configuration.WaitForAllSkills)
-                await Task.Delay(Player.AllSkillsAvailable);
+                await DelayCancelable(Player.AllSkillsAvailable, token);
 
-            if (!instance.IsRunning || !Player.IsAlive || !Player.IsLoggedIn)
+            if (token.IsCancellationRequested || !instance.IsRunning || !Player.IsAlive || !Player.IsLoggedIn)
                 return;
 
             bool disableAnims = OptionsManager.DisableAnimations;
@@ -56,7 +59,8 @@ namespace Grimoire.Botting.Commands.Combat
                 _token = token;
                 if (instance.Configuration.Skills.Count > 0)
                     await UseSkillsSet(instance);
-                await instance.WaitUntil(() => token.IsCancellationRequested || !Player.HasTarget && !onPause, timeout: 40);
+                if (!token.IsCancellationRequested)
+                    await instance.WaitUntil(() => token.IsCancellationRequested || (!Player.HasTarget && !onPause), timeout: 400, interval: 100);
                 if (Player.HasTarget) Player.CancelTarget();
             }
             finally
@@ -75,6 +79,32 @@ namespace Grimoire.Botting.Commands.Combat
         private static int Index = 0;
 
         private static string _lastBotSkill;
+        private static async Task DelayCancelable(int milliseconds, CancellationToken token)
+        {
+            if (milliseconds <= 0 || token.IsCancellationRequested)
+                return;
+            try
+            {
+                await Task.Delay(milliseconds, token);
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        private string[] ParseKillPriorities()
+        {
+            if (string.IsNullOrWhiteSpace(KillPriority))
+                return Array.Empty<string>();
+            string[] raw = KillPriority.Split(',');
+            var list = new List<string>(raw.Length);
+            foreach (string entry in raw)
+            {
+                string trimmed = entry.Trim();
+                if (trimmed.Length > 0)
+                    list.Add(trimmed);
+            }
+            return list.Count > 0 ? list.ToArray() : Array.Empty<string>();
+        }
+
         private async Task UseSkillsSet(IBotEngine instance)
         {
             int ClassIndex = 0;
@@ -99,10 +129,13 @@ namespace Grimoire.Botting.Commands.Combat
                 //LogForm.Instance.AppendDebug($"Skillset Used  : {BotData.BotSkill}");
             }
 
+            string monsterLower = this.Monster?.ToLowerInvariant() ?? string.Empty;
+            string[] priorities = ParseKillPriorities();
 
-            while (!_token.IsCancellationRequested && !onPause && Player.IsLoggedIn && Player.HasTarget && Player.GetTargetHealth() > 0)
+            // AS3 Player.HasTarget already checks target != null && dataLeaf.intHP > 0.
+            while (!_token.IsCancellationRequested && !onPause && Player.IsLoggedIn && Player.HasTarget)
             {
-                switch (this.Monster.ToLower())
+                switch (monsterLower)
                 {
                     case "escherion":
                         if (World.IsMonsterAvailable("Staff of Inversion"))
@@ -122,33 +155,20 @@ namespace Grimoire.Botting.Commands.Combat
                         break;
                 }
 
-                if (KillPriority.Length > 0)
+                for (int pi = 0; pi < priorities.Length; pi++)
                 {
-                    List<string> priorities = new List<string>();
-                    if (KillPriority.Contains(","))
+                    string p = priorities[pi];
+                    if (World.IsMonsterAvailable(p))
                     {
-                        foreach (string p in KillPriority.Split(','))
-                        {
-                            priorities.Add(p);
-                        }
-                    }
-                    else
-                    {
-                        priorities.Add(KillPriority);
-                    }
-
-                    foreach (string p in priorities)
-                    {
-                        if (World.IsMonsterAvailable(p))
-                        {
-                            Player.AttackMonster(p);
-                            break;
-                        }
+                        Player.AttackMonster(p);
+                        break;
                     }
                 }
 
                 //Moved to ensure not causing crazy atk spam
-                await Task.Delay(instance.Configuration.SkillDelay);
+                await DelayCancelable(instance.Configuration.SkillDelay, _token);
+                if (_token.IsCancellationRequested || onPause)
+                    return;
 
                 Skill s = instance.Configuration.Skills[Index];
                 if (s.Type == Skill.SkillType.Label)
@@ -170,13 +190,15 @@ namespace Grimoire.Botting.Commands.Combat
                 if (instance.Configuration.WaitForSkill || s.waitCd)
                 {
                     BotManager.Instance.OnSkillIndexChanged(Index);
-                    await Task.Delay(Player.SkillAvailable(s.Index));
+                    await DelayCancelable(Player.SkillAvailable(s.Index), _token);
+                    if (_token.IsCancellationRequested || onPause || !Player.IsAlive)
+                        return;
                 }
 
                 s.ExecuteSkill();
 
                 if (s.waitCd && !s.hasaura())
-                    await Task.Delay(200);
+                    await DelayCancelable(200, _token);
 
                 // if (_token.IsCancellationRequested || onPause || !Player.HasTarget)
                 // return;
